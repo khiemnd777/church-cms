@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-RETRO/repo-retro-workflow/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-RETRO",
+  "scope_id": "repo-retro-workflow",
+  "recorded_at": "2026-12-25T07:06:56+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "complexity": "Skill và quy trình tài liệu repo-local.",
+    "ui": false
+  },
+  "authority": {
+    "approval": "Khiêm duyệt tạo skill, kho note và quy tắc bắt buộc ở cấp repo.",
+    "scope": "Hướng dẫn và tài liệu Church CMS tại checkout hiện tại. Quyền xuất bản Git quyết định riêng."
+  },
+  "skills": [
+    {
+      "skill_id": "skill-creator",
+      "contribution_summary": "Viết skill, rà phạm vi và kiểm frontmatter.",
+      "contribution_percent_estimate": 50,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "host_skill",
+        "path": "skill-creator/SKILL.md",
+        "version": null,
+        "sha256": "6656e54755638e8efcf275a472b9672eaa8a9a1b9e59dc210e275b03b59e1e66",
+        "fingerprint_basis": "SHA-256 của nguồn skill đã dùng trong task."
+      }
+    },
+    {
+      "skill_id": "using-agent-skills",
+      "contribution_summary": "Nối điểm tra note bắt buộc và giữ cách nạp theo phạm vi.",
+      "contribution_percent_estimate": 25,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/using-agent-skills/SKILL.md",
+        "version": null,
+        "sha256": "3ad264a138cc02db21f6244a85ba6a9726775ac3f60d078fde2ae348456b350a",
+        "fingerprint_basis": "SHA-256 của nguồn skill đã dùng trong task."
+      }
+    },
+    {
+      "skill_id": "retro",
+      "contribution_summary": "Dùng bốn bước để viết và kiểm note đầu tiên.",
+      "contribution_percent_estimate": 25,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/retro/SKILL.md",
+        "version": null,
+        "sha256": "baeee658343c0737e31be95b5b027e794c8a5e5f9596c4d42a1453d4fcc99da4",
+        "fingerprint_basis": "SHA-256 của nguồn skill đã dùng trong task."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_STRUCTURAL_CHECKS_AND_SOURCE_WALKTHROUGH",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Kiểm tra YAML bằng Ruby Psych do không có PyYAML.",
+      "Kiểm tra manifest toàn repo báo hai hash lệch có sẵn của .gitignore và README.md. Các kiểm tra còn lại đạt.",
+      "Chưa xác minh discovery và hành vi tự nạp trong phiên Codex mới do giới hạn quyền chạy CLI local."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    }
+  },
+  "evidence_refs": [
+    "AGENTS.md",
+    "docs/retro/README.md",
+    "docs/retro/workbook-inline-editor.md",
+    ".agents/skills/retro/SKILL.md",
+    ".claude/skills/retro/SKILL.md",
+    "docs/skills-manifest.json",
+    "docs/verification-guide.md"
+  ]
+}

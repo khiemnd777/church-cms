@@ -361,7 +361,6 @@ describe("P3.6 real reporting/reference/filter source contracts", () => {
       preview: null,
       record: {
         date: businessDay(),
-        historical: false,
         note: null,
         payload: {
           kind: "funeral",
@@ -373,13 +372,12 @@ describe("P3.6 real reporting/reference/filter source contracts", () => {
       },
     });
     const dedication = riteFixture("dedication", id);
-    await save({ ...dedication, record: { ...dedication.record, date: null, historical: true } });
+    await save({ ...dedication, record: { ...dedication.record, date: null } });
     await save({
       ...dedication,
       record: {
         ...dedication.record,
         date: `${Number(businessDay().slice(0, 4)) - 1}-01-01`,
-        historical: true,
       },
     });
     const communion: RiteCommand = {
@@ -389,7 +387,6 @@ describe("P3.6 real reporting/reference/filter source contracts", () => {
       preview: null,
       record: {
         date: c.until,
-        historical: false,
         note: null,
         payload: { kind: "communion", count: 987, officiant: null, place: null },
       },

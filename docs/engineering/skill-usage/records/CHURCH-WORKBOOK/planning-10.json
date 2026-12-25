@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/cell-editor-rim/planning/10",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "cell-editor-rim",
+  "recorded_at": "2026-12-25T02:05:41+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "planning",
+  "handoff_index": 10,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Áp dụng prototype đã duyệt cho viền khung sửa ô và chuẩn UI.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt prototype, sau đó giao triển khai cụm ! và ↶ trên viền trên, tự lưu và cập nhật chuẩn UI.",
+    "scope": "Khung sửa ô dùng chung trên desktop và cách đặt Hoàn tác trên ô lỗi, tooltip và kiểm chứng local."
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/ui-system.md"
+  ],
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Chốt bố cục theo phác thảo, prototype local và bản ghi thao tác trước khi áp dụng.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tài liệu nguồn hiện hành đã đọc."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "SOURCE_REVIEW",
+    "human_acceptance": "ACCEPTED",
+    "limitations": []
+  }
+}

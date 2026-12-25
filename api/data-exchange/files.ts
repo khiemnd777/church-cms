@@ -132,7 +132,11 @@ export function inspectZip(bytes: Uint8Array, allowPart?: (name: string) => bool
     "FILE_INVALID",
   );
 }
-export async function decodeFile(bytes: Uint8Array, format: FileFormat): Promise<SheetData[]> {
+export async function decodeFile(
+  bytes: Uint8Array,
+  format: FileFormat,
+  allowDateTime = false,
+): Promise<SheetData[]> {
   requireCondition(bytes.byteLength > 0 && bytes.byteLength <= limits.fileBytes, 413, "FILE_LIMIT");
   if (format === "csv") return [table("CSV", csvRows(bytes))];
   inspectZip(bytes);
@@ -156,7 +160,10 @@ export async function decodeFile(bytes: Uint8Array, format: FileFormat): Promise
         if (v === null || v === undefined) text = "";
         else if (v instanceof Date) {
           requireCondition(
-            Number.isFinite(v.getTime()) && v.toISOString().slice(11) === "00:00:00.000Z",
+            Number.isFinite(v.getTime()) &&
+              (allowDateTime
+                ? v.toISOString().slice(16) === ":00.000Z"
+                : v.toISOString().slice(11) === "00:00:00.000Z"),
             422,
             "FILE_DATE",
           );
@@ -170,6 +177,11 @@ export async function decodeFile(bytes: Uint8Array, format: FileFormat): Promise
             !book.properties.date1904 && v.toISOString().slice(0, 10) < "1900-02-28"
               ? new Date(v.getTime() + 86_400_000).toISOString().slice(0, 10)
               : v.toISOString().slice(0, 10);
+          if (
+            allowDateTime &&
+            (v.toISOString().slice(11, 16) !== "00:00" || /h/i.test(cell.numFmt))
+          )
+            text += v.toISOString().slice(10, 16);
         } else if (typeof v === "string" || typeof v === "number" || typeof v === "boolean")
           text = String(v);
         else {
@@ -192,7 +204,11 @@ export async function decodeFile(bytes: Uint8Array, format: FileFormat): Promise
   });
 }
 let readers = 0;
-export async function parseFile(bytes: Uint8Array, format: FileFormat): Promise<SheetData[]> {
+export async function parseFile(
+  bytes: Uint8Array,
+  format: FileFormat,
+  allowDateTime = false,
+): Promise<SheetData[]> {
   requireCondition(readers < 2, 429, "FILE_BUSY");
   readers++;
   try {
@@ -214,7 +230,7 @@ export async function parseFile(bytes: Uint8Array, format: FileFormat): Promise<
         worker.terminate();
         reject(new AppError(422, "FILE_INVALID"));
       };
-      worker.postMessage({ bytes, format });
+      worker.postMessage({ bytes, format, allowDateTime });
     });
   } finally {
     readers--;
@@ -262,23 +278,25 @@ export async function makeFile(headers: readonly string[], rows: string[][], for
   requireCondition(bytes.length <= limits.fileBytes, 413, "FILE_LIMIT");
   return { bytes, protectedCells };
 }
-export function templateRows() {
+export const templateFields = (profile?: "believer" | "visitor") =>
+  importFields.filter(
+    (field) =>
+      profile !== "visitor" ||
+      !["membership", "baptismStatus", "baptismDate", "baptismPlace", "believedOn"].includes(field),
+  );
+export function templateRows(profile?: "believer" | "visitor") {
   const values: Partial<Record<(typeof importFields)[number], string>> = {
-    externalId: "DEMO-001",
     fullName: "Nguyễn An (synthetic)",
     gender: "unknown",
     birthDate: "2000-01-02",
     phone: "0900000001",
-    type: "believer",
+    type: profile ?? "believer",
     membership: "member",
     participation: "active",
     familyKey: "DEMO-HO-1",
-    householdRole: "head",
-    assignmentMode: "auto",
     baptismStatus: "unknown",
-    consent: "true",
   };
-  return [importFields.map((f) => values[f] ?? "")];
+  return [templateFields(profile).map((f) => values[f] ?? "")];
 }
 
 export const fileDigest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");

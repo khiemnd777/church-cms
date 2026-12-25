@@ -23,7 +23,6 @@ export class ChurchReportMembers {
           official: number;
           unknown: number;
           preparatory: number;
-          children: number;
           visitors: number;
         }[];
         families: { n: number }[];
@@ -46,8 +45,7 @@ export class ChurchReportMembers {
                       is("membership", "member"),
                       is("baptism.status", "unknown"),
                     ),
-                    preparatory: sum(is("type", "believer"), is("membership", "preparatory")),
-                    children: sum(is("type", "believer"), is("membership", "child")),
+                    preparatory: sum(is("type", "believer"), is("membership", "not_baptized")),
                     visitors: sum(is("type", "visitor")),
                   },
                 },
@@ -70,17 +68,20 @@ export class ChurchReportMembers {
       { ...scope, "visitor.believedOn": date },
       { session: tx, maxTimeMS: 3000 },
     );
-    const undatedBelief = await members.countDocuments(
-      {
-        ...scope,
-        "visitor.stage": "believed",
-        "visitor.believedOn": null,
-      },
-      { session: tx, maxTimeMS: 3000 },
-    );
+    const undatedBelief = await this.db.db
+      .collection<MemberHistory>("member_history")
+      .countDocuments(
+        {
+          ...scope,
+          event: "conversion_changed",
+          "after.visitor.believedOn": null,
+          effectiveOn: date,
+        },
+        { session: tx, maxTimeMS: 3000 },
+      );
     const history = this.db.db.collection<MemberHistory>("member_history");
     const transitions = {
-      event: "participation_changed",
+      event: { $in: ["participation_changed", "profile_updated"] },
       "after.participation": "transferred",
       "before.participation": { $ne: "transferred" },
     };
@@ -127,7 +128,7 @@ export class ChurchReportMembers {
       official: counts?.official ?? 0,
       unknown: counts?.unknown ?? 0,
       preparatory: counts?.preparatory ?? 0,
-      children: counts?.children ?? 0,
+      children: null,
       visitors: counts?.visitors ?? 0,
       families: current?.families[0]?.n ?? 0,
       believed,

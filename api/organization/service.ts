@@ -7,7 +7,7 @@ import { idempotencyKey, objectId, parse, version } from "../http-validation";
 import type { Scope } from "../identity/accounts-model";
 import { digest, equal, sign } from "../identity/crypto";
 import type { Database } from "../infrastructure/database";
-import { ageOn, businessDay } from "../members/dates";
+import { businessDay } from "../members/dates";
 import type { Assignment } from "../members/models";
 import type { Operations } from "../operations/service";
 import { TenantQueries } from "../tenant-queries";
@@ -192,11 +192,9 @@ export class Organization {
     };
   }
   async exchangeReferences(churchId: ObjectId, tx: ClientSession) {
-    const settings = await this.settings.findOne({ _id: churchId }, { session: tx });
-    requireCondition(settings, 422, "SETTINGS_NOT_CONFIGURED");
     const units = await this.units.find({ churchId }, { session: tx }).limit(5001).toArray();
     requireCondition(units.length <= 5000, 413, "FILE_LIMIT");
-    return { settings, units };
+    return { units };
   }
   async labels(churchId: ObjectId, ids: ObjectId[], tx?: ClientSession) {
     requireCondition(ids.length <= 500, 400, "INVALID_REQUEST");
@@ -219,78 +217,26 @@ export class Organization {
   }
   async assignment(
     churchId: ObjectId,
-    input: { mode: "auto" | "manual"; unitIds: string[]; serviceUnitIds?: string[] },
-    birthDate: string | null,
-    context: { settingsVersion: number; asOfDate: string },
+    input: { unitIds: string[] },
     tx: ClientSession,
     previous?: Assignment,
   ): Promise<Assignment> {
-    const today = businessDay(this.now());
-    requireCondition(context.asOfDate === today, 412, "ASSIGNMENT_CONTEXT_CHANGED");
-    const root = await this.settings.updateOne(
-      { _id: churchId, version: context.settingsVersion },
-      { $inc: { writeFence: 1 } },
-      { session: tx },
-    );
-    requireCondition(root.matchedCount, 412, "ASSIGNMENT_CONTEXT_CHANGED");
-    let ids = input.unitIds.map(objectId);
-    const oldServices = previous
-      ? await this.units
-          .find(
-            { churchId, _id: { $in: previous.unitIds }, kind: "service_ministry" },
-            { session: tx },
-          )
-          .toArray()
-      : [];
-    if (input.mode === "auto") {
-      const age = ageOn(birthDate, today),
-        band =
-          age === null
-            ? undefined
-            : ageBands.find((b) => age >= b.min && (b.max === null || age <= b.max));
-      if (band) {
-        const unit = await this.units.findOne(
-          { churchId, kind: "age_ministry", systemKey: band.key, status: "active" },
-          { session: tx },
-        );
-        requireCondition(unit, 503, "DEPENDENCY_UNAVAILABLE");
-        ids = [unit._id];
-      } else ids = [];
-      if (!input.serviceUnitIds) ids.push(...oldServices.map((u) => u._id));
-    }
-    if (input.serviceUnitIds) {
-      for (const id of input.serviceUnitIds) {
-        requireCondition(
-          await this.units.findOne(
-            {
-              _id: objectId(id),
-              churchId,
-              kind: "service_ministry",
-              ...(oldServices.some((u) => u._id.equals(objectId(id))) ? {} : { status: "active" }),
-            },
-            { session: tx },
-          ),
-          422,
-          "UNIT_NOT_AVAILABLE",
-        );
-        if (!ids.some((v) => v.equals(objectId(id)))) ids.push(objectId(id));
-      }
-    }
-    requireCondition(ids.length <= 50, 422, "VALIDATION_FAILED");
-    for (const id of ids) {
+    const unitIds = [...new Set(input.unitIds.map((id) => id.toLowerCase()))].map(objectId);
+    for (const id of unitIds) {
+      const retained = previous?.unitIds.some((prior) => prior.equals(id));
       const r = await this.units.updateOne(
         {
           _id: id,
           churchId,
           kind: { $in: ["age_ministry", "service_ministry"] },
-          ...(oldServices.some((u) => u._id.equals(id)) ? {} : { status: "active" }),
+          ...(!retained ? { status: "active" } : {}),
         },
         { $inc: { writeFence: 1 } },
         { session: tx },
       );
       requireCondition(r.matchedCount, 422, "UNIT_NOT_AVAILABLE");
     }
-    return { mode: input.mode, unitIds: ids, asOfDate: today };
+    return { unitIds };
   }
   private actor(g: OrganizationGrant) {
     return {
@@ -341,7 +287,7 @@ export class Organization {
     return {
       configured: !!s,
       settings: s ? settingsDto(s) : null,
-      defaults: { unitType: "area" as const, defaultAssignmentMode: "auto" as const },
+      defaults: { unitType: "area" as const },
       ageBands,
     };
   }
@@ -364,7 +310,13 @@ export class Organization {
     requestId: string,
   ) {
     requireCondition(g.canWrite, 403, "FORBIDDEN");
-    const body = initialize ? parse(createSettings, raw) : parse(updateSettings, raw),
+    const input =
+      raw && typeof raw === "object" && !Array.isArray(raw)
+        ? { ...(raw as Record<string, unknown>) }
+        : raw;
+    if (input && typeof input === "object" && "defaultAssignmentMode" in input)
+      delete input.defaultAssignmentMode;
+    const body = initialize ? parse(createSettings, input) : parse(updateSettings, input),
       expected = initialize ? null : version(match);
     idempotencyKey(key);
     return this.ops.executeOrganization(
@@ -391,7 +343,6 @@ export class Organization {
             _id: g.churchId,
             ...this.stamps(g),
             unitType: next.unitType as Settings["unitType"],
-            defaultAssignmentMode: next.defaultAssignmentMode as Settings["defaultAssignmentMode"],
             ...(next.customUnitLabel ? { customUnitLabel: next.customUnitLabel } : {}),
           };
           await this.settings.insertOne(settings, { session: tx });
@@ -417,7 +368,7 @@ export class Organization {
             "organization.initialized",
             "church_settings",
             g.churchId,
-            ["unitType", "defaultAssignmentMode", "systemUnits"],
+            ["unitType", "systemUnits"],
             requestId,
             operationId,
             tx,
@@ -432,8 +383,6 @@ export class Organization {
           {
             $set: {
               unitType: next.unitType as Settings["unitType"],
-              defaultAssignmentMode:
-                next.defaultAssignmentMode as Settings["defaultAssignmentMode"],
               ...(next.customUnitLabel ? { customUnitLabel: next.customUnitLabel } : {}),
               updatedAt: this.now(),
               updatedBy: g.actorId,

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/cell-text/human-review/5",
+  "event_type": "evaluation",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "cell-text",
+  "recorded_at": "2026-12-24T16:24:28+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "CHURCH-WORKBOOK/cell-text/implementation/7",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "findings": [],
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "output/workbook/cell-text/focused.log",
+    "output/workbook/cell-text/verified/browser-results.json",
+    "output/workbook/cell-text/verified/workbook-text-desktop-view.png",
+    "output/workbook/cell-text/verified/workbook-text-mobile-edit.png"
+  ]
+}

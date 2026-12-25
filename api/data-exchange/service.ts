@@ -13,15 +13,16 @@ import {
   type ExportDto,
   exportColumns,
   type FileFormat,
+  fieldLabels,
   type ImportDto,
   type ImportField,
   importFields,
   limits,
   type RowOutcome,
 } from "./contracts";
-import { fileDigest, makeFile, parseFile, templateRows } from "./files";
+import { fileDigest, makeFile, parseFile, templateFields, templateRows } from "./files";
 import type { ExportJob, ImportJob, SourceLink } from "./models";
-import { fieldsFor, reviewRows } from "./review";
+import { fieldsFor, reviewRows, sourceRowId } from "./review";
 
 const sourceSchema = z
   .string()
@@ -47,10 +48,9 @@ const exportFields = {
 const exportSchema = z
   .strictObject(exportFields)
   .refine((r) => new Set(r.columns).size === r.columns.length);
-const batchSchema = z.strictObject({
+const batchSchema = z.object({
   token: z.string().uuid(),
   nextBatch: z.number().int().min(0),
-  consent: z.literal(true),
 });
 export class DataExchange {
   private queries: TenantQueries;
@@ -108,7 +108,7 @@ export class DataExchange {
   }
   private async review(g: TenantGrant, j: ImportJob, tx: ClientSession) {
     requireCondition(j.selectedSheet, 422, "IMPORT_SHEET_REQUIRED");
-    const ids = fieldsFor(j).map((r) => r.fields.externalId ?? "");
+    const ids = fieldsFor(j).map((r) => sourceRowId(j, r.row, r.fields.externalId));
     const links = await this.sources
       .find({ churchId: g.churchId, source: j.source, externalId: { $in: ids } }, { session: tx })
       .toArray();
@@ -143,10 +143,11 @@ export class DataExchange {
     bytes: Uint8Array,
     key: string | null,
     requestId: string,
+    profile?: "believer" | "visitor",
   ) {
     this.acl(g);
     idempotencyKey(key);
-    source = parse(sourceSchema, source);
+    source = parse(sourceSchema, source || "Bảng tính");
     const sheets = await parseFile(bytes, format),
       hash = fileDigest(bytes);
     requireCondition(
@@ -159,14 +160,18 @@ export class DataExchange {
       "POST",
       `exchange/${g.churchId}/imports`,
       key,
-      { source, format, hash },
+      { source, format, hash, profile: profile ?? null },
       null,
       async (tx, op) => {
         const selected = sheets.length === 1 ? (sheets[0]?.name ?? null) : null;
         const headers = sheets[0]?.headers ?? [];
         const mapping: Partial<Record<ImportField, string>> = {};
         for (const field of importFields) {
-          const match = headers.find((h) => h.trim().toLowerCase() === field.toLowerCase());
+          const match = headers.find((h) =>
+            [field, fieldLabels[field]].some(
+              (label) => h.trim().toLowerCase() === label.toLowerCase(),
+            ),
+          );
           if (match) mapping[field] = match;
         }
         const now = this.now(),
@@ -178,6 +183,7 @@ export class DataExchange {
             digest: hash,
             sheets,
             selectedSheet: selected,
+            ...(profile ? { profile } : {}),
             mapping: selected ? mapping : {},
             decisions: {},
             state: "review",
@@ -301,7 +307,11 @@ export class DataExchange {
             body.mapping ??
             Object.fromEntries(
               importFields.flatMap((f) => {
-                const h = sheet.headers.find((h) => h.trim().toLowerCase() === f.toLowerCase());
+                const h = sheet.headers.find((h) =>
+                  [f, fieldLabels[f]].some(
+                    (label) => h.trim().toLowerCase() === label.toLowerCase(),
+                  ),
+                );
                 return h ? [[f, h]] : [];
               }),
             );
@@ -479,7 +489,7 @@ export class DataExchange {
               memberId = record._id.toHexString();
               memberCode = record.code;
               action = "created";
-              if (row.group.startsWith("new:"))
+              if (row.group.startsWith("new:") && record.familyId)
                 createdFamilies.set(row.group, record.familyId.toHexString());
             } else if (row.action === "link") {
               requireCondition(row.target, 422, "IMPORT_REVIEW_REQUIRED");
@@ -598,8 +608,8 @@ export class DataExchange {
       format,
     );
   }
-  async template(format: FileFormat) {
-    return makeFile(importFields, templateRows(), format);
+  async template(format: FileFormat, profile?: "believer" | "visitor") {
+    return makeFile(templateFields(profile), templateRows(profile), format);
   }
   async previewExport(g: TenantGrant, raw: unknown) {
     const body = parse(exportSchema, raw);

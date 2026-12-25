@@ -4,23 +4,29 @@ import { daySchema, idSchema } from "../members/validation";
 const id = idSchema.transform((v) => v.toLowerCase());
 const text = (max: number) => z.string().normalize("NFC").trim().min(1).max(max);
 export const reasonCodes = ["absence", "illness", "new_believer", "bereavement", "other"] as const;
+const state = z.enum(["open", "completed", "cancelled"]);
 export const fieldsInput = z.strictObject({
-  reasonCode: z.enum(reasonCodes),
-  description: text(2000),
-  priority: z.enum(["normal", "high"]),
-  plannedOn: daySchema.nullable(),
-  assigneeId: id.nullable(),
+  reasonCode: z.enum(reasonCodes).nullable().default(null),
+  description: text(2000).nullable().default(null),
+  priority: z.enum(["normal", "high"]).default("normal"),
+  plannedOn: daySchema.nullable().default(null),
+  plannedTime: z
+    .string()
+    .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+    .nullable()
+    .optional(),
+  assigneeId: id.nullable().default(null),
 });
 export const targetInput = z.strictObject({ kind: z.enum(["member", "family"]), id });
 export const entryInput = z.strictObject({
-  visitedOn: daySchema,
+  visitedOn: daySchema.nullable().default(null),
   participantIds: z
     .array(id)
-    .min(1)
     .max(10)
-    .refine((ids) => new Set(ids).size === ids.length),
-  outcome: z.enum(["visited", "not_met", "declined"]),
-  note: text(2000),
+    .transform((ids) => [...new Set(ids)])
+    .default([]),
+  outcome: z.enum(["visited", "not_met", "declined"]).nullable().default(null),
+  note: text(2000).nullable().default(null),
 });
 const common = {
   reason: text(500).nullable(),
@@ -32,9 +38,15 @@ export const commandInput = z.discriminatedUnion("action", [
     action: z.literal("create"),
     target: targetInput,
     fields: fieldsInput,
+    state: state.optional(),
     ...common,
   }),
-  z.strictObject({ action: z.literal("update"), fields: fieldsInput, ...common }),
+  z.strictObject({
+    action: z.literal("update"),
+    fields: fieldsInput,
+    state: state.optional(),
+    ...common,
+  }),
   z.strictObject({ action: z.literal("record"), entry: entryInput, ...common }),
   z.strictObject({
     action: z.literal("correct"),

@@ -86,7 +86,7 @@ function body(
             ? { kind, person: member(c), deathOn: shiftDay(day(), -1), age: null, place: null }
             : { kind, officiant: null, count: null, place: null };
   return {
-    record: { payload: p, date: day(), historical: false, note: null },
+    record: { payload: p, date: day(), note: null },
     state: "draft",
     reason: null,
     baptismAfter: null,
@@ -195,7 +195,7 @@ describe("P3.4 Rites real Mongo Redis", () => {
       {
         $set: {
           type: "believer",
-          membership: "preparatory",
+          membership: "not_baptized",
           baptism: { status: "unknown", date: null, place: null },
         },
       },
@@ -212,7 +212,7 @@ describe("P3.4 Rites real Mongo Redis", () => {
     const current = (await owner.call(`${base(c)}/members/${member(c).memberId}`)).payload.data;
     expect(current.baptism).toEqual(b.baptismAfter);
     expect(current.type).toBe("believer");
-    expect(current.membership).toBe("preparatory");
+    expect(current.membership).toBe("not_baptized");
     const course = await owner.call(`${base(c)}/prep-classes/courses`, {
       name: "Lớp synthetic",
       startOn: day(),
@@ -242,8 +242,14 @@ describe("P3.4 Rites real Mongo Redis", () => {
     ).toBe(200);
   });
   test("profile edits observe same transaction, preserve ceremony snapshot, invalidate stale preview", async () => {
-    const c = await fixture(),
-      b = recorded(body(c)),
+    const c = await fixture();
+    await db.db
+      .collection("members")
+      .updateOne(
+        { _id: c.rows[0]?._id },
+        { $set: { type: "believer", membership: "not_baptized" } },
+      );
+    const b = recorded(body(c)),
       r = await save(c, b),
       id = r.payload.data.riteId,
       d = await get(c, id);
@@ -277,7 +283,7 @@ describe("P3.4 Rites real Mongo Redis", () => {
     const h = await owner.call(`${rp(c)}/${id}/history`);
     expect(h.payload.data.items[0].event).toBe("profile_baptism_changed");
   });
-  test("planned baptism never changes profile; historical null accepted; void explicitly preserves or corrects fact", async () => {
+  test("planned baptism preserves the profile; undated records and explicit corrections are supported", async () => {
     const c = await fixture(),
       b = body(c);
     const old = (await owner.call(`${base(c)}/members/${member(c).memberId}`)).payload.data.baptism;
@@ -291,8 +297,8 @@ describe("P3.4 Rites real Mongo Redis", () => {
     expect(
       (await owner.call(`${base(c)}/members/${member(c).memberId}`)).payload.data.baptism,
     ).toEqual(old);
-    expect((await preview(c, recorded(planned))).status).toBe(422);
-    const historical = recorded({ ...b, record: { ...b.record, date: null, historical: true } });
+    expect((await preview(c, recorded(planned))).status).toBe(200);
+    const historical = recorded({ ...b, record: { ...b.record, date: null } });
     const r = await save(c, historical);
     expect(r.status).toBe(201);
     const id = r.payload.data.riteId,
@@ -380,7 +386,7 @@ describe("P3.4 Rites real Mongo Redis", () => {
           record: { ...b.record, payload: { ...b.record.payload, groom: external() } },
         })
       ).status,
-    ).toBe(422);
+    ).toBe(200);
     expect(
       (
         await preview(c, {
@@ -424,7 +430,7 @@ describe("P3.4 Rites real Mongo Redis", () => {
           record: { ...b.record, payload: { ...b.record.payload, deathOn: shiftDay(day(), 1) } },
         })
       ).status,
-    ).toBe(422);
+    ).toBe(200);
   });
   test("communion null differs zero, no attendance inference, next from explicit planned record", async () => {
     const c = await fixture(),
@@ -496,7 +502,6 @@ describe("P3.4 Rites real Mongo Redis", () => {
     for (let i = 0; i < 6; i++) {
       const b = body(c, "communion");
       b.record.date = i < 3 ? day() : null;
-      b.record.historical = true;
       expect((await save(c, b)).status).toBe(201);
     }
     const seen = new Set();
@@ -682,7 +687,7 @@ describe("P3.4 Rites real Mongo Redis", () => {
         .insertOne({ _id: new ObjectId(), churchId: new ObjectId(c.id), kind: "unknown" }),
     ).rejects.toThrow();
     const indexes = await db.db.collection("rite_records").listIndexes().toArray();
-    expect(indexes.some((i) => i.name === "rites_baptism_current" && i.unique)).toBe(true);
+    expect(indexes.some((i) => i.name === "rites_baptism_linked_current" && i.unique)).toBe(true);
   });
   test("CSV import creates canonical baptism, source link never overwrites profile or ceremony", async () => {
     const c = await fixture(0),

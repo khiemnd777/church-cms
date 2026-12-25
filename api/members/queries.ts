@@ -5,8 +5,56 @@ import type { Families } from "../families/service";
 import { objectId } from "../http-validation";
 import { TenantQueries } from "../tenant-queries";
 import { birthdayFilterValid, birthdayWindow, businessDay, shiftDay, validDay } from "./dates";
-import { searchName } from "./models";
+import { type Membership, memberships, searchName } from "./models";
+import { type MemberSheetSort, memberSheetSort } from "./sheet-sort";
 export const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function relatedSort(g: TenantGrant, relation: string): Document[] {
+  const lookup = (
+    from: string,
+    id: string | Document,
+    key = "name",
+    many = false,
+    kind?: string,
+  ): Document => ({
+    $lookup: {
+      from,
+      let: { id },
+      pipeline: [
+        {
+          $match: {
+            churchId: g.churchId,
+            ...(kind ? { kind } : {}),
+            $expr: many ? { $in: ["$_id", "$$id"] } : { $eq: ["$_id", "$$id"] },
+          },
+        },
+        { $sort: { [key]: 1, _id: 1 } },
+        { $limit: 1 },
+        { $project: { [key]: 1, ...(from === "families" ? { areaId: 1 } : {}) } },
+      ],
+      as: from === "families" ? "sheetFamily" : "sheetLookup",
+    },
+  });
+  const normalize = (key: string) => ({
+    $set: { sheetRelated: { $toLower: { $ifNull: [{ $first: key }, ""] } } },
+  });
+  if (relation === "family")
+    return [lookup("families", "$familyId"), normalize("$sheetFamily.name")];
+  if (relation === "area")
+    return [
+      lookup("families", "$familyId"),
+      lookup("organization_units", { $first: "$sheetFamily.areaId" }),
+      normalize("$sheetLookup.name"),
+    ];
+  if (relation === "caregiver")
+    return [
+      lookup("members", "$visitor.caregiverId", "nameKey"),
+      normalize("$sheetLookup.nameKey"),
+    ];
+  return [
+    lookup("organization_units", "$assignment.unitIds", "nameKey", true, relation),
+    normalize("$sheetLookup.nameKey"),
+  ];
+}
 export class MemberQueries extends TenantQueries {
   pipeline(
     g: TenantGrant,
@@ -28,7 +76,6 @@ export class MemberQueries extends TenantQueries {
             "baptism",
             "birthday",
             "firstVisit",
-            "visitorStage",
             "attendance",
             "attendanceUntil",
           ]
@@ -43,11 +90,12 @@ export class MemberQueries extends TenantQueries {
             "baptism",
             "birthday",
             "firstVisit",
-            "visitorStage",
             "attendance",
             "attendanceUntil",
             "limit",
             "cursor",
+            "sort",
+            "direction",
           ],
     );
     requireCondition(
@@ -62,20 +110,28 @@ export class MemberQueries extends TenantQueries {
       membership = q.get("membership"),
       baptism = q.get("baptism"),
       birthday = q.get("birthday"),
-      firstVisit = q.get("firstVisit"),
-      visitorStage = q.get("visitorStage");
+      firstVisit = q.get("firstVisit");
+    const sort = q.get("sort"),
+      direction = q.get("direction");
+    requireCondition(
+      (!sort || (Object.hasOwn(memberSheetSort, sort) && !birthday)) &&
+        (!direction || (!!sort && ["asc", "desc"].includes(direction))) &&
+        (!q.has("sort") || !!sort) &&
+        (!q.has("direction") || !!direction),
+      400,
+      "INVALID_REQUEST",
+    );
     requireCondition(
       text.length <= 100 &&
         (!type || ["believer", "visitor"].includes(type)) &&
         ["current", "active", "long_absent", "transferred", "deceased", "all"].includes(
           participation,
         ) &&
-        (!membership || ["preparatory", "member", "child"].includes(membership)) &&
+        (!membership || memberships.includes(membership as Membership)) &&
         (!baptism || ["unknown", "not_baptized", "baptized"].includes(baptism)) &&
         (!birthday || birthdayFilterValid(birthday)) &&
         (!firstVisit || firstVisit === "last30") &&
-        (!visitorStage || ["new", "exploring", "believed"].includes(visitorStage)) &&
-        (!(firstVisit || visitorStage) || !type || type === "visitor"),
+        (!firstVisit || !type || type === "visitor"),
       400,
       "INVALID_REQUEST",
     );
@@ -100,10 +156,9 @@ export class MemberQueries extends TenantQueries {
     if (q.has("areaId"))
       stages.push(...families.memberAreaFilter(g.churchId, objectId(q.get("areaId") as string)));
     const today = businessDay(this.now());
-    if (firstVisit || visitorStage) {
+    if (firstVisit) {
       match.type = "visitor";
-      if (firstVisit) match["visitor.firstVisit"] = { $gte: shiftDay(today, -29), $lte: today };
-      if (visitorStage) match["visitor.stage"] = visitorStage;
+      match["visitor.firstVisit"] = { $gte: shiftDay(today, -29), $lte: today };
     }
     if (birthday) {
       const range = birthdayWindow(today, birthday),
@@ -156,6 +211,14 @@ export class MemberQueries extends TenantQueries {
       );
     }
     if (q.has("attendance")) stages.push(...(reporting?.stages ?? []));
+    const order = sort ? memberSheetSort[sort as MemberSheetSort] : null;
+    let field: string = order?.field ?? (birthday ? "birthdayKey" : "nameKey");
+    const sign = (direction === "desc") !== (!!order && "reverse" in order) ? -1 : 1;
+    if (order && "relation" in order) stages.push(...relatedSort(g, order.relation));
+    if (order && "nullable" in order) {
+      stages.push({ $set: { sheetSortKey: { $ifNull: [`$${field}`, ""] } } });
+      field = "sheetSortKey";
+    }
     const context = this.context(g, "members", [
       text,
       type ?? null,
@@ -168,28 +231,25 @@ export class MemberQueries extends TenantQueries {
       birthday ?? null,
       birthday || firstVisit ? today : null,
       firstVisit ?? null,
-      visitorStage ?? null,
       q.get("attendance"),
       q.get("attendanceUntil"),
       reporting?.fingerprint ?? null,
+      ...(order ? [sort, sign] : []),
     ]);
     if (!summary && q.has("cursor")) {
       const last = this.decode(q.get("cursor") as string, context),
-        field = birthday ? "birthdayKey" : "nameKey";
+        comparison = sign === 1 ? "$gt" : "$lt";
       stages.push({
         $match: {
           $or: [
-            { [field]: { $gt: last.key } },
-            { [field]: last.key, _id: { $gt: objectId(last.id) } },
+            { [field]: { [comparison]: last.key } },
+            { [field]: last.key, _id: { [comparison]: objectId(last.id) } },
           ],
         },
       });
     }
     if (!summary)
-      stages.push(
-        { $sort: { [birthday ? "birthdayKey" : "nameKey"]: 1, _id: 1 } },
-        { $limit: this.limit(q) + 1 },
-      );
-    return { stages, context, birthday: !!birthday };
+      stages.push({ $sort: { [field]: sign, _id: sign } }, { $limit: this.limit(q) + 1 });
+    return { stages, context, keyField: field };
   }
 }

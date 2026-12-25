@@ -45,7 +45,7 @@ async function fixture(count = 5) {
     {
       $set: {
         type: "believer",
-        membership: "preparatory",
+        membership: "not_baptized",
         participation: "active",
         baptism: { status: "not_baptized", date: null, place: null },
       },
@@ -212,7 +212,7 @@ describe("P3.3 PrepClasses real Mongo Redis", () => {
     expect((await enroll(c, id, 3)).status).toBe(422);
     await db.db
       .collection("members")
-      .updateOne({ _id: new ObjectId(mid(c, 4)) }, { $set: { membership: "child" } });
+      .updateOne({ _id: new ObjectId(mid(c, 4)) }, { $set: { membership: "excommunicated" } });
     expect((await enroll(c, id, 4)).status).toBe(422);
     const page = await people(c, id);
     expect(page.items).toHaveLength(2);
@@ -513,7 +513,7 @@ describe("P3.3 PrepClasses real Mongo Redis", () => {
     ).toBe(422);
     const member = await db.db.collection("members").findOne({ _id: new ObjectId(mid(c)) });
     expect(member?.baptism.status).toBe("not_baptized");
-    expect(member?.membership).toBe("preparatory");
+    expect(member?.membership).toBe("not_baptized");
     expect(
       (
         await owner.call(

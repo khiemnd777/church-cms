@@ -14,7 +14,7 @@ export interface TenantIntent extends Intent {
     | { kind: "member_card"; memberId: string }
     | { kind: "personal_prayer" }
     | { kind: "prayer_request"; visibility: "shared" | "pastoral" };
-  upload?: { file: File; format: "csv" | "xlsx"; source: string };
+  upload?: { file: File; format: "csv" | "xlsx"; source: string; profile?: "believer" | "visitor" };
 }
 export const authErrorCodes = [
   "REAUTH_REQUIRED",
@@ -28,6 +28,7 @@ const uncertain = [
   "DEPENDENCY_UNAVAILABLE",
   "OPERATION_IN_PROGRESS",
 ];
+const accessLoss = ["FORBIDDEN", "NOT_FOUND", "IDEMPOTENCY_EXPIRED", "PORTAL_LINK_REQUIRED"];
 export const tenantRequest = <T>(
   realm: TenantRealm,
   path: string,
@@ -47,6 +48,8 @@ export function useTenantMutation({
   intentResource,
   onSuccess,
   onAccessLoss,
+  onError,
+  onRejected,
 }: {
   realm: TenantRealm;
   churchId: string;
@@ -61,6 +64,8 @@ export function useTenantMutation({
   intentResource?: TenantIntent["resource"];
   onSuccess: (data: unknown) => void;
   onAccessLoss?: (error: ApiError) => void;
+  onError?: (error: ApiError) => void;
+  onRejected?: (error: ApiError, intent: TenantIntent) => boolean;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -76,14 +81,12 @@ export function useTenantMutation({
   }, []);
   function fail(e: unknown) {
     if (e instanceof ApiError) {
-      if (
-        ["FORBIDDEN", "NOT_FOUND", "IDEMPOTENCY_EXPIRED", "PORTAL_LINK_REQUIRED"].includes(e.code)
-      )
-        onAccessLoss?.(e);
+      if (accessLoss.includes(e.code)) onAccessLoss?.(e);
       if (authErrorCodes.includes(e.code)) {
         onAuthError(e);
         return;
       }
+      onError?.(e);
       setFields(e.fieldErrors ?? {});
       setError(e.message);
     } else setError("Không thể kết nối. Vui lòng thử tải lại.");
@@ -145,6 +148,7 @@ export function useTenantMutation({
             ? {
                 "X-File-Format": intent.upload.format,
                 "X-Import-Source": encodeURIComponent(intent.upload.source),
+                ...(intent.upload.profile ? { "X-Import-Profile": intent.upload.profile } : {}),
               }
             : {}),
           ...(intent.version ? { "If-Match": `"${intent.version}"` } : {}),
@@ -152,13 +156,20 @@ export function useTenantMutation({
       });
       finish(r.data);
     } catch (e) {
-      if (
+      const unresolved =
         e instanceof ApiError &&
-        (checking || uncertain.includes(e.code) || authErrorCodes.includes(e.code))
-      )
+        (checking || uncertain.includes(e.code) || authErrorCodes.includes(e.code));
+      if (unresolved)
         onPending({ ...intent, ...(e.operationId ? { operationId: e.operationId } : {}) });
       else onPending(null);
-      if (mounted.current) fail(e);
+      if (mounted.current) {
+        const handled =
+          !unresolved &&
+          e instanceof ApiError &&
+          !accessLoss.includes(e.code) &&
+          onRejected?.(e, intent);
+        if (!handled) fail(e);
+      }
     } finally {
       guard.current = false;
       if (mounted.current) setBusy(false);

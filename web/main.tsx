@@ -16,6 +16,7 @@ import { MembersManagement } from "./members-management";
 import { OrganizationRuntimeView } from "./organization-runtime";
 import { OverviewView } from "./overview";
 import { usePendingNavigation } from "./pending-navigation";
+import { ProfileWorkbook } from "./profile-workbook";
 import { RitesView } from "./rites";
 import { kindTabs } from "./rites-api";
 import { SchedulingView } from "./scheduling";
@@ -47,7 +48,7 @@ interface Owner {
 type Screen = "loading" | "login" | "change" | "support" | "home" | "reauth";
 function ownerRoute() {
   const match =
-    /^\/owner\/churches\/([a-f0-9]{24})\/(accounts|manage|config|members|families|bans|roles|overview|attendance|rites|forms|worship|care)$/i.exec(
+    /^\/owner\/churches\/([a-f0-9]{24})\/(accounts|manage|config|members|families|bans|roles|overview|attendance|rites|forms|worship|care|workbook)$/i.exec(
       location.pathname,
     );
   return match
@@ -65,6 +66,7 @@ function ownerRoute() {
           | "rites"
           | "forms"
           | "worship"
+          | "workbook"
           | "care",
         churchId: match[1] as string,
       }
@@ -94,6 +96,7 @@ function App() {
       | "rites"
       | "forms"
       | "worship"
+      | "workbook"
       | "care",
     id?: string,
     query?: URLSearchParams,
@@ -167,7 +170,7 @@ function App() {
         : next === "support"
           ? "/owner/support"
           : next === "home" || next === "reauth"
-            ? /^\/owner\/churches\/[a-f0-9]{24}(?:\/(?:accounts|manage|config|members|families|bans|roles|overview|attendance|rites|forms|worship|care))?$/i.test(
+            ? /^\/owner\/churches\/[a-f0-9]{24}(?:\/(?:accounts|manage|config|members|families|bans|roles|overview|attendance|rites|forms|worship|care|workbook))?$/i.test(
                 location.pathname,
               )
               ? `${location.pathname}${location.search}`
@@ -413,6 +416,35 @@ function App() {
         )}
       </>,
     );
+  if (route.kind === "workbook" && route.churchId) {
+    const churchId = route.churchId;
+    return (
+      <ProfileWorkbook
+        key={`${owner?.employeeId}:${churchId}`}
+        initialUsers={new URLSearchParams(location.search).get("sheet") === "users"}
+        onAccounts={() => ownerNavigate("accounts", churchId)}
+        onRecentAuth={(request) => {
+          setResumeReset(request);
+          navigate("reauth");
+        }}
+        resumeReset={resumeReset}
+        onResumeHandled={() => setResumeReset(null)}
+        realm="owner"
+        churchId={churchId}
+        pending={pendingIntent}
+        onPending={setPendingIntent}
+        onAuthError={handleError}
+        onBack={() => {
+          setMemberToOpen(null);
+          ownerNavigate("members", churchId);
+        }}
+        onMember={(id) => {
+          setMemberToOpen(id);
+          ownerNavigate("members", churchId, new URLSearchParams({ memberId: id }));
+        }}
+      />
+    );
+  }
   return (
     <AppShell
       activeId={
@@ -703,6 +735,7 @@ function App() {
           realm="owner"
           churchId={route.churchId}
           initialMemberId={memberToOpen ?? new URLSearchParams(location.search).get("memberId")}
+          onWorkbook={() => ownerNavigate("workbook", route.churchId as string)}
           onCertificate={(id) =>
             ownerNavigate("forms", route.churchId as string, new URLSearchParams({ editionId: id }))
           }
@@ -760,6 +793,13 @@ function App() {
           onAuthError={handleError}
           onTitle={setHeading}
           onChurch={updateChurch}
+          onWorkbook={() =>
+            ownerNavigate(
+              "workbook",
+              route.churchId as string,
+              new URLSearchParams({ sheet: "users" }),
+            )
+          }
           onReturn={() => ownerNavigate("churches", route.churchId as string)}
           onRecentAuth={(request) => {
             setResumeReset(request);

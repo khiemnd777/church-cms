@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g2-care-rites/human-review/3",
+  "event_type": "evaluation",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g2-care-rites",
+  "recorded_at": "2026-12-23T16:59:46+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "CHURCH-WORKBOOK/g2-care-rites/implementation/5",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "findings": [],
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/project-state.md",
+    "output/workbook/g2/regression-final.log",
+    "output/workbook/g2/verified/browser-results.json"
+  ]
+}

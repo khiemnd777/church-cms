@@ -17,7 +17,7 @@ export interface CareSignal {
   targetSnapshot: CareSnapshot;
   targetNameKey: string;
   kind: Exclude<CareKind, "absence">;
-  occurredOn: string;
+  occurredOn: string | null;
   summary: string | null;
   state: "open" | "ended";
   createdAt: Date;
@@ -27,7 +27,7 @@ export interface CareEvidence {
   type: "attendance" | "belief" | "signal";
   id: string;
   version: number;
-  day: string;
+  day: string | null;
   summary: string | null;
 }
 export interface CareAlert {

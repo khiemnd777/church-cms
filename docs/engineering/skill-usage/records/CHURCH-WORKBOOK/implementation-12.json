@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/frozen-actions-inline-fields/implementation/12",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "frozen-actions-inline-fields",
+  "recorded_at": "2026-12-25T02:57:06+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 12,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Ghim cột thao tác đầu bảng và dùng khung sửa riêng ô cho DateTime và tìm chọn.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt triển khai cột thao tác đầu bảng, luôn ghim trái, tiêu đề trống và tự lưu DateTime, Custom DDL khi rời khung.",
+    "scope": "Lưới chung trên desktop, các ô có quyền sửa, hành vi tự lưu và kiểm chứng local."
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/ui-system.md",
+    "output/workbook/frozen-actions-inline-fields/focused.log",
+    "output/workbook/frozen-actions-inline-fields/verified/browser-results.json",
+    "output/workbook/frozen-actions-inline-fields/verified/workbook-actions-frozen.png",
+    "output/workbook/frozen-actions-inline-fields/verified/workbook-inline-datetime.png",
+    "output/workbook/frozen-actions-inline-fields/verified/workbook-inline-custom-ddl.png"
+  ],
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Áp dụng cột ghim, hợp đồng focus và khung sửa riêng cho DateTime và danh sách tìm chọn.",
+      "contribution_percent_estimate": 75,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tài liệu nguồn hiện hành đã đọc."
+      }
+    },
+    {
+      "skill_id": "incremental-implementation",
+      "contribution_summary": "Kiểm chứng cuộn ngang, tự lưu, hồi quy bàn phím và xung đột phiên bản.",
+      "contribution_percent_estimate": 25,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/incremental-implementation/SKILL.md",
+        "version": null,
+        "sha256": "4663b276ac0d2f38be6f14a23d792783a255efe714710726af21c0f52c873359",
+        "fingerprint_basis": "SHA-256 của tài liệu nguồn hiện hành đã đọc."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_SCOPED",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Firefox và dữ liệu tổng hợp local. Chờ Khiêm nghiệm thu."
+    ]
+  }
+}

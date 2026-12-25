@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g1-profiles/planning/4",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g1-profiles",
+  "recorded_at": "2026-12-23T07:22:18+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "planning",
+  "handoff_index": 4,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Hai sheet hồ sơ và các luồng liên quan trong gói G1-r3.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt G1-r3 sau khi xem danh sách cột và quy tắc lưu.",
+    "scope": "Hồ sơ, gia đình, ban và nhập/xuất, kiểm chứng local với dữ liệu tổng hợp."
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/ui-system.md"
+  ],
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Đối chiếu cột, nhãn và bản phác desktop/mobile.",
+      "contribution_percent_estimate": 45,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tài liệu nguồn hiện hành đã đọc."
+      }
+    },
+    {
+      "skill_id": "api-and-interface-design",
+      "contribution_summary": "Rà điều kiện lưu, nâng dữ liệu và hợp đồng nhập/xuất.",
+      "contribution_percent_estimate": 55,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/api-and-interface-design/SKILL.md",
+        "version": null,
+        "sha256": "2550ac99404f1d52566cdd95fd809e0984eb29f1174132a864fb7beb9f688f79",
+        "fingerprint_basis": "SHA-256 của tài liệu nguồn hiện hành đã đọc."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "READ_ONLY_SOURCE_REVIEW",
+    "human_acceptance": "ACCEPTED",
+    "limitations": [
+      "Phê duyệt phạm vi G1-r3. Chờ mở gói 2 và 3."
+    ]
+  }
+}

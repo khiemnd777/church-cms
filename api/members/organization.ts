@@ -207,7 +207,6 @@ export class OrganizationMembers {
         fullName: m.fullName,
         add: c.add,
         version: c.version,
-        assignmentMode: m.assignment.mode,
         preservesAgeAndArea: true,
       });
     }

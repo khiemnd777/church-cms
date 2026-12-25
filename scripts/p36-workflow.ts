@@ -13,7 +13,7 @@ export async function p36Workflow(owner: SyntheticClient, c: { id: string }, mem
   const person = (await owner.call(`${b}/members/${memberId}`)).payload.data;
   const prepared = await owner.call(
     `${b}/members/${memberId}`,
-    { membership: "preparatory", baptism: { status: "not_baptized", date: null, place: null } },
+    { membership: "not_baptized", baptism: { status: "not_baptized", date: null, place: null } },
     { method: "PATCH", version: person.version },
   );
   ok(

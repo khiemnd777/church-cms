@@ -6,7 +6,6 @@ import { dateLabel, riteStates } from "./rites-api";
 import { type TenantRealm, tenantRequest } from "./tenant-mutation";
 import {
   Button,
-  Choice,
   DialogActions,
   EmptyState,
   Feedback,
@@ -168,15 +167,15 @@ function blank(kind: RecordInput["payload"]["kind"]): RecordInput {
           ? {
               ...base,
               kind,
-              groom: person,
-              bride: { source: "external", fullName: "", birthDate: null },
+              groom: null,
+              bride: null,
               officiant: null,
               announcements: [],
             }
           : kind === "funeral"
             ? { ...base, kind, person, deathOn: null, age: null }
             : { ...base, kind, officiant: null, count: null };
-  return { payload, date: businessDay(), historical: false, note: null };
+  return { payload, date: businessDay(), note: null };
 }
 export function RiteForm({
   kind,
@@ -206,7 +205,6 @@ export function RiteForm({
         return {
           ...r,
           date: seed.baptism.date,
-          historical: !seed.baptism.date,
           payload: {
             ...r.payload,
             person: { source: "member", memberId: seed.id },
@@ -247,7 +245,11 @@ export function RiteForm({
   );
   function send() {
     let baptismAfter: RiteCommand["baptismAfter"] = null;
-    if (p.kind === "baptism" && (state === "recorded" || rite?.state === "recorded")) {
+    if (
+      p.kind === "baptism" &&
+      p.person.source === "member" &&
+      (state === "recorded" || rite?.state === "recorded")
+    ) {
       if (state === "recorded" || decision === "ceremony")
         baptismAfter = { status: "baptized", date: record.date, place: p.place };
       else if (decision === "unknown" || decision === "not_baptized")
@@ -269,7 +271,6 @@ export function RiteForm({
           <Field label="Ngày cử hành">
             <TextInput
               type="date"
-              required={state === "planned" || (state === "recorded" && !record.historical)}
               value={record.date ?? ""}
               onChange={(e) => setRecord({ ...record, date: e.target.value || null })}
             />
@@ -289,17 +290,12 @@ export function RiteForm({
             </Select>
           </Field>
         </div>
-        <Choice
-          checked={record.historical}
-          onChange={(e) => setRecord({ ...record, historical: e.target.checked })}
-          label="Thông tin lịch sử; cho phép chưa rõ ngày"
-        />
         {(p.kind === "baptism" || p.kind === "funeral") &&
           picker(
             p.kind === "baptism" ? "Người chịu Báp-têm" : "Người qua đời",
             p.person,
             (v) => {
-              if (v?.source === "member") patch({ ...p, person: v });
+              if (v) patch({ ...p, person: v });
             },
             false,
             false,
@@ -310,7 +306,7 @@ export function RiteForm({
               "Con được dâng",
               p.child,
               (v) => {
-                if (v?.source === "member") patch({ ...p, child: v });
+                if (v) patch({ ...p, child: v });
               },
               false,
               false,
@@ -379,47 +375,33 @@ export function RiteForm({
         )}
         {p.kind === "marriage" && (
           <>
-            {picker(
-              "Chú rể",
-              p.groom,
-              (v) => {
-                if (v) patch({ ...p, groom: v });
-              },
-              true,
-              false,
-            )}
-            {picker(
-              "Cô dâu",
-              p.bride,
-              (v) => {
-                if (v) patch({ ...p, bride: v });
-              },
-              true,
-              false,
-            )}
-            <p>Ít nhất một người liên kết hồ sơ Hội Thánh. Không tự đổi gia đình.</p>
+            {picker("Chú rể", p.groom, (v) => {
+              patch({ ...p, groom: v });
+            })}
+            {picker("Cô dâu", p.bride, (v) => {
+              patch({ ...p, bride: v });
+            })}
             <fieldset className="rites-form">
-              <legend>Rao hôn phối</legend>
+              <legend>Thông báo lễ thành hôn</legend>
               {p.announcements.map((a, i) => (
                 <div key={announcementKeys.current[i]} className="rites-form-grid">
-                  <Field label={`Ngày rao ${i + 1}`}>
+                  <Field label={`Ngày thông báo ${i + 1}`}>
                     <TextInput
-                      required
                       type="date"
-                      value={a.date}
+                      value={a.date ?? ""}
                       onChange={(e) =>
                         patch({
                           ...p,
                           announcements: p.announcements.map((x, j) =>
-                            i === j ? { ...x, date: e.target.value } : x,
+                            i === j ? { ...x, date: e.target.value || null } : x,
                           ),
                         })
                       }
                     />
                   </Field>
-                  <Field label={`Trạng thái rao ${i + 1}`}>
+                  <Field label={`Tình trạng thông báo ${i + 1}`}>
                     <Select
-                      value={a.state}
+                      value={a.state ?? ""}
                       onChange={(e) =>
                         patch({
                           ...p,
@@ -430,11 +412,11 @@ export function RiteForm({
                       }
                     >
                       <option value="planned">Dự kiến</option>
-                      <option value="announced">Đã rao</option>
+                      <option value="announced">Đã thông báo</option>
                       <option value="cancelled">Đã hủy</option>
                     </Select>
                   </Field>
-                  <Field label={`Ghi chú rao ${i + 1}`}>
+                  <Field label={`Ghi chú thông báo ${i + 1}`}>
                     <TextInput
                       maxLength={500}
                       value={a.note ?? ""}
@@ -454,7 +436,7 @@ export function RiteForm({
                       patch({ ...p, announcements: p.announcements.filter((_, j) => i !== j) });
                     }}
                   >
-                    Bỏ lần rao {i + 1}
+                    Bỏ thông báo {i + 1}
                   </Button>
                 </div>
               ))}
@@ -471,7 +453,7 @@ export function RiteForm({
                   });
                 }}
               >
-                Thêm lần rao
+                Thêm thông báo
               </Button>
             </fieldset>
           </>
@@ -551,12 +533,7 @@ export function RiteForm({
             </Field>
           ))}
         <Field label="Lý do">
-          <TextArea
-            required={!!rite && (!!rite.recordedAt || state !== rite.state || state === "void")}
-            maxLength={500}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
+          <TextArea maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
       </fieldset>
       <DialogActions>

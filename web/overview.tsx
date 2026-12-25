@@ -16,12 +16,7 @@ import {
   SectionHeader,
   Stack,
 } from "./ui/components";
-import {
-  OverviewBar,
-  OverviewHero,
-  OverviewShortcut,
-  OverviewStages,
-} from "./ui/components/overview";
+import { OverviewBar, OverviewHero, OverviewShortcut } from "./ui/components/overview";
 import { AttendanceChart } from "./ui/components/presence";
 import "./overview.css";
 interface Props {
@@ -137,9 +132,9 @@ export function OverviewView({
                   <b>{value.members.baptism.unknown}</b>
                 </span>
                 <span>
-                  Thành viên <b>{value.members.membership.member}</b> · Dự bị{" "}
-                  <b>{value.members.membership.preparatory}</b> · Thiếu nhi{" "}
-                  <b>{value.members.membership.child}</b>
+                  Thuộc viên <b>{value.members.membership.member}</b> · Chưa Báp-têm{" "}
+                  <b>{value.members.membership.not_baptized}</b> · Dứt phép thông công{" "}
+                  <b>{value.members.membership.excommunicated}</b>
                 </span>
                 <span>
                   Nam <b>{value.members.gender.male}</b> · Nữ <b>{value.members.gender.female}</b> ·
@@ -249,13 +244,6 @@ export function OverviewView({
                     <span>Chuyển thành tín hữu năm {value.day.slice(0, 4)}</span>
                   </div>
                 </div>
-                <OverviewStages
-                  items={[
-                    { label: "Mới đến", count: value.visitors.stages.new },
-                    { label: "Đang tìm hiểu", count: value.visitors.stages.exploring },
-                    { label: "Đã tin Chúa", count: value.visitors.stages.believed },
-                  ]}
-                />
                 <div className="list">
                   {value.visitors.latest.map((p) => (
                     <div className="li" key={p.id}>
@@ -271,13 +259,6 @@ export function OverviewView({
                         </b>
                         <span>Đến lần đầu {dayLabel(p.firstVisit ?? null)}</span>
                       </div>
-                      <Badge tone="friend">
-                        {p.stage === "new"
-                          ? "Mới đến"
-                          : p.stage === "exploring"
-                            ? "Đang tìm hiểu"
-                            : "Đã tin Chúa"}
-                      </Badge>
                     </div>
                   ))}
                 </div>

@@ -7,7 +7,7 @@ export type OrganizationIntent = import("./tenant-mutation").TenantIntent;
 export interface SettingsReply {
   configured: boolean;
   settings: SettingsDto | null;
-  defaults: { unitType: SettingsDto["unitType"]; defaultAssignmentMode: "auto" | "manual" };
+  defaults: { unitType: SettingsDto["unitType"] };
   ageBands: { key: string; name: string; min: number; max: number | null }[];
 }
 export interface UnitPage {

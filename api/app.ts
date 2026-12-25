@@ -82,6 +82,11 @@ import { Tenancy } from "./tenancy/service";
 import { CertificateVisits } from "./visitation/certificates";
 import { Visitation } from "./visitation/service";
 import { VisitationSources } from "./visitation/sources";
+import { AccountWorkbook } from "./workbook/accounts";
+import { workbookTables } from "./workbook/columns";
+import { WorkbookRead } from "./workbook/read";
+import { Workbook, type WorkbookGrant } from "./workbook/service";
+import { importKey, WorkbookTransfer } from "./workbook/transfer";
 export interface RequestInfo {
   ip: string;
 }
@@ -211,7 +216,7 @@ const messages: Record<string, string> = {
     "Bản Báp-têm đã ghi nhận không đổi người. Hủy có đối soát rồi ghi bản đúng.",
   RITE_REASON_REQUIRED: "Nhập lý do thay đổi trạng thái hoặc đính chính.",
   RITE_DATE_INVALID: "Kiểm tra ngày lễ/ngày sinh/ngày qua đời và trạng thái ghi nhận.",
-  RITE_MEMBER_REQUIRED: "Thành hôn cần ít nhất một người liên kết hồ sơ Hội Thánh.",
+  RITE_PERSON_REQUIRED: "Nhập tên chú rể hoặc cô dâu.",
   RITE_SAME_PERSON: "Hai người trong lễ thành hôn phải là hai hồ sơ khác nhau.",
   RITE_BAPTISM_DECISION:
     "Thông tin Báp-têm sau ghi nhận phải khớp ngày/nơi lễ. Chọn cập nhật theo lễ hoặc đính chính trước.",
@@ -413,6 +418,13 @@ export function createApp(
     identity.now,
     organization,
   );
+  const accountWorkbook = new AccountWorkbook(
+    identity.db,
+    access,
+    accounts,
+    conf.csrfKey,
+    identity.now,
+  );
   const families = new Families(identity.db, identity.now, identity.audit);
   const reports = new AttendanceReporting(identity.db, identity.now);
   const members = new Members(
@@ -563,6 +575,9 @@ export function createApp(
     conf.csrfKey,
     identity.now,
   );
+  const workbookRead = new WorkbookRead(identity.db, conf.csrfKey, identity.now);
+  const workbook = new Workbook(workbookRead, visitation, care, rites);
+  const workbookTransfer = new WorkbookTransfer(workbookRead);
   const churchReports = new Reports(
     identity.db,
     new ReportSource(
@@ -1247,6 +1262,296 @@ export function createApp(
             };
           }
           response = json(await overview.get(grant));
+        } else if (/^\/api\/v1\/owner\/churches\/[^/]+\/account-workbook(?:\/[^/]+)?$/.test(path)) {
+          const parts = path.split("/");
+          const churchId = objectId(parts[5] as string);
+          const action = parts[7] ?? "rows";
+          requireCondition(
+            [
+              "context",
+              "rows",
+              "options",
+              "template",
+              "export",
+              "preview-import",
+              "import-row",
+            ].includes(action),
+            404,
+            "NOT_FOUND",
+          );
+          const writing = action === "preview-import" || action === "import-row";
+          requireCondition(req.method === (writing ? "POST" : "GET"), 405, "METHOD_NOT_ALLOWED");
+          requestRealm = "owner";
+          targetChurchId = churchId;
+          route = `G3.owner.accounts.${action}`;
+          const ctx = await identity.authorize(ownerToken, "owner", false, true);
+          actorId = ctx.owner._id;
+          const grant = identity.ownerGrant(ctx, "accounts:manage");
+          headers.set("Cache-Control", "no-store");
+          if (writing) {
+            requireCondition(!url.search, 400, "INVALID_REQUEST");
+            requireCondition(req.headers.get("origin") === conf.origin, 403, "CSRF_FAILED");
+            await identity.csrfSession(ownerToken, "owner", req.headers.get("x-csrf-token"));
+          }
+          if (action === "context") {
+            requireCondition(!url.search, 400, "INVALID_REQUEST");
+            response = json(await accountWorkbook.context(grant, churchId));
+          } else if (action === "options") {
+            response = json(await accountWorkbook.options(grant, churchId, url.searchParams));
+          } else if (action === "preview-import") {
+            const format = req.headers.get("x-file-format");
+            requireCondition(format === "csv" || format === "xlsx", 415, "FILE_INVALID");
+            response = json(
+              await accountWorkbook.preview(
+                grant,
+                churchId,
+                format,
+                await readFileBody(req, limits.fileBytes),
+              ),
+            );
+          } else if (action === "import-row") {
+            const result = await accountWorkbook.createFromFile(
+              grant,
+              churchId,
+              await readJson(req),
+              requestId,
+            );
+            response = json(result.data, result.status, { replayed: result.replayed });
+          } else if (action === "export" || action === "template") {
+            const params = new URLSearchParams(url.searchParams);
+            const format = params.get("format") ?? "xlsx";
+            requireCondition(
+              (format === "csv" || format === "xlsx") && params.getAll("format").length <= 1,
+              400,
+              "INVALID_REQUEST",
+            );
+            params.delete("format");
+            const file = await accountWorkbook.file(
+              grant,
+              churchId,
+              format,
+              params,
+              action === "template",
+            );
+            headers.set(
+              "Content-Type",
+              format === "csv"
+                ? "text/csv; charset=utf-8"
+                : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            );
+            headers.set(
+              "Content-Disposition",
+              `attachment; filename="accounts${action === "template" ? "-template" : ""}.${format}"`,
+            );
+            response = new Response(file.bytes as BodyInit, { headers });
+          } else response = json(await accountWorkbook.list(grant, churchId, url.searchParams));
+        } else if (/^\/api\/v1\/churches\/[^/]+\/account-workbook(?:\/[^/]+)?$/.test(path)) {
+          throw new AppError(404, "NOT_FOUND");
+        } else if (
+          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/workbook(?:\/[^/]+){1,3}$/.test(path)
+        ) {
+          const parts = path.split("/");
+          const isOwner = parts[3] === "owner";
+          const offset = isOwner ? 1 : 0;
+          const churchId = objectId(parts[4 + offset] as string);
+          const table = workbookTables.find((t) => t === parts[6 + offset]);
+          const segment = parts[7 + offset];
+          const tail = parts[8 + offset];
+          requireCondition(table, 404, "NOT_FOUND");
+          const writing = req.method !== "GET";
+          const preview = segment === "preview-import";
+          const importing = preview || segment === "import-row" || segment === "template";
+          const exporting = segment === "export";
+          const operations = segment === "operations";
+          const options = segment === "options";
+          const id = segment && /^[a-f0-9]{24}$/i.test(segment) ? segment : null;
+          requireCondition(
+            operations
+              ? !!tail && req.method === "GET"
+              : !tail &&
+                  (preview || segment === "import-row"
+                    ? req.method === "POST"
+                    : id
+                      ? req.method === "PATCH"
+                      : segment
+                        ? (options || exporting || segment === "template") && !writing
+                        : ["GET", "POST"].includes(req.method)),
+            404,
+            "NOT_FOUND",
+          );
+          requireCondition(
+            table !== "suggestions" || (!importing && (!writing || !!id)),
+            405,
+            "METHOD_NOT_ALLOWED",
+          );
+          const manage = (writing && !preview) || operations || importing;
+          const capability =
+            table === "cases" || table === "entries"
+              ? manage
+                ? "visitation:manage"
+                : "visitation:read"
+              : table === "needs" || table === "suggestions"
+                ? manage
+                  ? "care:manage"
+                  : "care:read"
+                : manage
+                  ? "rites:manage"
+                  : "rites:read";
+          const transferCapability = importing ? "data:import" : exporting ? "data:export" : null;
+          const caseCapability =
+            table === "suggestions" && (options || (writing && !preview))
+              ? writing
+                ? "visitation:manage"
+                : "visitation:read"
+              : null;
+          requestRealm = isOwner ? "owner" : "church";
+          targetChurchId = churchId;
+          route = `G2.${requestRealm}.${table}.${segment && !id ? segment : "rows"}.${req.method}`;
+          let grant: WorkbookGrant;
+          if (isOwner) {
+            const ctx = await identity.authorize(ownerToken, "owner", false, true);
+            const auth = identity.ownerGrant(ctx, capability);
+            if (transferCapability) identity.ownerGrant(ctx, transferCapability);
+            if (caseCapability) identity.ownerGrant(ctx, caseCapability);
+            actorId = ctx.owner._id;
+            grant = {
+              actorKind: "owner",
+              actorId,
+              churchId,
+              canWrite: manage,
+              canReadCare: true,
+              canManageCare: manage,
+              canManageRites: manage,
+              canReadAttendance: true,
+              policyContext: `${policyVersion}:owner`,
+              fence: async (tx) => {
+                await auth.fence(tx);
+                await access.fence(churchId, tx, true);
+              },
+            };
+          } else {
+            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            actorId = ctx.account._id;
+            actorChurchId = ctx.account.churchId;
+            requireCondition(churchId.equals(actorChurchId), 404, "NOT_FOUND");
+            const auth = churchIdentity.grant(ctx);
+            auth.require(capability);
+            if (transferCapability) auth.require(transferCapability);
+            if (caseCapability) auth.require(caseCapability);
+            grant = {
+              actorKind: "church_user",
+              actorId,
+              churchId,
+              canWrite: manage,
+              canReadCare: true,
+              canManageCare: manage,
+              canManageRites: manage,
+              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
+                ctx.account.role,
+              ),
+              policyContext: `${policyVersion}:${ctx.account.version}`,
+              fence: (tx) => auth.fence(tx),
+            };
+          }
+          if (writing) {
+            requireCondition(!url.search, 400, "INVALID_REQUEST");
+            requireCondition(req.headers.get("origin") === conf.origin, 403, "CSRF_FAILED");
+            await identity.csrfSession(
+              isOwner ? ownerToken : churchToken,
+              requestRealm,
+              req.headers.get("x-csrf-token"),
+            );
+          }
+          if (preview) {
+            const format = req.headers.get("x-file-format");
+            requireCondition(format === "csv" || format === "xlsx", 415, "FILE_INVALID");
+            await identity.db.readSnapshot(churchId.toHexString(), (tx) => grant.fence(tx));
+            response = json(
+              await workbookTransfer.preview(
+                grant,
+                table,
+                format,
+                await readFileBody(req, limits.fileBytes),
+              ),
+            );
+          } else if (exporting || segment === "template") {
+            const params = new URLSearchParams(url.searchParams);
+            const format = params.get("format") ?? "csv";
+            requireCondition(
+              (format === "csv" || format === "xlsx") && params.getAll("format").length <= 1,
+              400,
+              "INVALID_REQUEST",
+            );
+            params.delete("format");
+            const template = segment === "template";
+            requireCondition(!template || params.size === 0, 400, "INVALID_REQUEST");
+            if (template)
+              await identity.db.readSnapshot(churchId.toHexString(), (tx) => grant.fence(tx));
+            const file = await workbookTransfer.file(grant, table, format, params, template);
+            headers.set(
+              "Content-Type",
+              format === "csv"
+                ? "text/csv; charset=utf-8"
+                : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            );
+            headers.set(
+              "Content-Disposition",
+              `attachment; filename="${table}${template ? "-template" : ""}.${format}"`,
+            );
+            response = new Response(file.bytes as BodyInit, { headers });
+          } else if (operations) {
+            requireCondition(!url.search && tail, 400, "INVALID_REQUEST");
+            response = json(await workbook.operation(grant, table, tail));
+          } else if (options) {
+            const params = url.searchParams;
+            requireCondition(
+              [...params.keys()].every(
+                (k) => ["field", "q", "target"].includes(k) && params.getAll(k).length === 1,
+              ),
+              400,
+              "INVALID_REQUEST",
+            );
+            response = json({
+              items: await workbook.read.options(
+                grant,
+                table,
+                params.get("field") ?? "",
+                params.get("q") ?? "",
+                false,
+                params.get("target") ?? undefined,
+              ),
+            });
+          } else if (writing) {
+            let key = req.headers.get("idempotency-key");
+            const body = await readJson(req, 131072);
+            let input: unknown = body;
+            if (segment === "import-row") {
+              const row = body as { digest?: string; line?: number; cells?: unknown } | null;
+              requireCondition(
+                row &&
+                  typeof row.digest === "string" &&
+                  /^[a-f0-9]{64}$/.test(row.digest) &&
+                  typeof row.line === "number" &&
+                  Number.isInteger(row.line) &&
+                  row.line > 0 &&
+                  row.line <= limits.rows,
+                422,
+                "VALIDATION_FAILED",
+              );
+              key = importKey(row.digest, table, row.line);
+              input = { cells: row.cells };
+            }
+            const result = await workbook.save(
+              grant,
+              table,
+              id,
+              input,
+              key,
+              req.headers.get("if-match"),
+              requestId,
+            );
+            response = json(result.data, result.status, { replayed: result.replayed });
+          } else response = json(await workbook.read.page(grant, table, url.searchParams));
         } else if (
           /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/data-exchange(?:\/[^/]+){1,3}$/.test(path)
         ) {
@@ -1327,15 +1632,22 @@ export function createApp(
             match = req.headers.get("if-match");
           if (req.method === "GET" && section === "templates" && !id) {
             requireCondition(
-              [...url.searchParams.keys()].every((k) => k === "format") &&
-                url.searchParams.getAll("format").length <= 1,
+              [...url.searchParams.keys()].every((k) => ["format", "profile"].includes(k)) &&
+                url.searchParams.getAll("format").length <= 1 &&
+                url.searchParams.getAll("profile").length <= 1,
               400,
               "INVALID_REQUEST",
             );
             const format = url.searchParams.get("format") ?? "csv";
             requireCondition(format === "csv" || format === "xlsx", 400, "INVALID_REQUEST");
             await identity.db.transaction(async (tx) => grant.fence(tx));
-            const file = await exchange.template(format);
+            const profile = url.searchParams.get("profile");
+            requireCondition(
+              profile === null || profile === "visitor" || profile === "believer",
+              400,
+              "INVALID_REQUEST",
+            );
+            const file = await exchange.template(format, profile ?? undefined);
             response = binary(file.bytes, format, "church-members-template");
           } else if (req.method === "GET" && section === "operations" && id && !action) {
             requireCondition(!url.search, 400, "INVALID_REQUEST");
@@ -1345,8 +1657,22 @@ export function createApp(
               const format = req.headers.get("x-file-format");
               requireCondition(format === "csv" || format === "xlsx", 415, "FILE_INVALID");
               const source = decodeURIComponent(req.headers.get("x-import-source") ?? "");
+              const profile = req.headers.get("x-import-profile");
+              requireCondition(
+                profile === null || profile === "visitor" || profile === "believer",
+                400,
+                "INVALID_REQUEST",
+              );
               const bytes = await readFileBody(req, limits.fileBytes),
-                r = await exchange.stage(grant, source, format, bytes, key, requestId);
+                r = await exchange.stage(
+                  grant,
+                  source,
+                  format,
+                  bytes,
+                  key,
+                  requestId,
+                  profile ?? undefined,
+                );
               response = json(r.data, r.status, { replayed: r.replayed });
             } else if (req.method === "GET" && !id)
               response = json(await exchange.list(grant, url.searchParams));
@@ -1392,7 +1718,7 @@ export function createApp(
             } else throw new AppError(405, "METHOD_NOT_ALLOWED");
           } else throw new AppError(404, "NOT_FOUND");
         } else if (
-          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/families(?:\/(?:operations\/[^/]+|[^/]+(?:\/(?:members|history|roles|preview|transfers|splits|merges))?))?$/.test(
+          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/families(?:\/(?:operations\/[^/]+|[^/]+(?:\/(?:members|history|preview|transfers|splits|merges))?))?$/.test(
             path,
           )
         ) {
@@ -1408,7 +1734,7 @@ export function createApp(
             tail === "operations" || action === "history" || action === "members"
               ? ["GET"]
               : action
-                ? [action === "roles" ? "PATCH" : "POST"]
+                ? ["POST"]
                 : tail
                   ? ["GET", "PATCH"]
                   : ["GET", "POST"];
@@ -1498,12 +1824,11 @@ export function createApp(
                       body,
                       (
                         {
-                          roles: "roles",
                           transfers: "transfer",
                           splits: "split",
                           merges: "merge",
                         } as const
-                      )[action as "roles" | "transfers" | "splits" | "merges"],
+                      )[action as "transfers" | "splits" | "merges"],
                       key,
                       match,
                       requestId,
@@ -1513,7 +1838,7 @@ export function createApp(
             }
           }
         } else if (
-          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/(?:members(?:\/(?:summary|options|operations\/[^/]+|[^/]+(?:\/(?:history|visitor-stage|conversion|participation))?))?)$/.test(
+          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/(?:members(?:\/(?:summary|options|operations\/[^/]+|[^/]+(?:\/(?:history|conversion|participation))?))?)$/.test(
             path,
           )
         ) {
@@ -1608,11 +1933,7 @@ export function createApp(
               ? await members.mutate(
                   grant,
                   tail,
-                  (action ?? "profile") as
-                    | "profile"
-                    | "visitor-stage"
-                    | "conversion"
-                    | "participation",
+                  (action ?? "profile") as "profile" | "conversion" | "participation",
                   body,
                   key,
                   req.headers.get("if-match"),
@@ -3832,7 +4153,7 @@ export function createApp(
               "/owner/change-password",
               "/owner/support",
             ].includes(path) ||
-              /^\/owner\/churches\/[a-f0-9]{24}(?:\/(?:accounts|manage|config|members|families|bans|roles|overview|attendance|rites|forms|worship|care))?$/i.test(
+              /^\/owner\/churches\/[a-f0-9]{24}(?:\/(?:accounts|manage|config|members|families|bans|roles|overview|attendance|rites|forms|worship|care|workbook))?$/i.test(
                 path,
               ) ||
               churchPage(path),

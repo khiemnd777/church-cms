@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { request as httpsRequest } from "node:https";
-import { firefox } from "@playwright/test";
+import { type Request as BrowserRequest, firefox, type Locator, type Page } from "@playwright/test";
 import { ObjectId } from "mongodb";
 import { createApp } from "../api/app";
 import type { Config } from "../api/config";
@@ -67,6 +67,17 @@ function assert(condition: unknown, label: string): asserts condition {
   result.push({ check: label, status: "PASS" });
   console.info(label);
 }
+async function assertTransferIcons(scope: Page | Locator, label: string) {
+  const upload = scope.getByRole("button", { name: "Nhập", exact: true }).locator("svg");
+  const download = scope.getByRole("button", { name: "Xuất", exact: true }).locator("svg");
+  assert(
+    (await upload.isVisible()) &&
+      (await download.isVisible()) &&
+      (await upload.locator("path").getAttribute("d")) !==
+        (await download.locator("path").getAttribute("d")),
+    label,
+  );
+}
 const secrets: string[] = [];
 async function api(
   path: string,
@@ -95,6 +106,28 @@ async function api(
     },
     { path, body, version, realm, method },
   );
+}
+async function forwardStatus(req: BrowserRequest) {
+  const headers = await req.allHeaders();
+  delete headers.host;
+  return new Promise<number>((resolve, reject) => {
+    const forward = httpsRequest(
+      req.url(),
+      {
+        method: req.method(),
+        headers,
+        ca: readFileSync(tls.ca),
+        servername: "localhost",
+        family: 4,
+      },
+      (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.statusCode ?? 0));
+      },
+    );
+    forward.on("error", () => reject(new Error("Private-CA forwarding failed")));
+    forward.end(req.postData());
+  });
 }
 async function capture(name: string, subject = page) {
   for (const theme of ["light", "dark"] as const) {
@@ -201,9 +234,8 @@ async function createViaForm(name: string, type = "believer") {
   await page.getByRole("button", { name: "Thêm thuộc viên", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Thêm thuộc viên", exact: true });
   await dialog.getByLabel("Họ và tên", { exact: true }).fill(name);
-  await dialog.getByLabel("Loại thuộc viên", { exact: true }).selectOption(type);
+  await dialog.getByLabel("Loại hồ sơ", { exact: true }).selectOption(type);
   await dialog.getByLabel("Điện thoại", { exact: true }).fill("0900123456");
-  await dialog.getByLabel("Đã xác nhận đồng ý lưu trữ thông tin", { exact: true }).check();
   return dialog;
 }
 try {
@@ -243,12 +275,10 @@ try {
     members = `${base}/members`;
   await page.goto(`${conf.origin}/owner/churches/${church.id}`);
   await page.getByRole("main").getByRole("button", { name: "Thuộc viên", exact: true }).click();
-  await page
-    .getByText("Cần owner hoặc Mục sư thiết lập Cấu hình Hội Thánh trước khi thêm hồ sơ.")
-    .waitFor();
+  await page.getByRole("button", { name: "Thêm thuộc viên", exact: true }).waitFor();
   assert(
-    await page.getByRole("button", { name: "Thêm thuộc viên", exact: true }).isDisabled(),
-    "unconfigured-members-no-write",
+    await page.getByRole("button", { name: "Thêm thuộc viên", exact: true }).isEnabled(),
+    "unconfigured-member-creation-available",
   );
   await capture("w02-unconfigured");
   assert(
@@ -270,6 +300,7 @@ try {
   await page.getByText("Chưa có hồ sơ thuộc viên trong Hội Thánh này.").waitFor();
   await capture("w02-empty");
   let dialog = await createViaForm("Nguyễn An synthetic");
+  await dialog.getByLabel("Tên gia đình mới", { exact: true }).fill("Gia đình An Bình");
   await dialog.getByLabel("Khu vực", { exact: true }).selectOption(area.id);
   await capture("w15-create-unknown");
   await dialog.getByRole("button", { name: "Lưu hồ sơ", exact: true }).focus();
@@ -320,11 +351,9 @@ try {
   assert(!!family, "real-family-created-atomically");
   await drawer.getByRole("button", { name: "Đóng", exact: true }).click();
   dialog = await createViaForm("Trần Bình synthetic", "visitor");
-  await dialog.getByLabel("Chọn gia đình có sẵn", { exact: true }).check();
   await dialog
     .getByLabel("Gia đình có sẵn", { exact: true })
     .selectOption(original.familyId.toHexString());
-  await dialog.getByLabel("Thủ công", { exact: true }).check();
   await dialog.getByLabel("Ban Âm nhạc", { exact: true }).check();
   await dialog.getByLabel("Tìm người chăm sóc", { exact: true }).fill("Nguyễn An");
   await dialog.getByRole("button", { name: "Tra cứu người", exact: true }).click();
@@ -344,23 +373,19 @@ try {
     (await selectedDrawer.getByText("Nguyễn An synthetic", { exact: true }).count()) >= 1,
     "family-and-caregiver-wired",
   );
-  await selectedDrawer.getByRole("button", { name: "Cập nhật giai đoạn", exact: true }).click();
-  dialog = page.getByRole("dialog", { name: "Cập nhật giai đoạn", exact: true });
-  await dialog.getByLabel("Giai đoạn", { exact: true }).selectOption("exploring");
-  await dialog.getByLabel("Lý do", { exact: true }).fill("Đã thăm hỏi synthetic");
-  await dialog.getByRole("button", { name: "Xác nhận", exact: true }).click();
-  await dialog.waitFor({ state: "hidden" });
-  await selectedDrawer.getByText("Đang tìm hiểu", { exact: true }).waitFor();
   await selectedDrawer.getByRole("button", { name: "Chuyển thành tín hữu", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Chuyển thành tín hữu", exact: true });
-  await dialog.getByLabel("Lý do", { exact: true }).fill("Xác nhận tin Chúa synthetic");
+  assert(
+    (await dialog.getByLabel("Lý do", { exact: true }).count()) === 0,
+    "conversion-without-reason-field",
+  );
   await capture("w14-conversion-confirm");
   await dialog.getByRole("button", { name: "Xác nhận", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   await selectedDrawer.getByRole("heading", { name: "Nguồn thân hữu", exact: true }).waitFor();
   assert(
-    await selectedDrawer.getByText("Dự bị", { exact: true }).isVisible(),
-    "conversion-preparatory",
+    await selectedDrawer.getByText("Chưa Báp-têm", { exact: true }).first().isVisible(),
+    "conversion-not-baptized",
   );
   const converted = await db.db
     .collection("members")
@@ -373,7 +398,6 @@ try {
     await selectedDrawer.getByRole("button", { name: "Thay đổi sinh hoạt", exact: true }).click();
     dialog = page.getByRole("dialog", { name: "Thay đổi sinh hoạt", exact: true });
     await dialog.getByLabel("Sinh hoạt mới", { exact: true }).selectOption(status);
-    await dialog.getByLabel("Lý do", { exact: true }).fill(`Synthetic ${status}`);
     await dialog.getByRole("button", { name: "Xác nhận", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     await selectedDrawer
@@ -384,7 +408,7 @@ try {
   await selectedDrawer.getByRole("button", { name: "Sửa hồ sơ", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Sửa hồ sơ", exact: true });
   await dialog.getByLabel("Ngày sinh", { exact: true }).fill("2000-02-29");
-  await dialog.getByLabel("Báp-têm", { exact: true }).selectOption("baptized");
+  await dialog.getByLabel("Tình trạng Báp-têm", { exact: true }).selectOption("baptized");
   await dialog.getByLabel("Nơi Báp-têm", { exact: true }).fill("Hội Thánh synthetic");
   await capture("w15-edit");
   await dialog.getByRole("button", { name: "Lưu hồ sơ", exact: true }).click();
@@ -484,27 +508,7 @@ try {
         await route.continue();
         return;
       }
-      const req = route.request(),
-        headers = await req.allHeaders();
-      delete headers.host;
-      const status = await new Promise<number>((resolve, reject) => {
-        const forward = httpsRequest(
-          req.url(),
-          {
-            method: req.method(),
-            headers,
-            ca: readFileSync(tls.ca),
-            servername: "localhost",
-            family: 4,
-          },
-          (res) => {
-            res.resume();
-            res.on("end", () => resolve(res.statusCode ?? 0));
-          },
-        );
-        forward.on("error", () => reject(new Error("Private-CA forwarding failed")));
-        forward.end(req.postData());
-      });
+      const status = await forwardStatus(route.request());
       assert(status === 201, "lost-response-after-real-member-commit");
       await route.abort("failed");
       forwarded();
@@ -606,6 +610,18 @@ try {
           ).status === 403,
           "secretary-members-write-not-org-write",
         );
+      await userPage.getByRole("button", { name: "Mở bảng tính", exact: true }).click();
+      await userPage.getByRole("grid", { name: "Hồ sơ thuộc viên" }).waitFor();
+      await userPage
+        .getByRole("button", { name: "Thêm dòng", exact: true })
+        .and(userPage.locator("button:enabled"))
+        .waitFor();
+      assert(true, `workbook-church-route-write-${role}`);
+      assert(
+        (await userPage.getByRole("tab", { name: "Users", exact: true }).count()) === 0,
+        `g3-users-hidden-for-${role}`,
+      );
+      await userPage.getByRole("button", { name: "Về danh sách thuộc viên", exact: true }).click();
     } else {
       assert(
         (await userPage.getByRole("button", { name: "Thuộc viên", exact: true }).count()) === 0,
@@ -622,12 +638,1297 @@ try {
         "treasurer-deep-link-backend-denied",
       );
       await capture("w02-denied", userPage);
+      await userPage.goto(`${conf.origin}/${church.code}/workbook`);
+      await userPage
+        .getByText("Bạn không có quyền xem các bảng Hội Thánh.", { exact: true })
+        .waitFor();
+      assert((await userPage.getByRole("grid").count()) === 0, "workbook-denied-church-route");
+      await userPage.getByRole("button", { name: "Về danh sách thuộc viên", exact: true }).click();
     }
     await userPage.getByRole("button", { name: "Đăng xuất", exact: true }).click();
     await userPage.getByRole("heading", { name: "Đăng nhập", exact: true }).waitFor();
   }
   await userPage.close();
   assert((await api("owner/auth/me")).status === 200, "separate-realms-preserve-owner");
+  await page.goto(`${conf.origin}/owner/churches/${church.id}/members`);
+  await page.getByRole("button", { name: "Mở bảng tính", exact: true }).click();
+  const workbook = page.getByRole("grid", { name: "Hồ sơ thuộc viên" });
+  await workbook.waitFor();
+  await assertTransferIcons(page, "workbook-transfer-icons-desktop-believer");
+  assert(
+    await page.getByRole("heading", { name: "Hồ sơ thuộc viên", exact: true }).isVisible(),
+    "workbook-visible-sheet-title",
+  );
+  assert(
+    (
+      await workbook
+        .locator("thead th")
+        .evaluateAll((headers) =>
+          headers.map((header) => (header.querySelector("button") ?? header).textContent?.trim()),
+        )
+    ).join("|") ===
+      "|Họ và tên|Giới tính|Ngày sinh|Tuổi|Điện thoại|Tình trạng tín hữu|Sinh hoạt|Khu vực|Gia đình|Ban sinh hoạt|Ban phục vụ|Tình trạng Báp-têm|Ngày Báp-têm|Nơi Báp-têm|Ngày đầu đến Hội Thánh|Ngày tin Chúa|Người giới thiệu|Người chăm sóc",
+    "workbook-visible-column-headers",
+  );
+  assert(
+    (await page.getByRole("tab").allTextContents()).join("|") ===
+      "Thuộc viên|Thân hữu|Chăm sóc|Lễ nghi|Hôn phối|Tang lễ|Users",
+    "workbook-visible-text-tabs",
+  );
+  await page.getByRole("button", { name: "Thêm dòng", exact: true }).click();
+  await workbook.getByLabel("Họ và tên", { exact: true }).fill("An Minh");
+  await workbook.getByLabel("Điện thoại", { exact: true }).fill("0900000123");
+  await workbook.getByLabel("Giới tính", { exact: true }).selectOption("female");
+  await workbook.getByLabel("Ngày sinh", { exact: true }).fill("2001-02-03");
+  await workbook.getByLabel("Tình trạng tín hữu", { exact: true }).selectOption("excommunicated");
+  const familySearch = workbook.getByLabel("Tìm gia đình", { exact: true });
+  const addFamily = workbook.getByRole("button", { name: "Thêm Gia đình Minh", exact: true });
+  await familySearch.fill("Gia đình Minh");
+  await addFamily.waitFor();
+  await familySearch.fill("Gia đình Minh ");
+  await addFamily.click();
+  await workbook.getByLabel("Tìm khu vực", { exact: true }).fill("Khu vực An");
+  await workbook.getByRole("button", { name: "Khu vực An Bình", exact: true }).click();
+  await workbook.getByLabel("Tìm ban sinh hoạt", { exact: true }).fill("Ban sinh hoạt Minh");
+  await workbook.getByRole("button", { name: "Thêm Ban sinh hoạt Minh", exact: true }).click();
+  await workbook.getByRole("button", { name: "Bỏ chọn Ban sinh hoạt Minh" }).waitFor();
+  await workbook.getByLabel("Tìm ban phục vụ", { exact: true }).fill("Ban phục vụ An");
+  await workbook.getByRole("button", { name: "Thêm Ban phục vụ An", exact: true }).click();
+  await workbook.getByRole("button", { name: "Bỏ chọn Ban phục vụ An" }).waitFor();
+  await workbook.getByRole("button", { name: "Lưu", exact: true }).click();
+  const created = workbook.locator("tbody tr").filter({ hasText: "An Minh" });
+  await created.waitFor();
+  assert(
+    /Khu vực An Bình.*Gia đình Minh.*Ban sinh hoạt Minh.*Ban phục vụ An/s.test(
+      (await created.textContent()) ?? "",
+    ),
+    "workbook-inline-create-date-choice-phone",
+  );
+  const findCreatedMember = async () =>
+    (await api(`${members}?q=${encodeURIComponent("An Minh")}`)).payload.data.items.find(
+      (item: { fullName: string }) => item.fullName === "An Minh",
+    );
+  const beforeFamilyEdit = await findCreatedMember();
+  await created.locator('td[data-column="family"]').press("Enter");
+  const familyCellEditor = page.getByRole("dialog", { name: "Sửa ô Gia đình", exact: true });
+  await familyCellEditor
+    .getByRole("textbox", { name: "Tìm gia đình", exact: true })
+    .fill("Gia đình Minh mở rộng");
+  await familyCellEditor
+    .getByRole("button", { name: "Thêm Gia đình Minh mở rộng", exact: true })
+    .click();
+  await familyCellEditor
+    .getByRole("textbox", { name: "Tìm khu vực", exact: true })
+    .fill("Khu vực An");
+  await familyCellEditor.getByRole("button", { name: "Khu vực An Bình", exact: true }).click();
+  assert(
+    (await findCreatedMember()).version === beforeFamilyEdit.version &&
+      (await created.getAttribute("data-editing")) === null,
+    "workbook-adding-family-and-selecting-area-stays-within-the-one-cell-editor",
+  );
+  await page.getByRole("heading", { name: "Hồ sơ thuộc viên", exact: true }).click();
+  await familyCellEditor.waitFor({ state: "hidden" });
+  await created.getByText("Gia đình Minh mở rộng", { exact: true }).waitFor();
+  const afterFamilyEdit = await findCreatedMember();
+  assert(
+    afterFamilyEdit.family.name === "Gia đình Minh mở rộng" &&
+      afterFamilyEdit.family.areaName === "Khu vực An Bình" &&
+      afterFamilyEdit.phone === beforeFamilyEdit.phone,
+    "workbook-inline-custom-family-lookup-saves-family-and-preserves-other-fields",
+  );
+  await created.locator('td[data-column="fullName"]').focus();
+  await page.keyboard.press("ArrowRight");
+  assert(
+    await created
+      .locator('td[data-column="gender"]')
+      .evaluate((cell) => cell === document.activeElement),
+    "workbook-keyboard-cell-focus",
+  );
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowLeft");
+  assert(
+    await created
+      .locator('td[data-column="fullName"]')
+      .evaluate((cell) => cell === document.activeElement),
+    "workbook-keyboard-keeps-the-first-data-cell-before-frozen-actions",
+  );
+
+  const sortName = workbook.getByRole("button", { name: "Họ và tên", exact: true });
+  await sortName.press("Enter");
+  await workbook.locator('thead [aria-sort="descending"]').waitFor();
+  await page.waitForFunction(
+    () => document.querySelectorAll(".workbook-grid tbody tr").length === 25,
+  );
+  assert(
+    await sortName.evaluate((button) => button === document.activeElement),
+    "workbook-sort-retains-focus",
+  );
+  assert(
+    !(await workbook.locator("tbody tr").first().textContent())?.includes("An Minh"),
+    "workbook-global-sort-first-page",
+  );
+  await page.getByRole("button", { name: "Xem thêm", exact: true }).click();
+  await created.waitFor();
+  const phoneGrip = workbook.getByRole("button", {
+    name: "Di chuyển cột Điện thoại",
+    exact: false,
+  });
+  const nameHeader = workbook
+    .locator("thead th")
+    .filter({ has: page.getByRole("button", { name: "Họ và tên", exact: true }) });
+  await phoneGrip.hover();
+  await phoneGrip.dragTo(nameHeader);
+  assert(
+    (await workbook
+      .locator("thead th[data-column]")
+      .first()
+      .getByRole("button")
+      .first()
+      .textContent()) === "Điện thoại",
+    "workbook-column-drag",
+  );
+  await phoneGrip.press("Alt+ArrowRight");
+  assert(
+    (await workbook
+      .locator("thead th[data-column]")
+      .first()
+      .getByRole("button")
+      .first()
+      .textContent()) === "Họ và tên",
+    "workbook-column-keyboard-reorder",
+  );
+
+  await page.setViewportSize({ width: 1050, height: 800 });
+  const actionsOnly = await workbook.evaluate(async (grid) => {
+    const scroller = grid.parentElement as HTMLElement;
+    const first = grid.querySelector("tbody tr:first-child td:first-child") as HTMLElement;
+    const adjacent = grid.querySelector("tbody tr:first-child td[data-column]") as HTMLElement;
+    scroller.scrollLeft = 0;
+    await new Promise(requestAnimationFrame);
+    const actionsStart = first.getBoundingClientRect().left;
+    const dataStart = adjacent.getBoundingClientRect().left;
+    scroller.scrollLeft = 220;
+    await new Promise(requestAnimationFrame);
+    return {
+      scroll: scroller.scrollLeft,
+      actionsDelta: Math.abs(first.getBoundingClientRect().left - actionsStart),
+      dataDelta: Math.abs(adjacent.getBoundingClientRect().left - dataStart),
+    };
+  });
+  assert(
+    actionsOnly.scroll > 0 && actionsOnly.actionsDelta < 2 && actionsOnly.dataDelta > 100,
+    "workbook-actions-frozen-with-no-data-columns-pinned",
+  );
+  await page.getByRole("button", { name: "Sắp xếp và ghim bảng" }).click();
+  const workbookOptions = page.getByRole("dialog", { name: "Sắp xếp và ghim bảng" });
+  await workbookOptions.getByLabel("Số hàng đầu cần ghim").selectOption("1");
+  await workbookOptions.getByLabel("Số cột bên trái cần ghim").selectOption("1");
+  await workbookOptions.getByRole("button", { name: "Đóng", exact: true }).click();
+  const freeze = await page.locator(".workbook-grid-scroll").evaluate(async (scroller) => {
+    scroller.scrollTo(0, 0);
+    await new Promise(requestAnimationFrame);
+    const pinnedRow = scroller.querySelector(
+      "tbody tr:first-child td:first-of-type",
+    ) as HTMLElement;
+    const pinnedHeader = scroller.querySelector("thead th:first-of-type") as HTMLElement;
+    const data = scroller.querySelector("tbody tr:first-child td[data-column]") as HTMLElement;
+    const before = pinnedRow.getBoundingClientRect(),
+      dataBefore = data.getBoundingClientRect(),
+      header = pinnedHeader.getBoundingClientRect();
+    scroller.scrollTo(220, 180);
+    await new Promise(requestAnimationFrame);
+    const after = pinnedRow.getBoundingClientRect(),
+      headerAfter = pinnedHeader.getBoundingClientRect();
+    return {
+      x: scroller.scrollLeft,
+      y: scroller.scrollTop,
+      dx: Math.abs(before.x - after.x),
+      dy: Math.abs(before.y - after.y),
+      headerDelta: Math.abs(header.y - headerAfter.y),
+      dataDelta: Math.abs(data.getBoundingClientRect().left - dataBefore.left),
+      dataGap: Math.abs(data.getBoundingClientRect().left - after.right),
+    };
+  });
+  spacingEvidence.push({ check: "workbook-frozen-offsets", ...freeze });
+  assert(
+    freeze.x > 0 &&
+      freeze.y > 0 &&
+      freeze.dx < 2 &&
+      freeze.dy < 2 &&
+      freeze.headerDelta < 2 &&
+      freeze.dataDelta < 2 &&
+      freeze.dataGap < 2,
+    "workbook-freeze-actual-scroll-geometry",
+  );
+  await page.screenshot({ path: `${evidence}/workbook-actions-frozen.png` });
+
+  assert(
+    (
+      await api(members, {
+        ...seed("Bình An"),
+        type: "visitor",
+        membership: null,
+        visitor: {
+          stage: "new",
+          firstVisit: null,
+          believedOn: null,
+          referrer: null,
+          caregiverId: null,
+        },
+      })
+    ).status === 201,
+    "workbook-create-visitor-seed",
+  );
+  const globalSearch = page.getByRole("searchbox", { name: "Tìm trong các sheet" });
+  await globalSearch.fill("An");
+  await page.getByRole("button", { name: "An Minh", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Bình An", exact: true }).click();
+  await page
+    .getByRole("grid", { name: "Hồ sơ thân hữu" })
+    .getByText("Bình An", { exact: true })
+    .waitFor();
+  assert(true, "workbook-global-search-across-sheets-and-select");
+  const selectedLabel = await page
+    .locator(".profile-workbook-body .profile-workbook-actions")
+    .first()
+    .textContent();
+  assert(
+    selectedLabel?.includes("Bình An") && !selectedLabel.includes("TH-"),
+    "workbook-search-selection-shows-name",
+  );
+  await assertTransferIcons(page, "workbook-transfer-icons-desktop-visitor");
+  await page.getByRole("button", { name: "Xuất", exact: true }).click();
+  const exporter = page.getByRole("dialog", { name: "Xuất dữ liệu hồ sơ" });
+  await exporter.getByRole("button", { name: "Xem trước xuất", exact: true }).click();
+  await exporter.getByText(/^1 hồ sơ ·/).waitFor();
+  await exporter.getByRole("button", { name: "Tạo file", exact: true }).click();
+  await exporter.getByText(/Đã tạo file cố định: 1 hồ sơ/).waitFor();
+  await exporter.getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.getByRole("button", { name: "Nhập", exact: true }).click();
+  const importer = page.getByRole("dialog", { name: "Nhập dữ liệu hồ sơ" });
+  await importer.getByLabel("File CSV/XLSX", { exact: true }).setInputFiles({
+    name: "than-huu.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("fullName\r\nHồ sơ nhập từ bảng\r\n"),
+  });
+  await importer.getByRole("button", { name: "Kiểm tra file", exact: true }).click();
+  await importer.getByRole("button", { name: "Xem trước phần chưa ghi", exact: true }).click();
+  await importer.getByRole("button", { name: "Xác nhận nhập phần còn lại", exact: true }).click();
+  await importer.getByText("Đã tạo", { exact: true }).first().waitFor();
+  const imported = await db.db.collection("members").findOne({
+    churchId: new ObjectId(church.id),
+    fullName: "Hồ sơ nhập từ bảng",
+  });
+  assert(
+    imported?.type === "visitor" && imported.familyId === null,
+    "workbook-imports-sparse-profile-to-active-sheet",
+  );
+  await importer.getByRole("button", { name: "Đóng", exact: true }).click();
+  assert(true, "workbook-reuses-exchange-and-exports-selected-record");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileRow = page.getByRole("region", { name: "Bình An", exact: true });
+  assert(
+    (await page.getByRole("heading", { name: "Hồ sơ thân hữu", exact: true }).isVisible()) &&
+      (await mobileRow.getByText("Điện thoại", { exact: true }).isVisible()) &&
+      (await mobileRow.locator("dt").allTextContents()).join("|") ===
+        "Họ và tên|Giới tính|Ngày sinh|Tuổi|Điện thoại|Sinh hoạt|Khu vực|Gia đình|Ban sinh hoạt|Ban phục vụ|Ngày đầu đến Hội Thánh|Người giới thiệu|Người chăm sóc",
+    "workbook-mobile-visible-sheet-and-field-labels",
+  );
+  await page.getByRole("button", { name: "Thao tác bảng", exact: true }).click();
+  const mobileTools = page.getByRole("dialog", { name: "Thao tác bảng" });
+  await assertTransferIcons(mobileTools, "workbook-transfer-icons-mobile-visitor");
+  const menuIconsAlign = await mobileTools.evaluate((dialog) => {
+    const tools = Array.from(dialog.querySelectorAll("button")).filter((button) =>
+      ["Nhập", "Xuất"].includes(button.textContent?.trim() ?? ""),
+    );
+    return (
+      tools.every((button) => {
+        const glyph = button.querySelector("svg");
+        const inset = parseFloat(getComputedStyle(button).paddingInlineStart);
+        return (
+          glyph &&
+          Math.abs(
+            glyph.getBoundingClientRect().left - button.getBoundingClientRect().left - inset,
+          ) <= 2
+        );
+      }) && tools.length === 2
+    );
+  });
+  assert(menuIconsAlign, "workbook-transfer-mobile-menu-start-aligned");
+  await mobileTools.screenshot({ path: `${evidence}/workbook-transfer-390-light.png` });
+  await mobileTools.getByRole("button", { name: "Nhập", exact: true }).click();
+  await importer.getByLabel("File CSV/XLSX", { exact: true }).waitFor();
+  await importer.getByRole("button", { name: "Đóng", exact: true }).click();
+  assert(true, "workbook-mobile-tools-open-import");
+  await mobileRow.getByRole("button", { name: "Sửa dòng Bình An", exact: true }).click();
+  await mobileRow.getByLabel("Điện thoại", { exact: true }).fill("0900000456");
+  assert(
+    await mobileRow.getByRole("button", { name: "Hủy", exact: true }).isVisible(),
+    "workbook-mobile-visible-cancel",
+  );
+  await assertComposition(page, "workbook-mobile-editor", assert, evidence);
+  await page.screenshot({ path: `${evidence}/workbook-mobile-edit-390-light.png` });
+  await mobileRow.getByRole("button", { name: "Lưu", exact: true }).click();
+  await mobileRow.getByText("0900000456", { exact: true }).waitFor();
+  assert(true, "workbook-mobile-edit-one-row");
+  const longName = "An ghé thăm vào thứ Bảy tuần tới, liên hệ lại với gia đình trước khi đến";
+  const longToken = "a".repeat(100);
+  assert((await api(members, seed(longName))).status === 201, "workbook-long-profile-seed");
+  assert((await api(members, seed(longToken))).status === 201, "workbook-unbroken-profile-seed");
+  await page.getByRole("tab", { name: "Thân hữu", exact: true }).press("ArrowLeft");
+  const longMobileRow = page.getByRole("region", { name: longName, exact: true });
+  const longMobileText = longMobileRow.locator("dd .workbook-cell-text[data-truncated]").first();
+  await longMobileText.waitFor();
+  const mobileText = await longMobileText.locator(":scope > span").first().textContent();
+  assert(
+    !!mobileText?.endsWith("...") &&
+      longName
+        .split(" ")
+        .some((_, index, words) => `${words.slice(0, index + 1).join(" ")}...` === mobileText),
+    "workbook-long-mobile-label-ends-at-word",
+  );
+  await longMobileRow.getByRole("button", { name: `Sửa dòng ${longName}`, exact: true }).click();
+  const fullMobileEditor = longMobileRow.getByRole("textbox", { name: "Họ và tên", exact: true });
+  assert(
+    (await fullMobileEditor.inputValue()) === longName,
+    "workbook-mobile-editor-shows-original-text",
+  );
+  assert(
+    await fullMobileEditor.evaluate((node) => {
+      const input = node as HTMLTextAreaElement;
+      return (
+        input.tagName === "TEXTAREA" &&
+        input.scrollHeight <= input.clientHeight + 1 &&
+        input.clientHeight >
+          (Number.parseFloat(getComputedStyle(input).lineHeight) ||
+            Number.parseFloat(getComputedStyle(input).fontSize) * 1.2) *
+            2
+      );
+    }),
+    "workbook-mobile-editor-grows-to-show-wrapped-text",
+  );
+  await page.screenshot({ path: `${evidence}/workbook-text-mobile-edit.png` });
+  await longMobileRow.getByRole("button", { name: "Hủy", exact: true }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const longRow = workbook.locator("tbody tr").filter({ hasText: longName });
+  const shortRow = workbook.locator("tbody tr").filter({ hasText: "An Minh" });
+  const longCell = longRow.locator('td[data-column="fullName"] .workbook-cell-text');
+  const tokenRow = workbook.locator("tbody tr").filter({ hasText: longToken });
+  const tokenCell = tokenRow.locator('td[data-column="fullName"] .workbook-cell-text');
+  const visible = longCell.locator(":scope > span").first();
+  const header = workbook.locator('th[data-column="fullName"]');
+  await longCell.waitFor();
+  const threshold = await longCell.evaluate((node) => {
+    const style = getComputedStyle(node);
+    const probe = document.createElement("span");
+    probe.style.font = style.font;
+    probe.style.position = "fixed";
+    probe.style.whiteSpace = "nowrap";
+    document.body.append(probe);
+    const width = (text: string) => {
+      probe.textContent = text;
+      return probe.getBoundingClientRect().width;
+    };
+    const padding = getComputedStyle(node.parentElement as Element);
+    const inset =
+      Number.parseFloat(padding.paddingInlineStart) + Number.parseFloat(padding.paddingInlineEnd);
+    const below = Math.floor(width("An ghé thăm vào th...") + inset + 1);
+    const above = Math.ceil(width("An ghé thăm vào thứ...") + inset + 1);
+    probe.remove();
+    return { below, above };
+  });
+  await header.evaluate((el, value) => {
+    (el as HTMLElement).style.inlineSize = `${value}px`;
+  }, threshold.below);
+  await page.waitForFunction(() =>
+    Array.from(
+      document.querySelectorAll(
+        'td[data-column="fullName"] .workbook-cell-text > span:first-child',
+      ),
+    ).some((el) => el.textContent === "An ghé thăm vào..."),
+  );
+  assert(
+    (await visible.textContent()) === "An ghé thăm vào...",
+    "workbook-clipping-falls-back-to-complete-word",
+  );
+  await header.evaluate((el, value) => {
+    (el as HTMLElement).style.inlineSize = `${value}px`;
+  }, threshold.above);
+  await page.waitForFunction(() =>
+    Array.from(
+      document.querySelectorAll(
+        'td[data-column="fullName"] .workbook-cell-text > span:first-child',
+      ),
+    ).some((el) => el.textContent === "An ghé thăm vào thứ..."),
+  );
+  assert(
+    (await visible.textContent()) === "An ghé thăm vào thứ...",
+    "workbook-width-change-keeps-the-complete-word",
+  );
+  assert(
+    /^a+\.\.\.$/.test((await tokenCell.locator(":scope > span").first().textContent()) ?? ""),
+    "workbook-unbroken-token-cuts-by-character",
+  );
+  const height = (row: Locator) => row.evaluate((el) => el.getBoundingClientRect().height);
+  assert(
+    Math.abs((await height(longRow)) - (await height(shortRow))) <= 1 &&
+      Math.abs((await height(tokenRow)) - (await height(shortRow))) <= 1,
+    "workbook-long-text-keeps-desktop-row-height",
+  );
+  await page.screenshot({ path: `${evidence}/workbook-text-desktop-view.png` });
+  await longCell.click();
+  const nameCell = longRow.locator('td[data-column="fullName"]');
+  const nameDialog = page.getByRole("dialog", { name: "Sửa ô Họ và tên", exact: true });
+  assert(
+    (await nameCell.getAttribute("aria-selected")) === "true" &&
+      (await nameDialog.count()) === 0 &&
+      (await workbook.locator("tbody tr[data-editing]").count()) === 0,
+    "workbook-single-click-selects-without-editing",
+  );
+  const beforeNameEdit = await height(longRow);
+  await longCell.dblclick();
+  const fullEditor = nameDialog.getByRole("textbox", { name: "Họ và tên", exact: true });
+  await fullEditor.waitFor();
+  assert(
+    (await fullEditor.inputValue()) === longName,
+    "workbook-desktop-editor-shows-original-text",
+  );
+  assert(
+    await fullEditor.evaluate((node) => {
+      const input = node as HTMLTextAreaElement;
+      return (
+        input.tagName === "TEXTAREA" &&
+        input.scrollHeight <= input.clientHeight + 1 &&
+        input.clientHeight >
+          (Number.parseFloat(getComputedStyle(input).lineHeight) ||
+            Number.parseFloat(getComputedStyle(input).fontSize) * 1.2) *
+            2
+      );
+    }),
+    "workbook-desktop-editor-wraps-full-text",
+  );
+  assert(
+    (await nameDialog.getByRole("textbox").count()) === 1 &&
+      (await workbook.locator("tbody tr[data-editing]").count()) === 0 &&
+      Math.abs((await height(longRow)) - beforeNameEdit) <= 1,
+    "workbook-name-editor-leaves-row-at-original-height",
+  );
+  await page.screenshot({ path: `${evidence}/workbook-text-desktop-edit.png` });
+  const corrected = `${longName} vào buổi sáng`;
+  await fullEditor.fill(corrected);
+  await fullEditor.press("Escape");
+  assert(
+    (await nameDialog.count()) === 0 &&
+      (await nameCell.evaluate((node) => node === document.activeElement)) &&
+      (await longCell.getAttribute("title")) === longName,
+    "workbook-escape-discards-cell-draft-and-restores-focus",
+  );
+  await page.keyboard.press("Enter");
+  assert(
+    (await fullEditor.inputValue()) === longName,
+    "workbook-enter-reopens-original-cell-value",
+  );
+  await fullEditor.fill(corrected);
+  await fullEditor.press("Tab");
+  const dismissName = nameDialog.getByRole("button", { name: "Hủy sửa ô", exact: true });
+  assert(
+    (await nameDialog.getByRole("button").count()) === 1 &&
+      (await dismissName.evaluate((node) => node === document.activeElement)) &&
+      (await fullEditor.inputValue()) === corrected,
+    "workbook-editor-has-only-a-compact-cancel-and-tabbing-inside-keeps-draft",
+  );
+  await fullEditor.press("Enter");
+  await workbook
+    .locator('td[data-column="fullName"] .workbook-cell-text')
+    .filter({ hasText: corrected })
+    .first()
+    .waitFor();
+  const stored = await api(`${members}?q=${encodeURIComponent(corrected)}`);
+  assert(
+    stored.payload.data.items.some((item: { fullName: string }) => item.fullName === corrected),
+    "workbook-enter-leaves-field-and-saves-full-value-without-dots",
+  );
+  await header.evaluate((el) => {
+    (el as HTMLElement).style.removeProperty("inline-size");
+  });
+  const savedProfile = stored.payload.data.items.find(
+    (item: { fullName: string }) => item.fullName === corrected,
+  );
+  const phoneCell = longRow.locator('td[data-column="phone"]');
+  await longCell.dblclick();
+  await fullEditor.fill("");
+  const phoneBox = await phoneCell.boundingBox();
+  if (!phoneBox) throw new Error("Missing telephone cell beside editor");
+  await phoneCell.click({ position: { x: phoneBox.width - 12, y: phoneBox.height / 2 } });
+  await nameDialog.waitFor({ state: "hidden" });
+  const invalidNameCell = workbook.locator('td[data-column="fullName"][data-cell-error]');
+  const undoName = invalidNameCell.getByRole("button", {
+    name: "Hoàn tác ô Họ và tên",
+    exact: true,
+  });
+  assert(
+    (await invalidNameCell.getAttribute("aria-invalid")) === "true" &&
+      (await invalidNameCell
+        .locator("..")
+        .locator('td[data-column="phone"]')
+        .getAttribute("aria-selected")) === "true" &&
+      (await undoName.isVisible()) &&
+      (await api(`${members}/${savedProfile.id}`)).payload.data.version === savedProfile.version,
+    "workbook-invalid-name-blur-closes-editor-without-writing",
+  );
+  await invalidNameCell.hover();
+  await undoName.click();
+  await invalidNameCell.waitFor({ state: "detached" });
+  assert(
+    (await longCell.getAttribute("title")) === corrected,
+    "workbook-undo-in-view-restores-saved-name",
+  );
+  await longCell.dblclick();
+  await fullEditor.fill("  ");
+  await fullEditor.blur();
+  await invalidNameCell.locator(".workbook-cell-text").dblclick();
+  assert(
+    (await nameDialog.getAttribute("data-cell-error")) === "true" &&
+      (await fullEditor.inputValue()) === "  ",
+    "workbook-invalid-draft-reopens-with-original-input",
+  );
+  const repairedName = `${corrected}.`;
+  await fullEditor.fill(repairedName);
+  await fullEditor.blur();
+  await nameDialog.waitFor({ state: "hidden" });
+  await invalidNameCell.waitFor({ state: "detached" });
+  assert(
+    (await api(`${members}/${savedProfile.id}`)).payload.data.fullName === repairedName,
+    "workbook-corrected-draft-autosaves-and-clears-error",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(
+    (await page
+      .getByRole("tab", { name: "Thuộc viên", exact: true })
+      .getAttribute("aria-selected")) === "true",
+    "workbook-keyboard-sheet-switch",
+  );
+  await page.getByRole("button", { name: "Thao tác bảng", exact: true }).click();
+  await assertTransferIcons(mobileTools, "workbook-transfer-icons-mobile-believer");
+  await mobileTools.getByRole("button", { name: "Đóng", exact: true }).click();
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    for (const width of [1440, 901, 900, 560, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const workbookLayout = await page.evaluate(() => {
+        const mobile = document.querySelector(".profile-workbook-mobile") as HTMLElement;
+        const body = document.querySelector(".profile-workbook-body") as HTMLElement;
+        const header = document.querySelector(".profile-workbook-header") as HTMLElement;
+        const search = header.querySelector('input[type="search"]') as HTMLElement;
+        const actions = header.querySelector(".profile-workbook-header-actions") as HTMLElement;
+        return {
+          noPageOverflow:
+            document.documentElement.scrollWidth <= innerWidth &&
+            body.scrollWidth <= body.clientWidth + 1,
+          mobile: !!mobile.getClientRects().length,
+          searchFits: search.getBoundingClientRect().right <= innerWidth,
+          headerGap: actions.getBoundingClientRect().top - search.getBoundingClientRect().bottom,
+        };
+      });
+      spacingEvidence.push({ check: "workbook-responsive", theme, width, ...workbookLayout });
+      assert(
+        workbookLayout.noPageOverflow &&
+          workbookLayout.mobile === width <= 900 &&
+          workbookLayout.searchFits,
+        `workbook-responsive-${theme}-${width}`,
+      );
+      if (width <= 900)
+        assert(workbookLayout.headerGap >= 5.5, `workbook-search-header-gap-${theme}-${width}`);
+      if (width === 1440 || width === 390)
+        await page.screenshot({ path: `${evidence}/workbook-${width}-${theme}.png` });
+    }
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("tab", { name: "Chăm sóc", exact: true }).click();
+  const careGrid = page.getByRole("grid", { name: "Ca thăm viếng" });
+  await careGrid.waitFor();
+  assert(
+    (
+      await careGrid
+        .locator("th")
+        .evaluateAll((headers) =>
+          headers.map((header) => (header.querySelector("button") ?? header).textContent?.trim()),
+        )
+    ).join("|") ===
+      "|Người hoặc gia đình|Nhu cầu|Nội dung chăm sóc|Mức ưu tiên|Ngày giờ hẹn|Người phụ trách|Tình trạng",
+    "g2-care-case-visible-columns",
+  );
+  await page.getByRole("button", { name: "Thêm dòng", exact: true }).click();
+  await careGrid.getByLabel("Tìm người hoặc gia đình", { exact: true }).fill("An Minh");
+  await careGrid.getByRole("button", { name: /^An Minh/ }).click();
+  await careGrid.getByLabel("Nội dung chăm sóc", { exact: true }).fill("Ghé thăm và cầu nguyện");
+  await careGrid.getByLabel("Ngày giờ hẹn", { exact: true }).fill("2026-12-26");
+  await careGrid.getByLabel("Giờ hẹn", { exact: true }).fill("15:30");
+  await careGrid.getByLabel("Tình trạng", { exact: true }).selectOption("completed");
+  await careGrid.getByRole("button", { name: "Lưu dòng" }).click();
+  await careGrid.getByText("26/12/2026 15:30", { exact: true }).waitFor();
+  assert(
+    await careGrid.getByText("Hoàn tất", { exact: true }).isVisible(),
+    "g2-care-case-complete-without-visits",
+  );
+  const casePath = `${base}/workbook/cases`;
+  const readCase = async () => (await api(casePath)).payload.data.items[0];
+  const caseBefore = await readCase();
+  const rowCase = careGrid.locator("tbody tr").filter({ hasText: "An Minh" });
+  const actions = rowCase.locator("td.workbook-grid-actions");
+  const actionsBefore = await actions
+    .locator("button")
+    .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
+  const caseWrites: string[] = [];
+  const trackCaseWrite = (request: BrowserRequest) => {
+    if (request.method() === "PATCH" && request.url().endsWith(`/${casePath}/${caseBefore.id}`))
+      caseWrites.push(request.url());
+  };
+  page.on("request", trackCaseWrite);
+
+  await rowCase.locator('td[data-column="appointment"]').press("Enter");
+  const appointment = page.getByRole("dialog", { name: "Sửa ô Ngày giờ hẹn", exact: true });
+  const dateControl = appointment.getByLabel("Ngày giờ hẹn", { exact: true });
+  const timeControl = appointment.getByLabel("Giờ hẹn", { exact: true });
+  await dateControl.waitFor();
+  await dateControl.fill("2026-12-27");
+  await timeControl.focus();
+  await timeControl.fill("16:45");
+  assert(
+    (await dateControl.inputValue()) === "2026-12-27" &&
+      (await timeControl.inputValue()) === "16:45" &&
+      caseWrites.length === 0 &&
+      (await rowCase.getAttribute("data-editing")) === null &&
+      JSON.stringify(
+        await actions
+          .locator("button")
+          .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))),
+      ) === JSON.stringify(actionsBefore),
+    "g2-datetime-switches-controls-within-one-cell-and-leaves-row-actions-in-place",
+  );
+  await page.screenshot({ path: `${evidence}/workbook-inline-datetime.png` });
+  await rowCase.locator('td[data-column="description"]').click();
+  await appointment.waitFor({ state: "hidden" });
+  await rowCase.getByText("27/12/2026 16:45", { exact: true }).waitFor();
+  const dateSaved = await readCase();
+  assert(
+    Number(caseWrites.length) === 1 &&
+      dateSaved.cells.appointment === "2026-12-27T16:45" &&
+      dateSaved.cells.description === caseBefore.cells.description &&
+      dateSaved.cells.state === caseBefore.cells.state,
+    "g2-datetime-autosaves-once-on-exit-and-preserves-other-cells",
+  );
+
+  await rowCase.locator('td[data-column="assignee"]').dblclick();
+  const lookup = page.getByRole("dialog", { name: "Sửa ô Người phụ trách", exact: true });
+  const assigneeSearch = lookup.getByRole("textbox", { name: "Tìm người phụ trách", exact: true });
+  await assigneeSearch.fill("Bình An");
+  const assigneeOption = lookup.getByRole("button", { name: /^Bình An/ });
+  await assigneeOption.waitFor();
+  await page.screenshot({ path: `${evidence}/workbook-inline-custom-ddl.png` });
+  await assigneeOption.click();
+  await lookup.getByRole("button", { name: "Bỏ chọn Bình An", exact: true }).waitFor();
+  assert(
+    (await assigneeSearch.evaluate((node) => node === document.activeElement)) &&
+      Number(caseWrites.length) === 1 &&
+      (await rowCase.getAttribute("data-editing")) === null &&
+      JSON.stringify(
+        await actions
+          .locator("button")
+          .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))),
+      ) === JSON.stringify(actionsBefore),
+    "g2-lookup-selection-stays-inside-cell-editor-and-leaves-row-actions-in-place",
+  );
+  await rowCase.locator('td[data-column="description"]').click();
+  await lookup.waitFor({ state: "hidden" });
+  await rowCase.getByText("Bình An", { exact: true }).waitFor();
+  const assigneeSaved = await readCase();
+  assert(
+    Number(caseWrites.length) === 2 &&
+      assigneeSaved.cells.assignee.label === "Bình An" &&
+      assigneeSaved.cells.appointment === dateSaved.cells.appointment,
+    "g2-custom-ddl-autosaves-once-and-preserves-the-datetime",
+  );
+  await rowCase.locator('td[data-column="assignee"]').press("Enter");
+  await assigneeSearch.fill("An Minh");
+  await lookup.getByRole("button", { name: /^An Minh/ }).click();
+  const caseConcurrent = await api(
+    `${casePath}/${assigneeSaved.id}`,
+    {
+      cells: { ...assigneeSaved.cells, priority: "high" },
+    },
+    assigneeSaved.version,
+  );
+  assert(caseConcurrent.status === 200, "g2-inline-lookup-concurrent-case-write-succeeds");
+  const rejectedLookup = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/${casePath}/${assigneeSaved.id}`) &&
+      response.request().method() === "PATCH",
+  );
+  await rowCase.locator('td[data-column="description"]').click();
+  assert((await rejectedLookup).status() === 412, "g2-inline-lookup-stale-write-is-rejected");
+  await lookup.waitFor({ state: "hidden" });
+  const rejectedCell = rowCase.locator('td[data-column="assignee"][data-cell-error]');
+  await rejectedCell.getByText("An Minh", { exact: true }).waitFor();
+  await rejectedCell.press("Enter");
+  await lookup.getByRole("button", { name: "Bỏ chọn An Minh", exact: true }).waitFor();
+  assert(
+    (await lookup.getAttribute("data-cell-error")) === "true",
+    "g2-reopened-lookup-keeps-typed-selection",
+  );
+  await lookup.getByRole("button", { name: "Hoàn tác", exact: true }).click();
+  await lookup.waitFor({ state: "hidden" });
+  await rowCase.getByText("Bình An", { exact: true }).waitFor();
+  assert(
+    (await readCase()).cells.priority === "high",
+    "g2-lookup-undo-keeps-concurrent-case-change",
+  );
+  page.off("request", trackCaseWrite);
+  await careGrid.getByRole("button", { name: "Người hoặc gia đình", exact: true }).click();
+  await page.screenshot({ path: `${evidence}/g2-care-desktop.png` });
+  await page.getByRole("tab", { name: "Lần thăm", exact: true }).click();
+  const visitGrid = page.getByRole("grid", { name: "Lần thăm" });
+  await visitGrid.waitFor();
+  await page.getByRole("button", { name: "Thêm dòng", exact: true }).click();
+  await visitGrid.getByLabel("Tìm ca thăm viếng", { exact: true }).fill("An Minh");
+  await visitGrid.getByRole("button", { name: /An Minh.*Ghé thăm/ }).click();
+  await visitGrid.getByLabel("Kết quả", { exact: true }).selectOption("visited");
+  await visitGrid.getByLabel("Ghi chú", { exact: true }).fill("Đã hỏi thăm.");
+  await visitGrid.getByRole("button", { name: "Lưu dòng" }).click();
+  await visitGrid.getByText("Đã hỏi thăm.", { exact: true }).waitFor();
+  assert(true, "g2-add-visit-to-closed-case");
+  const entries = `${base}/workbook/entries`;
+  const firstVisit = (await api(entries)).payload.data.items.find(
+    (item: { cells: { note: string } }) => item.cells.note === "Đã hỏi thăm.",
+  );
+  const noteCell = visitGrid
+    .locator("tbody tr")
+    .filter({ hasText: "Đã gặp" })
+    .locator('td[data-column="note"]');
+  const visitHeight = await height(noteCell.locator(".."));
+  const noteDialog = page.getByRole("dialog", { name: "Sửa ô Ghi chú", exact: true });
+  const noteEditor = noteDialog.getByRole("textbox", { name: "Ghi chú", exact: true });
+  await noteCell.click();
+  await page.keyboard.press("ArrowLeft");
+  assert(
+    (await noteCell
+      .locator("..")
+      .locator('td[data-column="outcome"]')
+      .getAttribute("aria-selected")) === "true" && (await noteDialog.count()) === 0,
+    "g2-arrow-navigation-selects-the-adjacent-cell",
+  );
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  assert(
+    (await noteEditor.inputValue()) === "Đã hỏi thăm.",
+    "g2-enter-edits-only-the-selected-note",
+  );
+  const firstLine = "Đã hẹn thăm gia đình vào chiều thứ Bảy.";
+  const secondLine = "Liên hệ trước khi đến.";
+  await noteEditor.fill(firstLine + secondLine);
+  await noteEditor.evaluate(
+    (node, at) => (node as HTMLTextAreaElement).setSelectionRange(at, at),
+    firstLine.length,
+  );
+  await noteEditor.press("Alt+Enter");
+  const fullNote = `${firstLine}\n${secondLine}`;
+  assert(
+    (await noteEditor.inputValue()) === fullNote &&
+      Math.abs((await height(noteCell.locator(".."))) - visitHeight) <= 1,
+    "g2-alt-enter-inserts-newline-without-expanding-row",
+  );
+  await page.screenshot({ path: `${evidence}/workbook-inline-cell-note.png` });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: `${evidence}/workbook-inline-cell-note-dark.png` });
+  await page.emulateMedia({ colorScheme: "light" });
+  let noteWrites = 0;
+  const trackNoteWrites = (request: BrowserRequest) => {
+    if (request.url().endsWith(`/${entries}/${firstVisit.id}`) && request.method() === "PATCH")
+      noteWrites++;
+  };
+  page.on("request", trackNoteWrites);
+  const outcomeCell = noteCell.locator("..").locator('td[data-column="outcome"]');
+  await outcomeCell.click();
+  await noteDialog.waitFor({ state: "hidden" });
+  const savedVisit = (await api(entries)).payload.data.items.find(
+    (item: { id: string }) => item.id === firstVisit.id,
+  );
+  assert(
+    savedVisit.cells.note === fullNote &&
+      savedVisit.cells.outcome === firstVisit.cells.outcome &&
+      savedVisit.cells.visitCase.id === firstVisit.cells.visitCase.id &&
+      (await outcomeCell.getAttribute("aria-selected")) === "true" &&
+      noteWrites === 1,
+    "g2-blur-saves-only-the-note-once-and-selects-next-cell",
+  );
+  await noteCell.dblclick();
+  await noteEditor.blur();
+  await noteDialog.waitFor({ state: "hidden" });
+  assert(noteWrites === 1, "g2-blur-unchanged-note-does-not-write");
+  page.off("request", trackNoteWrites);
+  await noteCell.dblclick();
+  const unsavedText = "Nội dung đang nhập";
+  await noteEditor.fill(unsavedText);
+  const latestText = "Ghi chú đã cập nhật từ phiên khác";
+  const concurrentWrite = await api(
+    `${entries}/${savedVisit.id}`,
+    { cells: { ...savedVisit.cells, note: latestText } },
+    savedVisit.version,
+  );
+  assert(concurrentWrite.status === 200, "g2-inline-note-concurrent-write-succeeds");
+  const staleResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/${entries}/${savedVisit.id}`) &&
+      response.request().method() === "PATCH",
+  );
+  await noteEditor.blur();
+  assert((await staleResponse).status() === 412, "g2-inline-note-stale-write-rejected");
+  await noteDialog.waitFor({ state: "hidden" });
+  const viewUndo = noteCell.getByRole("button", { name: "Hoàn tác ô Ghi chú", exact: true });
+  const noteText = noteCell.locator(".workbook-cell-text");
+  assert(
+    (await noteCell.getAttribute("data-cell-error")) === "true" &&
+      (await noteText.textContent()) === unsavedText &&
+      (await noteCell.evaluate((node) => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--bad)";
+        node.append(probe);
+        const hasErrorOutline =
+          getComputedStyle(node).outlineColor === getComputedStyle(probe).color;
+        probe.remove();
+        return hasErrorOutline;
+      })) &&
+      (await api(entries)).payload.data.items.find(
+        (item: { id: string }) => item.id === savedVisit.id,
+      ).cells.note === latestText,
+    "g2-inline-note-conflict-closes-editor-and-marks-draft-in-view",
+  );
+  const viewTextWidth = (await noteText.boundingBox())?.width;
+  const viewAction = noteCell.locator(".workbook-cell-revert");
+  await page.mouse.move(12, 20);
+  assert(
+    (await viewAction.evaluate((node) => getComputedStyle(node).opacity)) === "0",
+    "g2-undo-view-is-contextual",
+  );
+  await noteCell.hover();
+  const viewIcon = await viewUndo.boundingBox();
+  const viewCell = await noteCell.boundingBox();
+  assert(
+    viewIcon &&
+      viewCell &&
+      (await viewAction.evaluate((node) => getComputedStyle(node).opacity)) === "1" &&
+      (await viewUndo.locator("svg").isVisible()) &&
+      viewIcon.width === 24 &&
+      viewIcon.height === 24 &&
+      viewIcon.y < viewCell.y &&
+      viewIcon.y + viewIcon.height > viewCell.y &&
+      viewTextWidth === (await noteText.boundingBox())?.width &&
+      Math.abs((await height(noteCell.locator(".."))) - visitHeight) <= 1,
+    "g2-undo-view-sits-on-cell-rim-and-keeps-text-width",
+  );
+  await page.screenshot({ path: `${evidence}/workbook-cell-error-view.png` });
+  await page.getByRole("tab", { name: "Nhu cầu", exact: true }).click();
+  await page.getByRole("tab", { name: "Lần thăm", exact: true }).click();
+  await noteCell.locator(".workbook-cell-text").dblclick();
+  const issueButton = noteDialog.getByRole("button", { name: "Xem lỗi ô Ghi chú", exact: true });
+  const issueTooltip = noteDialog.getByRole("tooltip", {
+    name: "Dòng đã thay đổi. Hoàn tác để xem giá trị mới nhất.",
+    exact: true,
+  });
+  assert(
+    (await noteDialog.getAttribute("data-cell-error")) === "true" &&
+      (await noteEditor.getAttribute("aria-invalid")) === "true" &&
+      (await noteEditor.inputValue()) === unsavedText &&
+      (await issueButton.isVisible()) &&
+      (await issueTooltip.count()) === 0,
+    "g2-inline-note-reopens-with-error-and-draft-after-switching-sheets",
+  );
+  const editUndo = noteDialog.getByRole("button", { name: "Hoàn tác", exact: true });
+  const rimGeometry = await noteDialog.evaluate((node) => {
+    const rim = node.querySelector<HTMLElement>(".workbook-editor-rim") as HTMLElement;
+    const input = node.querySelector("textarea") as HTMLTextAreaElement;
+    const panel = node.getBoundingClientRect();
+    const controls = rim.getBoundingClientRect();
+    const field = input.getBoundingClientRect();
+    const dimensions = () => [
+      node.clientWidth,
+      node.clientHeight,
+      input.clientWidth,
+      input.clientHeight,
+    ];
+    const withRim = dimensions();
+    rim.style.display = "none";
+    const withoutRim = dimensions();
+    rim.style.removeProperty("display");
+    return {
+      panelWidth: panel.width,
+      inputWidth: field.width,
+      inputHeight: field.height,
+      left: controls.left - panel.left,
+      right: panel.right - controls.right,
+      onBorder: controls.top < panel.top && controls.bottom > panel.top,
+      aboveInput: controls.bottom <= field.top + 1,
+      withRim,
+      withoutRim,
+    };
+  });
+  spacingEvidence.push({ check: "workbook-editor-rim-1440", ...rimGeometry });
+  const [editIcon, errorIcon] = await Promise.all([
+    editUndo.boundingBox(),
+    issueButton.boundingBox(),
+  ]);
+  assert(
+    (await noteDialog.getByRole("button").count()) === 2 &&
+      editIcon?.width === 24 &&
+      editIcon.height === 24 &&
+      errorIcon?.width === 24 &&
+      errorIcon.height === 24 &&
+      rimGeometry.inputWidth >= 278 &&
+      rimGeometry.inputHeight <= 42 &&
+      rimGeometry.left >= 100 &&
+      rimGeometry.right >= 12 &&
+      rimGeometry.onBorder &&
+      rimGeometry.aboveInput &&
+      JSON.stringify(rimGeometry.withRim) === JSON.stringify(rimGeometry.withoutRim),
+    "g2-editor-icons-cut-through-top-border-without-consuming-input-space",
+  );
+  await page.screenshot({ path: `${evidence}/workbook-cell-error-edit.png` });
+  const editorBounds = await noteDialog.boundingBox();
+  await issueButton.hover();
+  await issueTooltip.waitFor();
+  const tooltipBounds = await issueTooltip.boundingBox();
+  assert(
+    editorBounds &&
+      tooltipBounds &&
+      tooltipBounds.x >= 16 &&
+      tooltipBounds.x + tooltipBounds.width <= 1424 &&
+      tooltipBounds.y >= editorBounds.y + editorBounds.height &&
+      tooltipBounds.y + tooltipBounds.height <= 900 &&
+      JSON.stringify(await noteDialog.boundingBox()) === JSON.stringify(editorBounds) &&
+      (await noteEditor.boundingBox())?.width === rimGeometry.inputWidth &&
+      Math.abs((await height(noteCell.locator(".."))) - visitHeight) <= 1,
+    "g2-error-tooltip-opens-outside-editor-without-changing-layout",
+  );
+  const clipX = Math.max(0, Math.floor(Math.min(editorBounds.x, tooltipBounds.x) - 16));
+  const clipY = Math.max(0, Math.floor(editorBounds.y - 42));
+  await page.screenshot({
+    path: `${evidence}/workbook-cell-rim-detail.png`,
+    clip: {
+      x: clipX,
+      y: clipY,
+      width: Math.min(1440, Math.ceil(editorBounds.x + editorBounds.width + 12)) - clipX,
+      height: Math.ceil(tooltipBounds.y + tooltipBounds.height + 12) - clipY,
+    },
+  });
+  await page.mouse.move(12, 20);
+  await issueTooltip.waitFor({ state: "hidden" });
+  await noteEditor.press("Tab");
+  await issueTooltip.waitFor();
+  await page.keyboard.press("Escape");
+  await issueTooltip.waitFor({ state: "hidden" });
+  assert(
+    (await issueButton.evaluate((node) => node === document.activeElement)) &&
+      (await noteEditor.inputValue()) === unsavedText,
+    "g2-keyboard-tooltip-dismissal-keeps-cell-editor-and-draft",
+  );
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 901, height: 900 });
+  await issueButton.hover();
+  await issueTooltip.waitFor();
+  const narrow = await noteDialog.boundingBox();
+  const narrowTooltip = await issueTooltip.boundingBox();
+  assert(
+    narrow &&
+      narrowTooltip &&
+      narrow.x >= 12 &&
+      narrow.x + narrow.width <= 889 &&
+      narrowTooltip.x >= 16 &&
+      narrowTooltip.x + narrowTooltip.width <= 885 &&
+      narrowTooltip.y >= narrow.y + narrow.height &&
+      ((await noteEditor.boundingBox())?.width ?? 0) >= 278,
+    "g2-rim-editor-and-tooltip-fit-at-narrow-desktop-edge",
+  );
+  await page.screenshot({ path: `${evidence}/workbook-cell-error-edit-dark.png` });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  const versionBeforeUndo = (await api(entries)).payload.data.items.find(
+    (item: { id: string }) => item.id === savedVisit.id,
+  ).version;
+  await editUndo.click();
+  await noteDialog.waitFor({ state: "hidden" });
+  assert(
+    (await noteCell.getAttribute("data-cell-error")) === null &&
+      (await noteCell.locator(".workbook-cell-text").textContent())?.includes(latestText) &&
+      (await api(entries)).payload.data.items.find(
+        (item: { id: string }) => item.id === savedVisit.id,
+      ).version === versionBeforeUndo,
+    "g2-inline-note-undo-in-editor-restores-latest-saved-value-without-writing",
+  );
+  await page.getByRole("tab", { name: "Ca thăm viếng", exact: true }).click();
+  await careGrid.locator('th[aria-sort="descending"]').waitFor();
+  assert(true, "g2-view-settings-persist-when-switching-sheets");
+
+  await page.getByRole("tab", { name: "Lễ nghi", exact: true }).click();
+  const riteGrid = page.getByRole("grid", { name: "Lễ nghi" });
+  await riteGrid.waitFor();
+  await page.getByRole("button", { name: "Thêm dòng", exact: true }).click();
+  await riteGrid.getByLabel("Loại lễ", { exact: true }).selectOption("communion");
+  await riteGrid.getByLabel("Số người dự Tiệc Thánh", { exact: true }).fill("0");
+  await riteGrid.getByLabel("Tình trạng buổi lễ", { exact: true }).selectOption("recorded");
+  await riteGrid.getByRole("button", { name: "Lưu dòng" }).click();
+  await riteGrid.getByText("Tiệc Thánh", { exact: true }).waitFor();
+  assert(
+    await riteGrid.getByText("0", { exact: true }).isVisible(),
+    "g2-rite-zero-count-and-date-optional",
+  );
+  await page.screenshot({ path: `${evidence}/g2-rites-desktop.png` });
+
+  await page.getByRole("tab", { name: "Hôn phối", exact: true }).click();
+  const marriageGrid = page.getByRole("grid", { name: "Hôn phối" });
+  await marriageGrid.waitFor();
+  await page.getByRole("button", { name: "Thêm dòng", exact: true }).click();
+  await marriageGrid.getByLabel("Tìm cô dâu", { exact: true }).fill("An Mai");
+  await marriageGrid.getByRole("button", { name: "Dùng tên “An Mai”" }).click();
+  await marriageGrid.getByRole("button", { name: "Thêm thông báo lễ thành hôn" }).click();
+  await marriageGrid.getByLabel("Ngày thông báo", { exact: true }).fill("2026-12-25");
+  await marriageGrid.getByLabel("Tình trạng thông báo", { exact: true }).selectOption("announced");
+  await marriageGrid.getByRole("button", { name: "Thêm thông báo lễ thành hôn" }).click();
+  await marriageGrid.getByLabel("Ngày thông báo", { exact: true }).last().fill("2027-01-02");
+  await marriageGrid.getByRole("button", { name: "Lưu dòng" }).click();
+  await marriageGrid
+    .locator('td[data-column="announcements"]')
+    .filter({ hasText: "02/01/2027" })
+    .waitFor();
+  assert(
+    await marriageGrid.getByText("An Mai", { exact: true }).isVisible(),
+    "g2-marriage-with-one-name-and-two-announcements",
+  );
+  await page.screenshot({ path: `${evidence}/g2-marriage-desktop.png` });
+  await assertTransferIcons(page, "g2-desktop-transfer-icons");
+
+  await page.getByRole("tab", { name: "Tang lễ", exact: true }).click();
+  await page.getByRole("grid", { name: "Tang lễ" }).waitFor();
+  await page.getByRole("button", { name: "Nhập", exact: true }).click();
+  const funeralImport = page.getByRole("dialog", { name: "Nhập Tang lễ", exact: true });
+  await funeralImport.getByLabel("File CSV hoặc XLSX").setInputFiles({
+    name: "tang-le.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Người qua đời,Ghi chú\nAn Thịnh,Thăm gia đình\n"),
+  });
+  await funeralImport.getByRole("button", { name: "Xem trước", exact: true }).click();
+  await funeralImport.getByText("An Thịnh", { exact: true }).waitFor();
+  await funeralImport.getByRole("button", { name: "Nhập 1 dòng" }).click();
+  await funeralImport.getByText("Dòng 1 · Đã lưu", { exact: true }).waitFor();
+  await funeralImport.getByRole("button", { name: "Đóng", exact: true }).click();
+  await page
+    .getByRole("grid", { name: "Tang lễ" })
+    .getByText("An Thịnh", { exact: true })
+    .waitFor();
+  assert(true, "g2-import-funeral-from-preview");
+  await page.screenshot({ path: `${evidence}/g2-funeral-desktop.png` });
+  await page.getByRole("searchbox", { name: "Tìm trong các sheet" }).fill("An Mai");
+  await page.getByRole("button", { name: "An Mai", exact: true }).click();
+  await marriageGrid.getByText("An Mai", { exact: true }).waitFor();
+  assert(true, "g2-global-search-opens-marriage-row-from-funeral");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileMarriage = page.locator(".profile-workbook-mobile").filter({ hasText: "An Mai" });
+  await mobileMarriage.getByRole("button", { name: "Sửa dòng An Mai" }).click();
+  await mobileMarriage.getByLabel("Nơi cử hành", { exact: true }).fill("Nhà thờ");
+  assert(
+    (await mobileMarriage.locator("dt").allTextContents()).join("|") ===
+      "Chú rể|Cô dâu|Ngày thành hôn|Người cử hành|Nơi cử hành|Thông báo lễ thành hôn|Tình trạng buổi lễ|Ghi chú",
+    "g2-mobile-marriage-all-fields",
+  );
+  await page.screenshot({ path: `${evidence}/g2-marriage-mobile-edit.png` });
+  await mobileMarriage.getByRole("button", { name: "Lưu dòng" }).click();
+  await mobileMarriage.getByText("Nhà thờ", { exact: true }).waitFor();
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    for (const width of [1440, 901, 900, 560, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert(
+        await page.evaluate(() => {
+          const body = document.querySelector(".profile-workbook-body");
+          return (
+            document.documentElement.scrollWidth <= innerWidth &&
+            !!body &&
+            body.scrollWidth <= body.clientWidth + 1
+          );
+        }),
+        `g2-responsive-${theme}-${width}`,
+      );
+      if (width === 390) await page.screenshot({ path: `${evidence}/g2-mobile-390-${theme}.png` });
+    }
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${conf.origin}/owner/churches/${church.id}/accounts`);
+  await page.getByRole("button", { name: "Mở bảng tính", exact: true }).click();
+  const users = page.getByRole("grid", { name: "Tài khoản", exact: true });
+  await users.waitFor();
+  assert(
+    (await page.getByRole("tab", { name: "Users", exact: true }).getAttribute("aria-selected")) ===
+      "true",
+    "g3-accounts-entry-selects-users",
+  );
+  assert(
+    (
+      await users
+        .locator("th")
+        .evaluateAll((nodes) =>
+          nodes.map((th) => (th.querySelector("button") ?? th).textContent?.trim()),
+        )
+    ).join("|") === "|Họ tên|Email|Vai trò|Phạm vi|Ban/Khu vực được giao|Trạng thái|Hồ sơ liên kết",
+    "g3-exact-text-columns",
+  );
+  await assertTransferIcons(page, "g3-transfer-icons");
+  await page.getByRole("button", { name: "Thêm dòng", exact: true }).click();
+  await users.getByLabel("Họ tên", { exact: true }).fill("An Linh");
+  await users.getByLabel("Email", { exact: true }).fill("an.linh@example.test");
+  await users.getByLabel("Vai trò", { exact: true }).selectOption("secretary");
+  await users.getByRole("button", { name: "Lưu", exact: true }).click();
+  const loginInfo = page.getByRole("dialog", { name: "Thông tin đăng nhập" });
+  await loginInfo.getByLabel("Mật khẩu tạm").waitFor();
+  const createdSecret = await loginInfo.getByLabel("Mật khẩu tạm").inputValue();
+  secrets.push(createdSecret);
+  assert(!!createdSecret, "g3-inline-create-shows-first-credential");
+  await loginInfo.getByRole("button", { name: "Xong", exact: true }).click();
+  await users.getByText("an.linh@example.test", { exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Thuộc viên", exact: true }).click();
+  const lookupAccount = page.getByRole("searchbox", { name: "Tìm trong các sheet" });
+  await lookupAccount.fill("an.linh@example.test");
+  await page.getByRole("button", { name: "An Linh · an.linh@example.test", exact: true }).click();
+  await users.getByText("an.linh@example.test", { exact: true }).waitFor();
+  assert((await users.locator("tbody tr").count()) === 1, "g3-global-search-selects-exact-account");
+  await page.getByRole("button", { name: "Bỏ lọc tài khoản", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Di chuyển cột Email (Alt + mũi tên)", exact: true })
+    .press("Alt+ArrowLeft");
+  assert(
+    (
+      await users.locator("th[data-column]").first().getByRole("button").first().textContent()
+    )?.trim() === "Email",
+    "g3-worksheet-column-reorder",
+  );
+  await users.getByRole("button", { name: "Email", exact: true }).click();
+  await users.locator('th[data-column="email"][aria-sort="ascending"]').waitFor();
+  await page.getByRole("button", { name: "Sắp xếp và ghim bảng", exact: true }).click();
+  const userSettings = page.getByRole("dialog", { name: "Sắp xếp và ghim bảng" });
+  await userSettings.getByLabel("Số hàng đầu cần ghim").selectOption("1");
+  await userSettings.getByLabel("Số cột bên trái cần ghim").selectOption("1");
+  await userSettings.getByRole("button", { name: "Đóng", exact: true }).click();
+  assert(
+    await users
+      .locator('tbody tr:first-child td[data-column="email"]')
+      .evaluate((el) => getComputedStyle(el).position === "sticky"),
+    "g3-workbook-pin-applied",
+  );
+  await page.mouse.move(650, 70);
+  await assertComposition(page, "g3-users-desktop", assert, evidence);
+  await page.screenshot({ path: `${evidence}/g3-users-desktop.png` });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const userCard = page
+    .locator(".profile-workbook-mobile .card")
+    .filter({ hasText: "an.linh@example.test" });
+  await userCard.getByRole("button", { name: "Sửa dòng An Linh", exact: true }).click();
+  const editRole = page.getByRole("dialog", { name: "Sửa quyền", exact: true });
+  await editRole.getByLabel("Vai trò", { exact: true }).selectOption("ministry_lead");
+  await editRole.getByRole("textbox", { name: "Tìm ban hoặc khu vực" }).fill("Khu vực An Bình");
+  await editRole.getByLabel("Khu vực An Bình · Khu vực", { exact: true }).click();
+  await page.screenshot({ path: `${evidence}/g3-users-mobile-edit.png` });
+  await editRole.getByRole("button", { name: "Lưu quyền", exact: true }).click();
+  const manageAccount = page.getByRole("dialog", { name: "Quản lý tài khoản" });
+  await manageAccount.getByRole("button", { name: "Khóa tài khoản", exact: true }).click();
+  const lock = page.getByRole("dialog", { name: "Khóa tài khoản" });
+  await lock.getByLabel("Lý do", { exact: true }).fill("Tạm dừng tài khoản kiểm thử");
+  await lock.getByRole("button", { name: "Khóa", exact: true }).click();
+  await manageAccount.getByText("Đã khóa", { exact: true }).waitFor();
+  await manageAccount.getByRole("button", { name: "Đóng", exact: true }).click();
+  await userCard.getByText("Khu vực An Bình", { exact: true }).waitFor();
+  assert(
+    await userCard.getByText("Đã khóa", { exact: true }).isVisible(),
+    "g3-mobile-edit-role-and-lock",
+  );
+  assert(
+    (await userCard.locator("dt").allTextContents()).length === 7,
+    "g3-mobile-all-account-fields",
+  );
+  await assertComposition(page, "g3-users-mobile", assert, evidence);
+  await page.screenshot({ path: `${evidence}/g3-users-mobile.png` });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: "Nhập", exact: true }).click();
+  const userImport = page.getByRole("dialog", { name: "Nhập tài khoản" });
+  await userImport.getByLabel("File CSV hoặc XLSX").setInputFiles({
+    name: "tai-khoan.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      "Họ tên,Email,Vai trò\nBình G3,b.g3@example.test,Tín hữu\nAn Linh,an.linh@example.test,Tín hữu\n",
+    ),
+  });
+  await userImport.getByRole("button", { name: "Xem trước", exact: true }).click();
+  await userImport.getByText("Đã có tài khoản.", { exact: true }).waitFor();
+  let acknowledge = false;
+  await page.route(
+    "**/account-workbook/import-row",
+    async (route) => {
+      const status = await forwardStatus(route.request());
+      acknowledge = status === 201;
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
+  await userImport.getByRole("button", { name: "Xác nhận tạo 1 tài khoản", exact: true }).click();
+  await userImport.getByRole("button", { name: "Kiểm tra kết quả", exact: true }).click();
+  await userImport
+    .getByText("Đã tạo. Dùng Cấp lại mật khẩu tạm khi cần.", { exact: true })
+    .waitFor();
+  assert(
+    acknowledge &&
+      (await userImport.getByRole("button", { name: "Xem thông tin đăng nhập" }).count()) === 0,
+    "g3-import-unknown-commit-replays-without-secret",
+  );
+  await page.unroute("**/account-workbook/import-row");
+  await userImport.getByRole("button", { name: "Đóng", exact: true }).click();
+  assert(
+    (await api(`${base}/account-workbook?q=b.g3%40example.test`)).payload.data.items.length === 1,
+    "g3-import-no-duplicate",
+  );
+  await page.getByRole("button", { name: "Xuất", exact: true }).click();
+  const userExport = page.getByRole("dialog", { name: "Xuất tài khoản" });
+  await userExport.getByLabel("Định dạng", { exact: true }).selectOption("csv");
+  const exporting = page.waitForEvent("download");
+  await userExport.getByRole("button", { name: "Tải file", exact: true }).click();
+  const csv = await exporting;
+  const exportedUsers = await Bun.file((await csv.path()) as string).text();
+  assert(
+    exportedUsers.includes("an.linh@example.test") &&
+      !exportedUsers.includes(createdSecret) &&
+      !exportedUsers.includes("Mật khẩu"),
+    "g3-download-account-fields-only",
+  );
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    for (const width of [1440, 901, 900, 560, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert(
+        await page.evaluate(() => {
+          const body = document.querySelector(".profile-workbook-body");
+          return (
+            document.documentElement.scrollWidth <= innerWidth &&
+            !!body &&
+            body.scrollWidth <= body.clientWidth + 1
+          );
+        }),
+        `g3-responsive-${theme}-${width}`,
+      );
+      if (width === 390 && theme === "dark")
+        await page.screenshot({ path: `${evidence}/g3-users-mobile-dark.png` });
+    }
+  }
   assert(errors.length === 0, "no-browser-script-errors");
   await Bun.write(
     `${evidence}/browser-results.json`,

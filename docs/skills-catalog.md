@@ -1,6 +1,6 @@
 # Skills catalog
 
-Seventeen optional technical skills are available. The [lean core](../AGENTS.md) governs delivery; skills do not grant authority or replace the required planning → approval → implementation workflow. Choose only the skill whose techniques resolve a **current** need; do not preload a catalog or start every session with a meta-skill.
+The [lean core](../AGENTS.md) governs delivery. Choose the skill whose techniques resolve a current need. The core defines when to look up prior lessons in the [retro index](retro/README.md) and when to use the retro skill.
 
 | Need | Skill |
 | --- | --- |
@@ -21,6 +21,7 @@ Seventeen optional technical skills are available. The [lean core](../AGENTS.md)
 | Material architecture/contract/operations documentation | documentation-and-adrs |
 | Requested TechNote medium or substantive explanation | technote |
 | Help selecting a skill | using-agent-skills |
+| Retrospective with evidence and reusable prevention | [retro](../.agents/skills/retro/SKILL.md) |
 
 During planning, select the minimum sufficient skills for task type, boundaries, risks and outcome; state brief reasons. Read selected `SKILL.md` files before applying them, then only the relevant reference sections. Close planning and implementation with actual contributions and compact source labels (Personal / Repo / UNKNOWN), estimates totaling 100% among applied skills, and the [authorized journal record](engineering/skill-usage/README.md). No skill used means say so; reading alone is not contribution. Estimates are not effectiveness scores or measured resource use. A file count or session start alone does not trigger a skill. The project determines stack, checks and permissions. See [runtime compatibility](agent-compatibility.md).
 

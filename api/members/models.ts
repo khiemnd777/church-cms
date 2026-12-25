@@ -3,10 +3,10 @@ export { resourceCode } from "../resource-code";
 import type { ObjectId } from "mongodb";
 export type MemberType = "believer" | "visitor";
 export type Participation = "active" | "long_absent" | "transferred" | "deceased";
+export const memberships = ["not_baptized", "member", "excommunicated"] as const;
+export type Membership = (typeof memberships)[number];
 export interface Assignment {
-  mode: "auto" | "manual";
   unitIds: ObjectId[];
-  asOfDate: string;
 }
 export interface Baptism {
   status: "unknown" | "not_baptized" | "baptized";
@@ -14,7 +14,6 @@ export interface Baptism {
   place: string | null;
 }
 export interface Visitor {
-  stage: "new" | "exploring" | "believed";
   firstVisit: string | null;
   believedOn: string | null;
   referrer: string | null;
@@ -32,21 +31,12 @@ export interface Member {
   phone: string | null;
   phoneKey: string | null;
   type: MemberType;
-  membership: "preparatory" | "member" | "child" | null;
+  membership: Membership | null;
   participation: Participation;
-  familyId: ObjectId;
-  householdRole: "head" | "spouse" | "child" | "relative" | "other";
+  familyId: ObjectId | null;
   assignment: Assignment;
   baptism: Baptism;
   visitor: Visitor | null;
-  convertedOn?: string;
-  consent: {
-    confirmed: true;
-    wordingVersion: string;
-    recordedAt: Date;
-    actorId: ObjectId;
-    actorKind: "owner" | "church_user";
-  };
   version: number;
   writeFence: number;
   createdAt: Date;
@@ -83,13 +73,11 @@ export function memberSnapshot(m: Member) {
     type: m.type,
     membership: m.membership,
     participation: m.participation,
-    familyId: m.familyId.toHexString(),
-    householdRole: m.householdRole,
-    assignment: { ...m.assignment, unitIds: m.assignment.unitIds.map((id) => id.toHexString()) },
+    familyId: m.familyId?.toHexString() ?? null,
+    assignment: { unitIds: m.assignment.unitIds.map((id) => id.toHexString()) },
     baptism: m.baptism,
     visitor: m.visitor
       ? { ...m.visitor, caregiverId: m.visitor.caregiverId?.toHexString() ?? null }
       : null,
-    ...(m.convertedOn ? { convertedOn: m.convertedOn } : {}),
   };
 }

@@ -1,15 +1,10 @@
-import { type FormEvent, useEffect, useState } from "react";
-import { ageOn } from "../api/members/dates";
+import { useEffect, useState } from "react";
 import {
   baptismLabels,
-  dayLabel,
   type FamilyPage,
   genderLabels,
-  householdLabels,
   type MemberDto,
-  type MemberOptions,
   membershipLabels,
-  stageLabels,
 } from "./members-api";
 import type { UnitDto } from "./organization-api";
 import { type TenantRealm, tenantRequest } from "./tenant-mutation";
@@ -19,13 +14,13 @@ import {
   DialogActions,
   Feedback,
   Field,
-  SectionHeader,
   Select,
+  Stack,
   TextInput,
 } from "./ui/components";
+
 export function MemberForm({
   original,
-  options,
   units,
   realm,
   base,
@@ -37,7 +32,6 @@ export function MemberForm({
   onReload,
 }: {
   original: MemberDto | null;
-  options: MemberOptions;
   units: UnitDto[];
   realm: TenantRealm;
   base: string;
@@ -48,98 +42,71 @@ export function MemberForm({
   onClose: () => void;
   onReload: () => void;
 }) {
-  const [name, setName] = useState(original?.fullName ?? ""),
-    [gender, setGender] = useState(original?.gender ?? "unknown"),
-    [birth, setBirth] = useState(original?.birthDate ?? ""),
-    [phone, setPhone] = useState(original?.phone ?? ""),
-    [type, setType] = useState<"believer" | "visitor">(original?.type ?? "believer"),
-    [membership, setMembership] = useState(original?.membership ?? "preparatory"),
-    [householdRole, setRole] = useState(original?.householdRole ?? "head"),
-    [familyMode, setFamilyMode] = useState<"new" | "existing">("new"),
-    [family, setFamily] = useState<FamilyPage["items"][number] | null>(null),
-    [area, setArea] = useState(""),
-    [mode, setMode] = useState(
-      original?.assignment.mode ?? options.settings?.defaultAssignmentMode ?? "auto",
-    ),
-    [ids, setIds] = useState<string[]>(original?.assignment.unitIds ?? []),
-    [force, setForce] = useState(false),
-    [baptism, setBaptism] = useState(original?.baptism.status ?? "unknown"),
-    [baptismDate, setBaptismDate] = useState(original?.baptism.date ?? ""),
-    [place, setPlace] = useState(original?.baptism.place ?? ""),
-    [firstVisit, setFirstVisit] = useState(original?.visitor?.firstVisit ?? ""),
-    [believed, setBelieved] = useState(original?.visitor?.believedOn ?? ""),
-    [stage, setStage] = useState(original?.visitor?.stage ?? "new"),
-    [referrer, setReferrer] = useState(original?.visitor?.referrer ?? ""),
-    [caregiver, setCaregiver] = useState(original?.visitor?.caregiverId ?? ""),
-    [consent, setConsent] = useState(false);
-  const age = ageOn(birth || null, options.asOfDate),
-    band =
-      age === null
-        ? undefined
-        : options.ageBands.find((b) => age >= b.min && (b.max === null || age <= b.max));
+  const [name, setName] = useState(original?.fullName ?? "");
+  const [gender, setGender] = useState(original?.gender ?? "unknown");
+  const [birth, setBirth] = useState(original?.birthDate ?? "");
+  const [phone, setPhone] = useState(original?.phone ?? "");
+  const [type, setType] = useState(original?.type ?? "believer");
+  const [membership, setMembership] = useState(original?.membership ?? "");
+  const [family, setFamily] = useState<FamilyPage["items"][number] | null>(
+    original?.family.id
+      ? {
+          id: original.family.id,
+          name: original.family.name,
+          people: [],
+          areaId: original.family.areaId,
+          areaName: original.family.areaName,
+        }
+      : null,
+  );
+  const [familyName, setFamilyName] = useState("");
+  const [area, setArea] = useState("");
+  const [ids, setIds] = useState(original?.assignment.unitIds ?? []);
+  const [baptism, setBaptism] = useState(original?.baptism.status ?? "unknown");
+  const [baptismDate, setBaptismDate] = useState(original?.baptism.date ?? "");
+  const [place, setPlace] = useState(original?.baptism.place ?? "");
+  const [firstVisit, setFirstVisit] = useState(original?.visitor?.firstVisit ?? "");
+  const [believed, setBelieved] = useState(original?.visitor?.believedOn ?? "");
+  const [referrer, setReferrer] = useState(original?.visitor?.referrer ?? "");
+  const [caregiver, setCaregiver] = useState(original?.visitor?.caregiverId ?? "");
   const choices = [
     ...new Map([...units, ...(original?.units ?? [])].map((u) => [u.id, u])).values(),
-  ].filter((u) => u.kind === "age_ministry" || u.kind === "service_ministry");
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const profile = {
-      fullName: name,
-      gender,
-      birthDate: birth || null,
-      phone: phone.trim() || null,
-      membership: type === "believer" ? membership : null,
-      householdRole,
-      baptism: {
-        status: baptism,
-        date: baptism === "baptized" ? baptismDate || null : null,
-        place: baptism === "baptized" ? place.trim() || null : null,
-      },
-    };
-    const visitor = {
-      firstVisit: firstVisit || null,
-      believedOn: believed || null,
-      referrer: referrer.trim() || null,
-      caregiverId: caregiver || null,
-    };
-    const assignment = {
-        mode,
-        unitIds:
-          mode === "auto"
-            ? []
-            : ids.filter((id) => choices.some((u) => u.id === id && u.kind === "age_ministry")),
-        serviceUnitIds: ids.filter((id) =>
-          choices.some((u) => u.id === id && u.kind === "service_ministry"),
-        ),
-      },
-      assignmentContext = {
-        settingsVersion: options.settings?.version ?? 0,
-        asOfDate: options.asOfDate,
-      };
-    if (!original) {
-      onSubmit({
-        ...profile,
-        type,
-        visitor: type === "visitor" ? { ...visitor, stage } : null,
-        family:
-          familyMode === "new"
-            ? { kind: "new", areaId: area || null }
-            : { kind: "existing", id: family?.id ?? "" },
-        assignment,
-        assignmentContext,
-        consent,
-      });
-    } else
-      onSubmit({
-        ...profile,
-        ...(type === "visitor" ? { visitor } : {}),
-        ...(force || ((birth || null) !== original.birthDate && mode === "auto")
-          ? { assignment, assignmentContext }
-          : {}),
-      });
-  }
+  ];
+  const typeFields =
+    type === "believer"
+      ? {
+          membership: membership || null,
+          baptism: { status: baptism, date: baptismDate || null, place: place.trim() || null },
+        }
+      : {};
   return (
-    <form className="member-form" onSubmit={submit} aria-busy={locked}>
-      <SectionHeader title="Thông tin cá nhân" />
+    <form
+      className="member-form"
+      aria-busy={locked}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit({
+          ...(!original ? { type } : {}),
+          fullName: name,
+          gender,
+          birthDate: birth || null,
+          phone: phone.trim() || null,
+          ...typeFields,
+          visitor: {
+            firstVisit: firstVisit || null,
+            ...(type === "believer" ? { believedOn: believed || null } : {}),
+            referrer: referrer.trim() || null,
+            caregiverId: caregiver || null,
+          },
+          family: family
+            ? { kind: "existing", id: family.id }
+            : familyName.trim()
+              ? { kind: "new", name: familyName.trim(), areaId: area || null }
+              : null,
+          assignment: { unitIds: ids },
+        });
+      }}
+    >
       <div className="form">
         <Field label="Họ và tên" error={fields.fullName}>
           <TextInput
@@ -150,37 +117,40 @@ export function MemberForm({
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        <Field label="Giới tính" error={fields.gender}>
+        {!original && (
+          <Field label="Loại hồ sơ">
+            <Select
+              value={type}
+              disabled={locked}
+              onChange={(e) => setType(e.target.value === "visitor" ? "visitor" : "believer")}
+            >
+              <option value="believer">Thuộc viên</option>
+              <option value="visitor">Thân hữu</option>
+            </Select>
+          </Field>
+        )}
+        <Field label="Giới tính">
           <Select
             value={gender}
             disabled={locked}
             onChange={(e) => setGender(e.target.value as typeof gender)}
           >
-            {Object.entries(genderLabels).map(([id, label]) => (
-              <option key={id} value={id}>
+            {Object.entries(genderLabels).map(([key, label]) => (
+              <option key={key} value={key}>
                 {label}
               </option>
             ))}
           </Select>
         </Field>
-        <Field
-          label="Ngày sinh"
-          optional
-          error={fields.birthDate}
-          hint="Chưa rõ ngày sinh thì để trống."
-        >
+        <Field label="Ngày sinh" error={fields.birthDate} optional>
           <TextInput
             type="date"
-            max={options.asOfDate}
             value={birth}
             disabled={locked}
-            onChange={(e) => {
-              setBirth(e.target.value);
-              if (mode === "auto") setForce(true);
-            }}
+            onChange={(e) => setBirth(e.target.value)}
           />
         </Field>
-        <Field label="Điện thoại" optional error={fields.phone}>
+        <Field label="Điện thoại" error={fields.phone} optional>
           <TextInput
             type="tel"
             maxLength={40}
@@ -189,293 +159,136 @@ export function MemberForm({
             onChange={(e) => setPhone(e.target.value)}
           />
         </Field>
-        <Field label="Loại thuộc viên">
-          <Select
-            value={type}
-            disabled={locked || !!original}
-            onChange={(e) => setType(e.target.value as typeof type)}
-          >
-            <option value="believer">Tín hữu</option>
-            <option value="visitor">Thân hữu</option>
-          </Select>
-        </Field>
         {type === "believer" && (
-          <Field label="Tình trạng tín hữu" error={fields.membership}>
-            <Select
-              value={membership}
-              disabled={locked}
-              onChange={(e) => setMembership(e.target.value as typeof membership)}
-            >
-              {Object.entries(membershipLabels).map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
-      </div>
-      <div className="member-form-group">
-        <SectionHeader title="Gia đình" />
-        {original ? (
-          <p>
-            {original.family.code} · {original.family.areaName ?? "Chưa phân khu vực"}
-          </p>
-        ) : (
           <>
-            <div className="opts">
-              <Choice
-                type="radio"
-                name="familyMode"
-                label="Tạo gia đình mới"
-                checked={familyMode === "new"}
+            <Field label="Tình trạng tín hữu" error={fields.membership} optional>
+              <Select
+                value={membership}
                 disabled={locked}
-                onChange={() => {
-                  setFamilyMode("new");
-                  setRole("head");
-                }}
-              />
-              <Choice
-                type="radio"
-                name="familyMode"
-                label="Chọn gia đình có sẵn"
-                checked={familyMode === "existing"}
+                onChange={(e) => setMembership(e.target.value as typeof membership)}
+              >
+                <option value="">—</option>
+                {Object.entries(membershipLabels).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Tình trạng Báp-têm" optional>
+              <Select
+                value={baptism}
                 disabled={locked}
-                onChange={() => {
-                  setFamilyMode("existing");
-                  setRole("other");
-                }}
-              />
-            </div>
-            {familyMode === "new" ? (
-              <Field label="Khu vực" optional>
-                <Select value={area} disabled={locked} onChange={(e) => setArea(e.target.value)}>
-                  <option value="">Chưa phân khu vực</option>
-                  {units
-                    .filter((u) => u.kind === "area" && u.status === "active")
-                    .map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name}
-                      </option>
-                    ))}
-                </Select>
-              </Field>
-            ) : (
-              <FamilyPicker
-                realm={realm}
-                base={base}
-                locked={locked}
-                value={family}
-                onChange={setFamily}
-              />
-            )}
-          </>
-        )}
-        <Field label="Vai trò trong hộ" error={fields.householdRole}>
-          <Select
-            value={householdRole}
-            disabled={locked}
-            onChange={(e) => setRole(e.target.value as typeof householdRole)}
-          >
-            {Object.entries(householdLabels).map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      </div>
-      <div className="member-form-group">
-        <SectionHeader title="Xếp ban" />
-        <div className="opts">
-          <Choice
-            type="radio"
-            name="assignmentMode"
-            label="Tự động theo độ tuổi"
-            checked={mode === "auto"}
-            disabled={locked}
-            onChange={() => {
-              setMode("auto");
-              setForce(true);
-            }}
-          />
-          <Choice
-            type="radio"
-            name="assignmentMode"
-            label="Thủ công"
-            checked={mode === "manual"}
-            disabled={locked}
-            onChange={() => {
-              setMode("manual");
-              setForce(true);
-            }}
-          />
-        </div>
-        {mode === "auto" ? (
-          <>
-            <p>
-              {birth
-                ? `${age} tuổi · ${band?.name ?? "Chưa đủ tuổi vào ban"}`
-                : "Chưa rõ ngày sinh · chưa tự xếp ban"}
-            </p>
-            {original && (
-              <>
-                <p className="small muted">
-                  Đã xếp ngày {dayLabel(original.assignment.asOfDate)}. Sửa thông tin khác giữ
-                  nguyên ban đã lưu.
-                </p>
-                <Button disabled={locked} onClick={() => setForce(true)}>
-                  {force ? "Sẽ xếp lại khi lưu" : "Xếp lại theo tuổi hôm nay"}
-                </Button>
-              </>
-            )}
-          </>
-        ) : (
-          <div className="opts">
-            {choices
-              .filter((u) => u.kind === "age_ministry")
-              .map((u) => (
-                <Choice
-                  key={u.id}
-                  label={`${u.name}${u.status === "inactive" ? " · Đã ngừng" : ""}`}
-                  checked={ids.includes(u.id)}
-                  disabled={locked || (u.status === "inactive" && !ids.includes(u.id))}
-                  onChange={(e) => {
-                    setIds((old) =>
-                      e.target.checked ? [...old, u.id] : old.filter((id) => id !== u.id),
-                    );
-                    setForce(true);
-                  }}
-                />
-              ))}
-          </div>
-        )}
-      </div>
-      <div className="member-form-group">
-        <SectionHeader title="Ban phục vụ" />
-        <div className="opts">
-          {choices
-            .filter((u) => u.kind === "service_ministry")
-            .map((u) => (
-              <Choice
-                key={u.id}
-                label={`${u.name}${u.status === "inactive" ? " · Đã ngừng" : ""}`}
-                checked={ids.includes(u.id)}
-                disabled={locked || (u.status === "inactive" && !ids.includes(u.id))}
-                onChange={(e) => {
-                  setIds((old) =>
-                    e.target.checked ? [...old, u.id] : old.filter((id) => id !== u.id),
-                  );
-                  setForce(true);
-                }}
-              />
-            ))}
-        </div>
-      </div>
-      {type === "visitor" && (
-        <div className="member-form-group">
-          <SectionHeader title="Theo dõi thân hữu" />
-          <div className="form">
-            {!original && (
-              <Field label="Giai đoạn">
-                <Select
-                  value={stage}
-                  disabled={locked}
-                  onChange={(e) => setStage(e.target.value as typeof stage)}
-                >
-                  {Object.entries(stageLabels).map(([id, label]) => (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            )}
-            <Field label="Đến lần đầu" optional>
+                onChange={(e) => setBaptism(e.target.value as typeof baptism)}
+              >
+                {Object.entries(baptismLabels).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Ngày Báp-têm" optional>
               <TextInput
                 type="date"
-                max={options.asOfDate}
-                value={firstVisit}
+                value={baptismDate}
                 disabled={locked}
-                onChange={(e) => setFirstVisit(e.target.value)}
+                onChange={(e) => setBaptismDate(e.target.value)}
+              />
+            </Field>
+            <Field label="Nơi Báp-têm" optional>
+              <TextInput
+                maxLength={200}
+                value={place}
+                disabled={locked}
+                onChange={(e) => setPlace(e.target.value)}
               />
             </Field>
             <Field label="Ngày tin Chúa" optional>
               <TextInput
                 type="date"
-                max={options.asOfDate}
                 value={believed}
                 disabled={locked}
                 onChange={(e) => setBelieved(e.target.value)}
               />
             </Field>
-            <Field label="Người giới thiệu" optional>
-              <TextInput
-                maxLength={200}
-                value={referrer}
-                disabled={locked}
-                onChange={(e) => setReferrer(e.target.value)}
-              />
-            </Field>
-          </div>
-          <CaregiverPicker
-            realm={realm}
-            base={base}
-            locked={locked}
-            value={caregiver}
-            label={original?.caregiverName ?? null}
-            onChange={setCaregiver}
+          </>
+        )}
+        <Field label="Ngày đầu đến Hội Thánh" optional>
+          <TextInput
+            type="date"
+            value={firstVisit}
+            disabled={locked}
+            onChange={(e) => setFirstVisit(e.target.value)}
           />
-        </div>
-      )}
-      <div className="member-form-group">
-        <SectionHeader title="Báp-têm · thông tin hồ sơ" />
+        </Field>
+        <Field label="Người giới thiệu" optional>
+          <TextInput
+            maxLength={200}
+            value={referrer}
+            disabled={locked}
+            onChange={(e) => setReferrer(e.target.value)}
+          />
+        </Field>
+      </div>
+      <CaregiverPicker
+        realm={realm}
+        base={base}
+        locked={locked}
+        value={caregiver}
+        label={original?.caregiverName ?? null}
+        onChange={setCaregiver}
+      />
+      <FamilyPicker realm={realm} base={base} locked={locked} value={family} onChange={setFamily} />
+      {!family && (
         <div className="form">
-          <Field label="Báp-têm">
-            <Select
-              value={baptism}
+          <Field label="Tên gia đình mới" optional>
+            <TextInput
+              maxLength={200}
+              value={familyName}
               disabled={locked}
-              onChange={(e) => setBaptism(e.target.value as typeof baptism)}
-            >
-              {Object.entries(baptismLabels).map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </Select>
+              onChange={(e) => setFamilyName(e.target.value)}
+            />
           </Field>
-          {baptism === "baptized" && (
-            <>
-              <Field label="Ngày Báp-têm" optional>
-                <TextInput
-                  type="date"
-                  max={options.asOfDate}
-                  value={baptismDate}
-                  disabled={locked}
-                  onChange={(e) => setBaptismDate(e.target.value)}
-                />
-              </Field>
-              <Field label="Nơi Báp-têm" optional>
-                <TextInput
-                  maxLength={200}
-                  value={place}
-                  disabled={locked}
-                  onChange={(e) => setPlace(e.target.value)}
-                />
-              </Field>
-            </>
+          {familyName.trim() && (
+            <Field label="Khu vực" optional>
+              <Select value={area} disabled={locked} onChange={(e) => setArea(e.target.value)}>
+                <option value="">Chưa phân khu vực</option>
+                {units
+                  .filter((u) => u.kind === "area" && u.status === "active")
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
           )}
         </div>
-      </div>
-      {!original && (
-        <Choice
-          required
-          label="Đã xác nhận đồng ý lưu trữ thông tin"
-          checked={consent}
-          disabled={locked}
-          onChange={(e) => setConsent(e.target.checked)}
-        />
       )}
+      <div className="form">
+        {(["age_ministry", "service_ministry"] as const).map((kind) => (
+          <fieldset key={kind} disabled={locked}>
+            <legend>{kind === "age_ministry" ? "Ban sinh hoạt" : "Ban phục vụ"}</legend>
+            <Stack space="compact">
+              {choices
+                .filter((u) => u.kind === kind && (u.status === "active" || ids.includes(u.id)))
+                .map((u) => (
+                  <Choice
+                    key={u.id}
+                    label={u.name}
+                    checked={ids.includes(u.id)}
+                    onChange={(e) =>
+                      setIds((old) =>
+                        e.target.checked ? [...old, u.id] : old.filter((id) => id !== u.id),
+                      )
+                    }
+                  />
+                ))}
+            </Stack>
+          </fieldset>
+        ))}
+      </div>
       {error && <Feedback tone="error">{error}</Feedback>}
       <DialogActions>
         <Button disabled={locked} onClick={onClose}>
@@ -486,11 +299,7 @@ export function MemberForm({
             Tải bản mới
           </Button>
         )}
-        <Button
-          variant="primary"
-          type="submit"
-          disabled={locked || (!original && familyMode === "existing" && !family)}
-        >
+        <Button variant="primary" type="submit" disabled={locked}>
           Lưu hồ sơ
         </Button>
       </DialogActions>
@@ -538,7 +347,7 @@ export function FamilyPicker({
   return (
     <div className="member-form-group">
       <div className="member-picker">
-        <Field label="Tìm mã hộ">
+        <Field label="Tìm gia đình">
           <TextInput
             maxLength={100}
             value={query}
@@ -547,20 +356,20 @@ export function FamilyPicker({
           />
         </Field>
         <Button disabled={locked || busy} onClick={() => void load()}>
-          Tra cứu hộ
+          Tìm
         </Button>
       </div>
-      <Field label="Gia đình có sẵn">
+      <Field label="Gia đình có sẵn" optional>
         <Select
-          required
           value={value?.id ?? ""}
           disabled={locked || busy}
           onChange={(e) => onChange(page?.items.find((f) => f.id === e.target.value) ?? null)}
         >
-          <option value="">Chọn gia đình</option>
+          <option value="">Chưa chọn gia đình</option>
           {page?.items.map((f) => (
             <option key={f.id} value={f.id}>
-              {f.code} · {f.headName ?? "Chưa có chủ hộ"} · {f.areaName ?? "Chưa phân khu vực"}
+              {f.name ?? (f.people.join(", ") || "Gia đình chưa đặt tên")} ·{" "}
+              {f.areaName ?? "Chưa phân khu vực"}
             </option>
           ))}
         </Select>
@@ -631,7 +440,7 @@ function CaregiverPicker({
           )}
           {items.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.code} · {m.fullName}
+              {m.fullName}
             </option>
           ))}
         </Select>

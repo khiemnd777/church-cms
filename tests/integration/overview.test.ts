@@ -145,7 +145,7 @@ describe("P2.6 snapshot dashboard and filter contracts", () => {
     ).toBe(true);
     expect(atLeap.birthdays.items.some((p) => p.birthDate === null)).toBe(false);
   });
-  test("AC04 visitors30 excludes null/old dates, latest has old known dates, conversion differs from believed stage", async () => {
+  test("AC04 visitors30 excludes null/old dates, latest has old known dates, conversion counted from recorded event", async () => {
     const c = await syntheticChurch(owner),
       seed = await seedP2(db, c.id, actor.id, 5),
       day = businessDay();
@@ -161,7 +161,6 @@ describe("P2.6 snapshot dashboard and filter contracts", () => {
               i === 4
                 ? null
                 : {
-                    stage: i === 3 ? "believed" : "new",
                     firstVisit:
                       i === 0
                         ? null
@@ -174,15 +173,26 @@ describe("P2.6 snapshot dashboard and filter contracts", () => {
                     referrer: null,
                     caregiverId: null,
                   },
-            ...(i === 4 ? { convertedOn: day } : {}),
           },
         },
       );
+    const converted = seed.members[4];
+    if (!converted) throw new Error("Missing fixture");
+    const history = await db.db.collection("member_history").findOne({ memberId: converted._id });
+    if (!history) throw new Error("Missing history");
+    await db.db.collection("member_history").insertOne({
+      ...history,
+      _id: new ObjectId(),
+      event: "conversion_changed",
+      effectiveOn: day,
+      version: 2,
+      before: { ...history.after, type: "visitor" },
+      after: { ...history.after, type: "believer" },
+    });
     const d = (await overview(c)).payload.data as OverviewDto;
     expect(d.visitors.total).toBe(4);
     expect(d.visitors.new30).toBe(1);
     expect(d.visitors.convertedYear).toBe(1);
-    expect(d.visitors.stages.believed).toBe(1);
     expect(d.visitors.latest.length).toBe(3);
     expect(d.visitors.latest.map((p) => p.id)).not.toContain(seed.members[0]?._id.toHexString());
   });
@@ -194,17 +204,14 @@ describe("P2.6 snapshot dashboard and filter contracts", () => {
         type: "visitor",
         participation: "current",
         firstVisit: "last30",
-        visitorStage: "new",
       };
     const q = new URLSearchParams(filter),
       list = await owner.call(`${b}/members?${q}&limit=2`);
     expect(list.status).toBe(200);
     expect(
       list.payload.data.items.every(
-        (m: { type: string; visitor: { stage: string; firstVisit: string } }) =>
-          m.type === "visitor" &&
-          m.visitor.stage === "new" &&
-          m.visitor.firstVisit >= shiftDay(businessDay(), -29),
+        (m: { type: string; visitor: { firstVisit: string } }) =>
+          m.type === "visitor" && m.visitor.firstVisit >= shiftDay(businessDay(), -29),
       ),
     ).toBe(true);
     const sq = new URLSearchParams(filter);
@@ -221,7 +228,7 @@ describe("P2.6 snapshot dashboard and filter contracts", () => {
       expect(
         (
           await owner.call(
-            `${b}/members?type=visitor&visitorStage=exploring&firstVisit=last30&cursor=${encodeURIComponent(list.payload.data.nextCursor)}`,
+            `${b}/members?type=visitor&firstVisit=last30&q=khac&cursor=${encodeURIComponent(list.payload.data.nextCursor)}`,
           )
         ).status,
       ).toBe(400);

@@ -13,6 +13,9 @@ export interface ResolvedRow extends RowReview {
   familyMeta: FamilyInput | undefined;
   group: string;
 }
+export const sourceRowId = (job: ImportJob, row: number, id?: string) =>
+  id ||
+  `file:${job.digest}:${job.sheets.findIndex((sheet) => sheet.name === job.selectedSheet)}:${row}`;
 const unique = (values: string[]) => [...new Set(values.filter(Boolean))];
 export function fieldsFor(job: ImportJob) {
   const sheet = job.sheets.find((s) => s.name === job.selectedSheet);
@@ -35,12 +38,11 @@ export async function reviewRows(
   now: Date,
 ) {
   const inputs = fieldsFor(job),
-    { settings, units } = await port.references(g, tx),
+    { units } = await port.references(g, tx),
     context = digest(
       canonical({
         policy: g.policyContext,
         day: businessDay(now),
-        settings: [settings.version, settings.defaultAssignmentMode],
         units: units
           .map((u) => [u._id.toHexString(), u.version, u.name, u.status, u.kind])
           .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
@@ -69,9 +71,18 @@ export async function reviewRows(
       })),
       tx,
     );
-  const heads = await port.familyHeads(
+  const familiesByName = await port.familiesByNames(
     g,
-    families.map((f) => f._id),
+    unique(
+      inputs.flatMap(({ fields: f }) =>
+        f.familyName && !f.familyKey && !f.familyCode ? [f.familyName] : [],
+      ),
+    ),
+    tx,
+  );
+  const caregiversByName = await port.peopleByNames(
+    g,
+    unique(inputs.map((i) => i.fields.caregiver ?? "")),
     tx,
   );
   const rows: ResolvedRow[] = [];
@@ -79,14 +90,15 @@ export async function reviewRows(
     const errors: string[] = [],
       warnings: string[] = [],
       decision = job.decisions[String(row)],
-      externalId = f.externalId ?? "",
+      externalId = sourceRowId(job, row, f.externalId),
+      type = job.profile ?? (f.type || "believer"),
       fullName = f.fullName ?? "",
       linked = links.find((l) => l.externalId === externalId),
       byCode = members.find((m) => m.code === f.memberCode),
       existing = linked ? linkedMembers.find((m) => m._id.equals(linked.memberId)) : undefined;
     let action: RowReview["action"] = "create",
       target: Candidate | null = null;
-    if (!externalId || externalId.length > 200) errors.push("Mã nguồn bắt buộc, tối đa 200 ký tự.");
+    if (externalId.length > 200) errors.push("Mã nguồn tối đa 200 ký tự.");
     if (
       inputs.some(
         (i) =>
@@ -141,13 +153,22 @@ export async function reviewRows(
       const chosen = members.find((m) => m.code === decision.memberCode);
       if (!chosen || (byCode && !byCode._id.equals(chosen._id)))
         errors.push("Hồ sơ liên kết không khớp mã thuộc viên.");
-      if (!decision.reason.trim()) errors.push("Nhập lý do liên kết mã nguồn.");
       target = chosen ? candidate(chosen) : null;
       action = "link";
     } else if (byCode || found.length || fileDuplicate) {
-      if (decision?.action !== "create" || !decision.reason.trim() || byCode) action = "review";
+      if (decision?.action !== "create" || byCode) action = "review";
     }
-    const family = families.find((fam) => fam.code === f.familyCode);
+    const matchedFamilies =
+      f.familyName && !f.familyKey && !f.familyCode
+        ? familiesByName.filter(
+            (fam) => fam.name && searchName(fam.name) === searchName(f.familyName as string),
+          )
+        : [];
+    const family = f.familyCode
+      ? families.find((fam) => fam.code === f.familyCode)
+      : matchedFamilies.length === 1
+        ? matchedFamilies[0]
+        : undefined;
     const resolveUnit = (name: string, kind: "area" | "age_ministry" | "service_ministry") => {
       const matches = units.filter(
         (u) => u.kind === kind && searchName(u.name) === searchName(name) && u.status === "active",
@@ -166,80 +187,72 @@ export async function reviewRows(
       });
     const ageIds = resolveNames(f.ageMinistries, "age_ministry"),
       serviceIds = resolveNames(f.serviceMinistries, "service_ministry");
-    const caregiver = members.find((m) => m.code === f.caregiverCode);
-    const mode = f.assignmentMode || settings.defaultAssignmentMode;
+    const namedCaregivers = f.caregiver
+      ? caregiversByName.filter((p) => p.nameKey === searchName(f.caregiver as string))
+      : [];
+    const caregiver = f.caregiverCode
+      ? members.find((m) => m.code === f.caregiverCode)
+      : namedCaregivers.length === 1
+        ? namedCaregivers[0]
+        : undefined;
     const body: Record<string, unknown> = {
       fullName,
       gender: f.gender || "unknown",
       birthDate: f.birthDate || null,
       phone: f.phone || null,
-      type: f.type,
+      type,
       membership: f.membership || null,
-      householdRole: f.householdRole,
+      participation: f.participation || "active",
       baptism: {
         status: f.baptismStatus || "unknown",
         date: f.baptismDate || null,
         place: f.baptismPlace || null,
       },
-      visitor:
-        f.type === "visitor"
-          ? {
-              stage: f.visitorStage || "new",
-              firstVisit: f.firstVisit || null,
-              believedOn: f.believedOn || null,
-              referrer: f.referrer || null,
-              caregiverId: caregiver?._id.toHexString() ?? null,
-            }
-          : null,
+      visitor: {
+        firstVisit: f.firstVisit || null,
+        believedOn: type === "visitor" ? null : f.believedOn || null,
+        referrer: f.referrer || null,
+        caregiverId: caregiver?._id.toHexString() ?? null,
+      },
       family: family
         ? { kind: "existing", id: family._id.toHexString() }
-        : { kind: "new", areaId: area?._id.toHexString() ?? null },
-      assignment: { mode, unitIds: ageIds, serviceUnitIds: serviceIds },
-      assignmentContext: { settingsVersion: settings.version, asOfDate: businessDay(now) },
-      consent: f.consent === "true",
+        : f.familyKey || f.familyName
+          ? {
+              kind: "new",
+              name: f.familyName || f.familyKey,
+              areaId: area?._id.toHexString() ?? null,
+            }
+          : null,
+      assignment: { unitIds: [...ageIds, ...serviceIds] },
     };
     let familyMeta: FamilyInput | undefined;
-    const group = f.familyCode
-      ? `existing:${f.familyCode}`
-      : f.familyKey
-        ? `new:${f.familyKey}`
+    const group = family
+      ? `existing:${family.code}`
+      : f.familyKey || f.familyName
+        ? `new:${f.familyKey || searchName(f.familyName as string)}`
         : `row:${row}`;
     if (action !== "skip" && action !== "link") {
-      if (f.participation && f.participation !== "active")
-        errors.push(
-          "Nhập mới chỉ hỗ trợ đang sinh hoạt; đổi trạng thái qua hồ sơ sau khi đối soát.",
-        );
       if (f.memberCode && decision?.action === "create")
-        errors.push("Không tạo mới với mã thuộc viên đã có.");
-      if (
-        f.type !== "visitor" &&
-        [f.visitorStage, f.firstVisit, f.believedOn, f.referrer, f.caregiverCode].some(Boolean)
-      )
-        errors.push("Trường thân hữu chỉ dùng cho hồ sơ thân hữu.");
-      if (
-        f.caregiverCode &&
-        (!caregiver || !["active", "long_absent"].includes(caregiver.participation))
-      )
-        errors.push("Người chăm sóc không khả dụng.");
-      if (f.familyCode) {
-        if (
-          f.householdRole === "head" &&
-          family &&
-          heads.some((h) => h.familyId.equals(family._id))
-        )
-          errors.push("Gia đình đã có chủ hộ; chọn vai trò khác qua nghiệp vụ gia đình.");
-        if (!family || family.status !== "active")
-          errors.push("Gia đình không tồn tại hoặc đã được gộp.");
-        if (f.familyKey || f.familyName || f.familyAddress || f.familyNotes || f.familySinceYear)
-          errors.push("Không thay thông tin gia đình hiện hữu bằng file.");
-        if (f.area && family?.areaId?.toHexString() !== area?._id.toHexString())
-          errors.push("Khu vực khác gia đình hiện hữu; không đổi khu vực bằng file.");
-      } else {
-        if (!f.familyKey || f.familyKey.length > 200)
-          errors.push("Nhập nhóm gia đình mới, tối đa 200 ký tự.");
+        errors.push("Hồ sơ đã có theo mã trong file.");
+      if (type === "visitor" && (f.baptismDate || f.baptismPlace || f.believedOn))
+        errors.push("Thông tin Báp-têm và ngày tin Chúa dùng cho sheet Thuộc viên.");
+      if (job.profile && f.type && f.type !== job.profile)
+        errors.push("Loại hồ sơ trong file khác sheet đang nhập.");
+      if (f.caregiverCode && !caregiver) errors.push("Không tìm thấy người chăm sóc.");
+      if (!f.caregiverCode && f.caregiver && !caregiver)
+        errors.push(
+          namedCaregivers.length > 1
+            ? "Có nhiều người chăm sóc cùng tên. Chọn mã hồ sơ hoặc để trống."
+            : "Không tìm thấy người chăm sóc.",
+        );
+      if (f.familyCode && (!family || family.status !== "active"))
+        errors.push("Gia đình không tồn tại hoặc đã được gộp.");
+      if (matchedFamilies.length > 1)
+        errors.push("Có nhiều gia đình cùng tên. Chọn gia đình bằng mã hoặc dùng một tên mới.");
+      if (!family && !f.familyCode && (f.familyKey || f.familyName)) {
         const parsed = familyCreate.safeParse({
           areaId: area?._id.toHexString() ?? null,
-          name: f.familyName || null,
+          name: f.familyName || f.familyKey,
           address: f.familyAddress || null,
           notes: f.familyNotes || null,
           sinceYear: f.familySinceYear ? Number(f.familySinceYear) : null,
@@ -294,8 +307,6 @@ export async function reviewRows(
         group.some((r) => canonical(r.familyMeta) !== canonical(row.familyMeta)))
     )
       row.errors.push("Nhóm gia đình mới phải ≤100 người và có cùng thông tin gia đình/khu vực.");
-    if (group.filter((r) => r.body.householdRole === "head").length > 1)
-      row.errors.push("Một gia đình không thể có nhiều chủ hộ.");
     if (row.errors.length) row.action = "error";
   }
   const counts: Record<string, number> = { create: 0, link: 0, skip: 0, review: 0, error: 0 };

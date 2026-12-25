@@ -59,7 +59,7 @@ export function riteFixture(
             ],
           };
   return {
-    record: { payload, date: shiftDay(businessDay(), -1), historical: false, note: null },
+    record: { payload, date: shiftDay(businessDay(), -1), note: null },
     state: "recorded",
     reason: null,
     baptismAfter:

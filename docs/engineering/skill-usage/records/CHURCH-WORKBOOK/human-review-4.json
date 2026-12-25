@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g3-users/human-review/4",
+  "event_type": "evaluation",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g3-users",
+  "recorded_at": "2026-12-24T15:42:41+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "CHURCH-WORKBOOK/g3-users/implementation/6",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "findings": [],
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/project-state.md",
+    "output/workbook/g3/regression.log",
+    "output/workbook/g3/verified/browser-results.json",
+    "output/workbook/g3/accounts/browser-results.json"
+  ]
+}

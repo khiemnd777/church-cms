@@ -5,13 +5,14 @@ import { targetInput, fieldsInput as visitFields } from "../visitation/validatio
 const text = (max: number) => z.string().normalize("NFC").trim().min(1).max(max);
 export const careKinds = ["absence", "new_believer", "illness", "bereavement"] as const;
 export const signalKinds = ["new_believer", "illness", "bereavement"] as const;
+const signalState = z.enum(["open", "ended"]).optional();
 const common = {
   reason: text(500).nullable(),
   preview: z.string().max(100).nullable(),
   confirmed: z.boolean(),
 };
 export const signalFields = z.strictObject({
-  occurredOn: daySchema,
+  occurredOn: daySchema.nullable().default(null),
   summary: text(500).nullable(),
 });
 export const signalInput = z.discriminatedUnion("action", [
@@ -20,9 +21,15 @@ export const signalInput = z.discriminatedUnion("action", [
     target: targetInput,
     kind: z.enum(signalKinds),
     fields: signalFields,
+    state: signalState,
     ...common,
   }),
-  z.strictObject({ action: z.literal("correct"), fields: signalFields, ...common }),
+  z.strictObject({
+    action: z.literal("correct"),
+    fields: signalFields,
+    state: signalState,
+    ...common,
+  }),
   z.strictObject({ action: z.literal("end"), ...common }),
 ]);
 export const alertInput = z.discriminatedUnion("action", [

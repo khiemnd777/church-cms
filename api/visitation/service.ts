@@ -1,7 +1,7 @@
-import { type ClientSession, type Filter, MongoServerError, ObjectId } from "mongodb";
+import { type ClientSession, type Filter, ObjectId } from "mongodb";
 import type { Audit } from "../audit/service";
 import type { TenantGrant } from "../authorization/tenant-grant";
-import { AppError, requireCondition } from "../errors";
+import { requireCondition } from "../errors";
 import { objectId, parse, version } from "../http-validation";
 import { digest } from "../identity/crypto";
 import type { Database } from "../infrastructure/database";
@@ -116,7 +116,7 @@ export class Visitation {
       overdue = q.get("overdue");
     requireCondition(
       ["all", "open", "completed", "cancelled"].includes(state) &&
-        (!reason || reasonCodes.includes(reason as VisitFields["reasonCode"])) &&
+        (!reason || reasonCodes.includes(reason as (typeof reasonCodes)[number])) &&
         (!priority || ["normal", "high"].includes(priority)) &&
         term.length <= 100 &&
         (!from || validDay(from)) &&
@@ -202,93 +202,62 @@ export class Visitation {
   }
   private async proposal(g: TenantGrant, b: VisitCommand, c: VisitCase | null, tx: ClientSession) {
     requireCondition(c ? b.action !== "create" : b.action === "create", 422, "VALIDATION_FAILED");
-    requireCondition(!c || c.state === "open" || b.action === "correct", 409, "VISIT_CASE_CLOSED");
-    if (b.action === "cancel" || b.action === "correct")
-      requireCondition(b.reason, 422, "REASON_REQUIRED");
     const target: VisitTarget =
       b.action === "create"
         ? b.target
         : { kind: (c as VisitCase).targetKind, id: (c as VisitCase).targetId.toHexString() };
     const fields: VisitFields =
       "fields" in b
-        ? b.fields
+        ? {
+            ...b.fields,
+            plannedTime: b.fields.plannedOn
+              ? b.fields.plannedTime === undefined && c?.plannedOn === b.fields.plannedOn
+                ? (c.plannedTime ?? null)
+                : (b.fields.plannedTime ?? null)
+              : null,
+          }
         : {
             reasonCode: (c as VisitCase).reasonCode,
             description: (c as VisitCase).description,
             priority: (c as VisitCase).priority,
             plannedOn: (c as VisitCase).plannedOn,
+            plannedTime: c?.plannedTime ?? null,
             assigneeId: (c as VisitCase).assigneeId?.toHexString() ?? null,
           };
     const source = await this.sources.target(g, target, tx),
       assignee = fields.assigneeId ? await this.sources.person(g, fields.assigneeId, tx) : null;
     const strict = ["create", "update", "record"].includes(b.action);
     if (strict) {
-      requireCondition(source.available && source.snapshot, 422, "VISIT_TARGET_UNAVAILABLE");
-      requireCondition(
-        !fields.assigneeId || assignee?.available,
-        422,
-        "VISIT_ASSIGNEE_UNAVAILABLE",
-      );
+      requireCondition(source.snapshot, 422, "VISIT_TARGET_UNAVAILABLE");
+      requireCondition(!fields.assigneeId || assignee, 422, "VISIT_ASSIGNEE_UNAVAILABLE");
     }
     let oldEntry: VisitEntry | null = null;
     const participants: VisitPerson[] = [],
       people: NonNullable<typeof assignee>[] = [];
     if (assignee) people.push(assignee);
     if (b.action === "record" || b.action === "correct") {
-      requireCondition(b.entry.visitedOn <= businessDay(this.now()), 422, "VISIT_FUTURE_DATE");
-      if (c && b.entry.visitedOn < businessDay(c.createdAt))
-        requireCondition(b.reason, 422, "REASON_REQUIRED");
       if (b.action === "correct") {
         requireCondition(c, 404, "NOT_FOUND");
         oldEntry = await this.entry(g, c, b.entryId, tx);
         requireCondition(oldEntry.version === b.entryVersion, 412, "VERSION_CONFLICT");
-        requireCondition(
-          c.state !== "completed" ||
-            c.visitedCount +
-              (b.entry.outcome === "visited" ? 1 : 0) -
-              (oldEntry.outcome === "visited" ? 1 : 0) >=
-              1,
-          409,
-          "VISIT_COMPLETION_INVALID",
-        );
       }
       for (const id of b.entry.participantIds) {
         const p = await this.sources.person(g, id, tx),
           retained = oldEntry?.participants.find((p) => p.id === id);
-        requireCondition(p?.available || retained, 422, "VISIT_PARTICIPANT_UNAVAILABLE");
-        participants.push(
-          p?.available
-            ? { id: p.id, code: p.code, fullName: p.fullName }
-            : (retained as VisitPerson),
-        );
+        if (retained) participants.push(retained);
+        else {
+          requireCondition(p, 422, "VISIT_PARTICIPANT_UNAVAILABLE");
+          participants.push({ id: p.id, code: p.code, fullName: p.fullName });
+        }
         if (p) people.push(p);
       }
-    }
-    if (b.action === "complete") {
-      requireCondition(c && c.visitedCount > 0, 422, "VISIT_NEEDS_VISITED_ENTRY");
-      if (!source.available || (fields.assigneeId && !assignee?.available))
-        requireCondition(b.reason, 422, "REASON_REQUIRED");
-    }
-    if (b.action === "create" || b.action === "update") {
-      const duplicate = await this.cases.findOne(
-        {
-          churchId: g.churchId,
-          targetKind: target.kind,
-          targetId: objectId(target.id),
-          reasonCode: fields.reasonCode,
-          state: "open",
-          ...(c ? { _id: { $ne: c._id } } : {}),
-        },
-        { session: tx, projection: { _id: 1 } },
-      );
-      requireCondition(!duplicate, 409, "VISIT_CASE_EXISTS");
     }
     const nextState =
       b.action === "complete"
         ? "completed"
         : b.action === "cancel"
           ? "cancelled"
-          : (c?.state ?? "open");
+          : (("state" in b ? b.state : undefined) ?? c?.state ?? "open");
     const context = digest(
       canonical({
         actor: [g.actorKind, g.actorId, g.churchId, g.policyContext],
@@ -338,10 +307,12 @@ export class Visitation {
     key: string | null,
     match: string | null,
     requestId: string,
+    direct = false,
   ) {
     this.authorized(g);
     const b = parse(commandInput, raw),
-      expected = id ? version(match) : null;
+      append = direct && b.action === "record",
+      expected = id && !append ? version(match) : null;
     const guarded = {
       ...g,
       fence: async (tx: ClientSession) => {
@@ -350,128 +321,116 @@ export class Visitation {
         if (id) await this.raw(g, id, tx);
       },
     };
-    try {
-      return await this.ops.executeTenant(
-        guarded,
-        id ? "PATCH" : "POST",
-        `visitation/${g.churchId}/cases${id ? `/${objectId(id)}` : ""}`,
-        key,
-        b,
-        expected,
-        async (tx, op) => {
-          const before = id ? await this.raw(g, id, tx) : null;
-          requireCondition(!before || before.version === expected, 412, "VERSION_CONFLICT");
-          const p = await this.proposal(g, b, before, tx);
-          requireCondition(b.preview === p.context, 412, "VISIT_PREVIEW_STALE");
-          requireCondition(
-            !["complete", "cancel"].includes(b.action) || b.confirmed,
-            422,
-            "VISIT_CONFIRMATION_REQUIRED",
-          );
-          await this.sources.fence(g, p.source, p.people, tx);
-          const now = this.now(),
-            snapshot = before?.targetSnapshot ?? p.source.snapshot;
-          requireCondition(snapshot, 422, "VISIT_TARGET_UNAVAILABLE");
-          const c = this.caseFromProposal(g, before, p, snapshot, now);
-          if (b.action !== "create" && b.action !== "update")
-            c.assigneeSnapshot = before?.assigneeSnapshot ?? null;
-          let entry: VisitEntry | null = null;
-          if (b.action === "record" || b.action === "correct") {
-            const old = p.oldEntry;
-            entry = {
-              _id: old ? old._id : new ObjectId(),
-              churchId: g.churchId,
-              caseId: c._id,
-              version: (old?.version ?? 0) + 1,
-              ...b.entry,
-              participantIds: b.entry.participantIds.map(objectId),
-              participants: p.participants,
-              targetSnapshot:
-                b.action === "correct" && old
-                  ? old.targetSnapshot
-                  : (p.source.snapshot ?? snapshot),
-              createdAt: old?.createdAt ?? now,
-              updatedAt: now,
-            };
-            c.entryCount += old ? 0 : 1;
-            c.visitedCount +=
-              (b.entry.outcome === "visited" ? 1 : 0) - (old?.outcome === "visited" ? 1 : 0);
-            if (old) {
-              const r = await this.entries.replaceOne(
-                { _id: old._id, churchId: g.churchId, caseId: c._id, version: old.version },
-                entry,
-                { session: tx },
-              );
-              requireCondition(r.matchedCount, 412, "VERSION_CONFLICT");
-            } else await this.entries.insertOne(entry, { session: tx });
-          }
-          if (b.action === "complete" || b.action === "cancel") {
-            c.closedAt = now;
-            c.closeReason = b.reason;
-          }
-          if (before) {
-            const r = await this.cases.replaceOne(
-              { _id: before._id, churchId: g.churchId, version: expected as number },
-              c,
+    return this.ops.executeTenant(
+      guarded,
+      id ? "PATCH" : "POST",
+      `visitation/${g.churchId}/cases${id ? `/${objectId(id)}` : ""}`,
+      key,
+      b,
+      expected,
+      async (tx, op) => {
+        const before = id ? await this.raw(g, id, tx) : null;
+        requireCondition(append || !before || before.version === expected, 412, "VERSION_CONFLICT");
+        const p = await this.proposal(g, b, before, tx);
+        if (!direct) requireCondition(b.preview === p.context, 412, "VISIT_PREVIEW_STALE");
+        requireCondition(
+          direct || !["complete", "cancel"].includes(b.action) || b.confirmed,
+          422,
+          "VISIT_CONFIRMATION_REQUIRED",
+        );
+        await this.sources.fence(g, p.source, p.people, tx);
+        const now = this.now(),
+          snapshot = before?.targetSnapshot ?? p.source.snapshot;
+        requireCondition(snapshot, 422, "VISIT_TARGET_UNAVAILABLE");
+        const c = this.caseFromProposal(g, before, p, snapshot, now);
+        if (b.action !== "create" && b.action !== "update")
+          c.assigneeSnapshot = before?.assigneeSnapshot ?? null;
+        let entry: VisitEntry | null = null;
+        if (b.action === "record" || b.action === "correct") {
+          const old = p.oldEntry;
+          entry = {
+            _id: old ? old._id : new ObjectId(),
+            churchId: g.churchId,
+            caseId: c._id,
+            version: (old?.version ?? 0) + 1,
+            ...b.entry,
+            participantIds: b.entry.participantIds.map(objectId),
+            participants: p.participants,
+            targetSnapshot:
+              b.action === "correct" && old ? old.targetSnapshot : (p.source.snapshot ?? snapshot),
+            createdAt: old?.createdAt ?? now,
+            updatedAt: now,
+          };
+          c.entryCount += old ? 0 : 1;
+          c.visitedCount +=
+            (b.entry.outcome === "visited" ? 1 : 0) - (old?.outcome === "visited" ? 1 : 0);
+          if (old) {
+            const r = await this.entries.replaceOne(
+              { _id: old._id, churchId: g.churchId, caseId: c._id, version: old.version },
+              entry,
               { session: tx },
             );
             requireCondition(r.matchedCount, 412, "VERSION_CONFLICT");
-          } else await this.cases.insertOne(c, { session: tx });
-          await this.histories.insertOne(
-            {
-              _id: new ObjectId(),
-              churchId: g.churchId,
-              caseId: c._id,
-              entryId: entry ? entry._id : null,
-              event: b.action,
-              operationId: op,
-              reason: b.reason,
-              before: before
-                ? { case: caseDto(before), entry: p.oldEntry ? entryDto(p.oldEntry) : null }
-                : null,
-              after: { case: caseDto(c), entry: entry ? entryDto(entry) : null },
-              actorId: g.actorId,
-              actorKind: g.actorKind,
-              occurredAt: now,
-            },
+          } else await this.entries.insertOne(entry, { session: tx });
+        }
+        if (c.state !== (before?.state ?? "open")) {
+          c.closedAt = c.state === "open" ? null : now;
+          c.closeReason = c.state === "open" ? null : b.reason;
+        }
+        if (before) {
+          const r = await this.cases.replaceOne(
+            { _id: before._id, churchId: g.churchId, version: before.version },
+            c,
             { session: tx },
           );
-          await this.audit.organization(
-            `visitation.${b.action}`,
-            requestId,
-            {
-              kind: g.actorKind,
-              id: g.actorId,
-              churchId: g.actorKind === "owner" ? null : g.churchId,
-            },
-            g.churchId,
-            "visitation_case",
-            c._id,
-            [b.action],
-            op,
-            tx,
-          );
-          return {
-            safeResult: {
-              caseId: c._id.toHexString(),
-              version: c.version,
-              entryId: entry ? entry._id.toHexString() : null,
-              state: c.state,
-            },
-            resourceRefs: [{ type: "visitation_case", id: c._id.toHexString() }],
-          };
-        },
-        id ? 200 : 201,
-      );
-    } catch (e) {
-      if (
-        e instanceof MongoServerError &&
-        e.code === 11000 &&
-        String(e.message).includes("visitation_open_unique")
-      )
-        throw new AppError(409, "VISIT_CASE_EXISTS");
-      throw e;
-    }
+          requireCondition(r.matchedCount, 412, "VERSION_CONFLICT");
+        } else await this.cases.insertOne(c, { session: tx });
+        await this.histories.insertOne(
+          {
+            _id: new ObjectId(),
+            churchId: g.churchId,
+            caseId: c._id,
+            entryId: entry ? entry._id : null,
+            event: b.action,
+            operationId: op,
+            reason: b.reason,
+            before: before
+              ? { case: caseDto(before), entry: p.oldEntry ? entryDto(p.oldEntry) : null }
+              : null,
+            after: { case: caseDto(c), entry: entry ? entryDto(entry) : null },
+            actorId: g.actorId,
+            actorKind: g.actorKind,
+            occurredAt: now,
+          },
+          { session: tx },
+        );
+        await this.audit.organization(
+          `visitation.${b.action}`,
+          requestId,
+          {
+            kind: g.actorKind,
+            id: g.actorId,
+            churchId: g.actorKind === "owner" ? null : g.churchId,
+          },
+          g.churchId,
+          "visitation_case",
+          c._id,
+          [b.action],
+          op,
+          tx,
+        );
+        return {
+          safeResult: {
+            caseId: c._id.toHexString(),
+            version: c.version,
+            entryId: entry ? entry._id.toHexString() : null,
+            state: c.state,
+          },
+          resourceRefs: [{ type: "visitation_case", id: c._id.toHexString() }],
+        };
+      },
+      id ? 200 : 201,
+    );
   }
   // Public application port: caller owns the operation and transaction. No nested ledger/transaction.
   carePort() {

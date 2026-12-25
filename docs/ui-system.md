@@ -37,6 +37,12 @@ Theme mặc định theo OS (`prefers-color-scheme`) và cập nhật trực ti�
 
 Menu dùng **icon + tên hiển thị thường trực** trên desktop và drawer mobile. Tên chỉ có trong aria-label/title/tooltip không đủ nghiệm thu. Giữ nguyên kích thước sidebar/drawer, thứ tự, màu chọn và trạng thái disabled từ nguồn. `AppShell.items` nhận `label` và `description?`; description hiển thị dòng phụ (ví dụ “Chưa khả dụng”), không thay nhãn mục. Rule này thay quy tắc ẩn nhãn menu của bản wordless cũ; các quy tắc wordless khác giữ phạm vi đã duyệt. Mọi caller AppShell kế thừa cùng một renderer, không tự ẩn chữ menu. Menu không cần tooltip trùng nhãn; tránh tooltip từ focus che mục kế tiếp khi mở drawer. Tooltip vẫn dành cho nút chỉ có icon.
 
+## Bảng tính Church CMS · Nhãn và bố cục
+
+Tên bảng đang mở, tiêu đề cột dữ liệu, tên tab và nút chính luôn hiển thị bằng chữ. Ô tiêu đề cột thao tác để trống trên giao diện và có nhãn dành cho trình đọc màn hình. Trên mobile, mỗi dòng hiển thị toàn bộ trường của sheet theo thứ tự cột. Trường đọc và trường chỉnh sửa dùng nhãn chữ. Hướng dẫn chỉ xuất hiện khi cần để nhập đúng, xử lý lỗi hoặc xác nhận. Tooltip dành cho thao tác có icon như kéo cột, mở hồ sơ và sửa dòng.
+
+Bảng tính dùng bố cục toàn chiều rộng, ô tìm trong header, tiêu đề cột dữ liệu kiêm nút sắp xếp và tab chữ dưới bảng. Trên desktop, cột thao tác dòng đứng đầu và luôn ghim ở mép trái. Cấu hình số cột ghim đếm riêng cột dữ liệu kế bên. Nút **Nhập** và **Xuất** có icon tải lên và tải xuống cạnh nhãn chữ. Mobile hiển thị danh sách dọc có đường phân cách và editor ngay tại dòng. Dùng token và thành phần chung, kiểm bố cục desktop/mobile, light/dark, bàn phím và các thao tác với dòng/cột. [Bản sửa G1-r2](tasks/CHURCH-WORKBOOK.md#g1-r2--thiết-kế-lại-giao-diện).
+
 ## Component và contracts
 
 Tất cả caller nhập từ `web/ui/components`; biểu tượng từ cùng export `Icon`. Bộ chung không gọi API, không giữ churchId/owner grants, không xử lý CAS/F22 hoặc tạo số liệu.
@@ -127,3 +133,11 @@ Khiêm duyệt trong P5.5-ui-r2-plan-r1/ASCII. Đây là adaptation chung cho co
 Gate source sẽ kiểm Card nhiều khối thiếu spacing/layout rõ ràng; exceptions phải có cấu trúc/layout thực và lý do, không blanket disable. Modal/Drawer được bảo đảm ở renderer chung. Gate áp dụng cả shared components/reference; EmptyState có action dùng content gap12 và nhóm action riêng, còn EmptyState không có action giữ markup trước đó. Source guard không hiểu đầy đủ ý nghĩa của mọi nhóm; gate rendered phải đo khoảng cách thật giữa các phần tử đang hiển thị và xem ảnh, bao gồm các nhánh conditional của luồng được thay đổi. Source/functional PASS không là visual acceptance.
 
 Mỗi UI handoff nêu các vùng/states đã đo, actual gaps, ảnh desktop/mobile/light/dark và giới hạn chưa kiểm tra. Giữ technical receipts lịch sử; không rewrite PASS cũ thành bằng chứng cho revision mới.
+
+### Giữ diện tích nội dung trong khung sửa ô
+
+Khung sửa ô văn bản trên desktop dành trọn vùng bên trong cho trường nhập. Trường ngắn dùng một dòng và tự cao lên theo nội dung nhiều dòng. Cụm thao tác nằm trên đường viền trên, chừa đoạn viền ở hai bên và nằm ngoài vùng gõ. Khi ô có lỗi, cụm gồm dấu `!` để xem chi tiết và `↶` để hoàn tác. Tooltip lỗi mở khi hover hoặc focus bàn phím, nằm ngoài khung sửa. Ô lỗi ở chế độ xem chỉ hiện Hoàn tác trên mép khi hover hoặc focus.
+
+Bài học từ prototype đầu là thu nhỏ icon vẫn làm mất chiều ngang nếu dành một cột riêng cho icon. Nới khung để bù chuyển phần diện tích bị chiếm sang bảng xung quanh. Khi duyệt một sửa đổi tương tự, đo chiều rộng vùng nhập, kích thước toàn khung và chiều cao hàng trước và sau khi hiện thao tác hoặc tooltip. Xem ảnh chế độ sáng và tối, kiểm cả câu ngắn, văn bản nhiều dòng và ô sát mép viewport. Cụm thao tác và tooltip phải giữ nguyên các số đo và tránh che vùng gõ.
+
+Cột thao tác giữ các lệnh cấp dòng khi mở khung sửa riêng ô. DateTime và danh sách tìm chọn dùng các điều khiển nằm trong cùng khung. Chuyển focus giữa các điều khiển hoặc chọn một kết quả vẫn thuộc phiên sửa ô. Bảng kiểm tra giá trị và tự lưu một lần khi rời toàn bộ khung.

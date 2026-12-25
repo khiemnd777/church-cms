@@ -567,7 +567,7 @@ export function OrganizationRuntimeView({
             </section>
           )}
           {[
-            ["age_ministry", "Ban theo độ tuổi"],
+            ["age_ministry", "Ban sinh hoạt"],
             ["service_ministry", "Ban phục vụ"],
             ["area", groups.area?.unitLabel ?? "Khu vực"],
           ].map(([kind, label]) => (
@@ -704,7 +704,6 @@ export function OrganizationRuntimeView({
                 <table className="organization-runtime-table">
                   <thead>
                     <tr>
-                      <th>Mã</th>
                       <th>Họ tên</th>
                       <th>Tuổi</th>
                       <th>Trạng thái</th>
@@ -714,7 +713,6 @@ export function OrganizationRuntimeView({
                   <tbody>
                     {roster.items.map((m) => (
                       <tr key={m.id}>
-                        <td>{m.code}</td>
                         <td>{m.fullName}</td>
                         <td>{m.age ?? "Chưa rõ"}</td>
                         <td>{m.participation === "active" ? "Đang sinh hoạt" : "Vắng lâu"}</td>

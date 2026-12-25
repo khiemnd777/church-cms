@@ -187,21 +187,20 @@ test("report metrics enforce time window, missing source, grouping and closed-Su
   await change(1, { participation: "long_absent" });
   await change(2, {
     participation: "active",
-    membership: "preparatory",
+    membership: "not_baptized",
     visitor: {
-      stage: "believed",
       firstVisit: start,
       believedOn: start,
       referrer: null,
       caregiverId: null,
     },
   });
-  await change(3, { participation: "active", membership: "child" });
+  await change(3, { participation: "active", membership: "excommunicated" });
   await change(4, {
     participation: "active",
     type: "visitor",
     membership: null,
-    visitor: { stage: "new", firstVisit: day, believedOn: null, referrer: null, caregiverId: null },
+    visitor: { firstVisit: day, believedOn: null, referrer: null, caregiverId: null },
   });
   await change(5, { participation: "transferred" });
   const bytes = await workbook(
@@ -220,7 +219,7 @@ test("report metrics enforce time window, missing source, grouping and closed-Su
   expect(rows(report)).toMatchObject({
     baptized_members: 1,
     preparatory_members: 1,
-    children: 1,
+    children: "—",
     visitors: 1,
     believed_visitors: 1,
     believer_families: 1,

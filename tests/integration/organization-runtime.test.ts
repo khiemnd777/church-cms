@@ -274,10 +274,11 @@ describe("P2.4 organization actual roster and bounded access", () => {
       await db.db.collection("accounts").countDocuments({ churchId: new ObjectId(c.id) }),
     ).toBe(0);
   });
-  test("AC02 add/remove service preserves auto age, recalculation preserves services and supports explicit create", async () => {
+  test("AC02 add/remove service preserves chosen age ministry; birth-date changes preserve both and supports explicit create", async () => {
     const c = await church(),
       u = await unit(c),
-      m = await member(c),
+      age = (await owner.call(`${path(c.id)}/units?kind=age_ministry&limit=1`)).json.data.items[0],
+      m = await member(c, { assignment: { unitIds: [age.id] } }),
       old = m.assignment.unitIds;
     const payload = { ...reason(), changes: [{ id: m.id, version: m.version, add: true }] },
       key = crypto.randomUUID();
@@ -290,23 +291,18 @@ describe("P2.4 organization actual roster and bounded access", () => {
         .replayed,
     ).toBe(true);
     let current = (await owner.call(`${mp(c.id)}/${m.id}`)).json.data;
-    expect(current.assignment.mode).toBe("auto");
+    expect(current.assignment.mode).toBeUndefined();
     expect(current.assignment.unitIds).toEqual([...old, u.id]);
     expect(current.familyId).toBe(m.familyId);
     expect(
-      (
-        await owner.write(
-          `${mp(c.id)}/${m.id}`,
-          { birthDate: "1960-04-04", assignmentContext: body().assignmentContext },
-          current.version,
-        )
-      ).status,
+      (await owner.write(`${mp(c.id)}/${m.id}`, { birthDate: "1960-04-04" }, current.version))
+        .status,
     ).toBe(200);
     current = (await owner.call(`${mp(c.id)}/${m.id}`)).json.data;
     expect(current.assignment.unitIds).toContain(u.id);
-    expect(current.assignment.unitIds.some((id: string) => old.includes(id))).toBe(false);
+    expect(current.assignment.unitIds).toEqual([...old, u.id]);
     const n = await member(c, {
-      assignment: { mode: "auto", unitIds: [], serviceUnitIds: [u.id] },
+      assignment: { unitIds: [u.id] },
     });
     expect(n.assignment.unitIds).toContain(u.id);
     expect(
@@ -320,7 +316,7 @@ describe("P2.4 organization actual roster and bounded access", () => {
       ).status,
     ).toBe(200);
     current = (await owner.call(`${mp(c.id)}/${m.id}`)).json.data;
-    expect(current.assignment.mode).toBe("auto");
+    expect(current.assignment.mode).toBeUndefined();
     expect(current.assignment.unitIds).not.toContain(u.id);
     expect(current.assignment.unitIds).toHaveLength(1);
   });

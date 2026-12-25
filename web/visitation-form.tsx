@@ -22,7 +22,6 @@ import {
   careReasons,
 } from "./visitation-api";
 
-const reasonCodes = Object.keys(careReasons) as VisitFields["reasonCode"][];
 export function CarePeoplePicker({
   realm,
   prefix,
@@ -158,8 +157,8 @@ export function VisitationForm({
     [target, setTarget] = useState<VisitPerson[]>([]),
     [reason, setReason] = useState(""),
     [fields, setFields] = useState<VisitFields>({
-      reasonCode: record?.reasonCode ?? "other",
-      description: record?.description ?? "",
+      reasonCode: record ? record.reasonCode : "other",
+      description: record?.description ?? null,
       priority: record?.priority ?? "normal",
       plannedOn: record?.plannedOn ?? null,
       assigneeId: record?.assigneeId ?? null,
@@ -169,26 +168,34 @@ export function VisitationForm({
       entry?.participants ??
         (record?.current.assigneeAvailable && record.assignee ? [record.assignee] : []),
     ),
-    [visitedOn, setVisitedOn] = useState(entry?.visitedOn ?? businessDay()),
-    [outcome, setOutcome] = useState<CareEntry["outcome"]>(entry?.outcome ?? "visited"),
+    [visitedOn, setVisitedOn] = useState(entry ? (entry.visitedOn ?? "") : businessDay()),
+    [outcome, setOutcome] = useState<CareEntry["outcome"]>(entry ? entry.outcome : "visited"),
     [note, setNote] = useState(entry?.note ?? "");
   function submit(e: FormEvent) {
     e.preventDefault();
     if (locked) return;
     const common = { reason: reason.trim() || null, preview: null, confirmed: false };
+    const caseFields = {
+      ...fields,
+      description: fields.description?.trim() || null,
+      assigneeId: assignee[0]?.id ?? null,
+    };
     if (action === "create") {
       if (!target[0]) return;
       onPreview({
         action,
         target: { kind, id: target[0].id },
-        fields: { ...fields, assigneeId: assignee[0]?.id ?? null },
+        fields: caseFields,
         ...common,
       });
-    } else if (action === "update")
-      onPreview({ action, fields: { ...fields, assigneeId: assignee[0]?.id ?? null }, ...common });
+    } else if (action === "update") onPreview({ action, fields: caseFields, ...common });
     else if (action === "record" || action === "correct") {
-      if (!participants.length) return;
-      const body = { visitedOn, participantIds: participants.map((p) => p.id), outcome, note };
+      const body = {
+        visitedOn: visitedOn || null,
+        participantIds: participants.map((p) => p.id),
+        outcome,
+        note: note.trim() || null,
+      };
       if (action === "record") onPreview({ action, entry: body, ...common });
       else if (entry)
         onPreview({
@@ -234,14 +241,18 @@ export function VisitationForm({
             <Field label="Nhóm lý do">
               <Select
                 disabled={locked}
-                value={fields.reasonCode}
+                value={fields.reasonCode ?? ""}
                 onChange={(e) =>
-                  setFields({ ...fields, reasonCode: e.target.value as VisitFields["reasonCode"] })
+                  setFields({
+                    ...fields,
+                    reasonCode: (e.target.value || null) as VisitFields["reasonCode"],
+                  })
                 }
               >
-                {reasonCodes.map((k) => (
-                  <option key={k} value={k}>
-                    {careReasons[k]}
+                <option value="">—</option>
+                {Object.keys(careReasons).map((key) => (
+                  <option key={key} value={key}>
+                    {careReasons[key as keyof typeof careReasons]}
                   </option>
                 ))}
               </Select>
@@ -262,9 +273,8 @@ export function VisitationForm({
           <Field label="Mô tả thăm viếng">
             <TextArea
               disabled={locked}
-              required
               maxLength={2000}
-              value={fields.description}
+              value={fields.description ?? ""}
               onChange={(e) => setFields({ ...fields, description: e.target.value })}
             />
           </Field>
@@ -291,8 +301,6 @@ export function VisitationForm({
               <TextInput
                 type="date"
                 disabled={locked}
-                required
-                max={businessDay()}
                 value={visitedOn}
                 onChange={(e) => setVisitedOn(e.target.value)}
               />
@@ -300,9 +308,10 @@ export function VisitationForm({
             <Field label="Kết quả lần thăm">
               <Select
                 disabled={locked}
-                value={outcome}
-                onChange={(e) => setOutcome(e.target.value as typeof outcome)}
+                value={outcome ?? ""}
+                onChange={(e) => setOutcome((e.target.value || null) as typeof outcome)}
               >
+                <option value="">—</option>
                 {Object.entries(careOutcomes).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
@@ -321,7 +330,6 @@ export function VisitationForm({
           <Field label="Ghi chú lần thăm">
             <TextArea
               disabled={locked}
-              required
               maxLength={2000}
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -333,7 +341,6 @@ export function VisitationForm({
         <TextArea
           disabled={locked}
           maxLength={500}
-          required={action === "cancel" || action === "correct"}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
@@ -345,11 +352,7 @@ export function VisitationForm({
         <Button
           type="submit"
           variant="primary"
-          disabled={
-            locked ||
-            (action === "create" && !target.length) ||
-            ((action === "record" || action === "correct") && !participants.length)
-          }
+          disabled={locked || (action === "create" && !target.length)}
         >
           Xem trước
         </Button>
