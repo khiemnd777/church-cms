@@ -16,6 +16,7 @@ import { MembersManagement } from "./members-management";
 import { OrganizationRuntimeView } from "./organization-runtime";
 import { OverviewView } from "./overview";
 import { usePendingNavigation } from "./pending-navigation";
+import { ProfileWorkbook } from "./profile-workbook";
 import { RitesView } from "./rites";
 import { kindTabs } from "./rites-api";
 import { SchedulingView } from "./scheduling";
@@ -549,6 +550,26 @@ export function ChurchApp({ code }: { code: string }) {
       </AppShell>
     );
   }
+  if (screen === "home" && user && section === "workbook") {
+    return (
+      <ProfileWorkbook
+        key={`${user.accountId}:${user.churchId}:${user.version}`}
+        realm="church"
+        churchId={user.churchId}
+        pending={pendingIntent}
+        onPending={setPendingIntent}
+        onAuthError={fail}
+        onBack={() => {
+          setMemberToOpen(null);
+          selectSection("members");
+        }}
+        onMember={(id) => {
+          setMemberToOpen(id);
+          selectSection("members", new URLSearchParams({ memberId: id }));
+        }}
+      />
+    );
+  }
   if (screen === "home" && user)
     return (
       <AppShell
@@ -830,6 +851,7 @@ export function ChurchApp({ code }: { code: string }) {
             realm="church"
             churchId={user.churchId}
             initialMemberId={memberToOpen ?? new URLSearchParams(location.search).get("memberId")}
+            onWorkbook={() => selectSection("workbook")}
             onCertificate={(id) => selectSection("forms", new URLSearchParams({ editionId: id }))}
             onAttendance={(id) =>
               selectSection("attendance", new URLSearchParams({ sessionId: id }))

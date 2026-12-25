@@ -135,7 +135,7 @@ describe("P3.1 Attendance real Mongo/Redis", () => {
       .collection("members")
       .updateOne(
         { _id: c.rows[1]?._id },
-        { $set: { birthDate: businessDay(), membership: "child", participation: "long_absent" } },
+        { $set: { birthDate: businessDay(), membership: null, participation: "long_absent" } },
       );
     const id = await session(c),
       s = await open(c, id);

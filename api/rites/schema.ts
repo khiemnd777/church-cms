@@ -15,19 +15,18 @@ const person = {
     object({ source: { enum: ["external"] }, fullName: text, birthDate: nullableText }),
   ],
 };
-const linked = object({ source: { enum: ["member"] }, memberId: text });
 const optionalPerson = { anyOf: [person, { bsonType: "null" }] };
 const payload = {
   oneOf: [
     object({
       kind: { enum: ["baptism"] },
-      person: linked,
+      person,
       officiant: optionalPerson,
       place: nullableText,
     }),
     object({
       kind: { enum: ["dedication"] },
-      child: linked,
+      child: person,
       parents: {
         bsonType: "array",
         maxItems: 20,
@@ -38,23 +37,23 @@ const payload = {
     }),
     object({
       kind: { enum: ["marriage"] },
-      groom: person,
-      bride: person,
+      groom: optionalPerson,
+      bride: optionalPerson,
       officiant: optionalPerson,
       place: nullableText,
       announcements: {
         bsonType: "array",
         maxItems: 100,
         items: object({
-          date: text,
-          state: { enum: ["planned", "announced", "cancelled"] },
+          date: nullableText,
+          state: { enum: ["planned", "announced", "cancelled", null] },
           note: nullableText,
         }),
       },
     }),
     object({
       kind: { enum: ["funeral"] },
-      person: linked,
+      person,
       deathOn: nullableText,
       age: { ...number, bsonType: ["int", "long", "double", "null"] },
       place: nullableText,
@@ -75,7 +74,6 @@ export const riteSchemas = {
     input: object({
       payload,
       date: nullableText,
-      historical: { bsonType: "bool" },
       note: nullableText,
     }),
     people: {
@@ -129,9 +127,13 @@ export const riteIndexes: Record<
     { key: { churchId: 1, kind: 1, state: 1, "input.date": 1, _id: 1 }, name: "rites_next" },
     {
       key: { churchId: 1, subjectMemberId: 1 },
-      name: "rites_baptism_current",
+      name: "rites_baptism_linked_current",
       unique: true,
-      partialFilterExpression: { kind: "baptism", state: "recorded" },
+      partialFilterExpression: {
+        kind: "baptism",
+        state: "recorded",
+        subjectMemberId: { $type: "objectId" },
+      },
     },
   ],
   rite_history: [

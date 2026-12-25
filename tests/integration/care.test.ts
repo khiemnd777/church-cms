@@ -125,8 +125,9 @@ describe("P4.5 real Mongo Redis care episodes and atomic conversion", () => {
         { _id: p._id },
         {
           $set: {
+            type: "believer",
+            membership: "not_baptized",
             visitor: {
-              stage: "believed",
               firstVisit: null,
               believedOn:
                 i === 0
@@ -137,13 +138,23 @@ describe("P4.5 real Mongo Redis care episodes and atomic conversion", () => {
               referrer: null,
               caregiverId: null,
             },
-            convertedOn: businessDay(),
             "baptism.date": businessDay(),
           },
           $inc: { version: 1 },
         },
       );
     }
+    const converted = people[3];
+    if (!converted) throw new Error("Missing fixture");
+    const history = await db.db.collection("member_history").findOne({ memberId: converted._id });
+    if (!history) throw new Error("Missing fixture history");
+    await db.db.collection("member_history").insertOne({
+      ...history,
+      _id: new ObjectId(),
+      event: "conversion_changed",
+      effectiveOn: businessDay(),
+      version: 2,
+    });
     await careScan(owner, c);
     const a = await careOpenAlert(db, c, people[0]?._id.toHexString() as string, "new_believer");
     expect(a.evidence[0]?.type).toBe("belief");
@@ -204,7 +215,7 @@ describe("P4.5 real Mongo Redis care episodes and atomic conversion", () => {
       c.people.length,
     );
     const a = await careOpenAlert(db, c, c.people[0]?._id.toHexString() as string, "absence");
-    expect(a.evidence.map((e: { day: string }) => e.day)).toEqual([
+    expect(a.evidence.map((e: { day: string | null }) => e.day)).toEqual([
       shiftDay(until, -14),
       shiftDay(until, -7),
       until,
@@ -498,7 +509,7 @@ describe("P4.5 real Mongo Redis care episodes and atomic conversion", () => {
     expect(d.current.available).toBe(false);
     expect(await count("care_alerts", c, { episodeActive: true })).toBe(0);
   });
-  test("invalid targets, mismatched source kind and future dates cannot create actionable work", async () => {
+  test("manual needs accept family and future dates but reject nonexistent and unavailable sources", async () => {
     const c = await fixture(),
       person = c.people[0];
     if (!person) throw Error();
@@ -508,9 +519,12 @@ describe("P4.5 real Mongo Redis care episodes and atomic conversion", () => {
         ...signalCreate(person._id.toHexString()),
         target: { kind: "family", id: person.familyId.toHexString() },
       },
-      signalCreate(new ObjectId().toHexString()),
     ])
-      expect((await owner.call(`${root(c)}/signals/preview`, body)).status).toBe(422);
+      expect((await owner.call(`${root(c)}/signals/preview`, body)).status).toBe(200);
+    expect(
+      (await owner.call(`${root(c)}/signals/preview`, signalCreate(new ObjectId().toHexString())))
+        .status,
+    ).toBe(422);
     await db.db
       .collection("members")
       .updateOne(

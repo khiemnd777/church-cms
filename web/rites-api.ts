@@ -15,7 +15,7 @@ export const riteNames = {
 export const riteStates = {
   draft: "Nháp",
   planned: "Dự kiến",
-  recorded: "Đã ghi nhận",
+  recorded: "Đã cử hành",
   void: "Đã hủy",
 };
 export const riteTabs = [

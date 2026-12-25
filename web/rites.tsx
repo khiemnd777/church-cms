@@ -119,7 +119,6 @@ export function RiteSummary({
           { label: "Loại lễ", value: riteNames[row.kind] },
           { label: "Ngày cử hành", value: dateLabel(row.record.date) },
           { label: "Trạng thái", value: riteStates[row.state] },
-          { label: "Nguồn", value: row.record.historical ? "Thông tin lịch sử" : "Ghi sổ" },
           { label: "Nơi", value: p.place ?? "Chưa rõ" },
           { label: "Ghi chú", value: row.record.note ?? "—" },
           ...(p.kind === "funeral"
@@ -172,15 +171,19 @@ export function RiteSummary({
       ))}
       {p.kind === "marriage" && (
         <section>
-          <h4>Rao hôn phối</h4>
+          <h4>Thông báo lễ thành hôn</h4>
           {!p.announcements.length ? (
             <p>Chưa ghi nhận.</p>
           ) : (
             p.announcements.map((a, i) => (
               <p key={`${a.date}:${i}`}>
                 {dateLabel(a.date)} ·{" "}
-                {{ planned: "Dự kiến", announced: "Đã rao", cancelled: "Đã hủy" }[a.state]} ·{" "}
-                {a.note ?? "—"}
+                {
+                  { planned: "Dự kiến", announced: "Đã thông báo", cancelled: "Đã hủy" }[
+                    a.state ?? "planned"
+                  ]
+                }{" "}
+                · {a.note ?? "—"}
               </p>
             ))
           )}

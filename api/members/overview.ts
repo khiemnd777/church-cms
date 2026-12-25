@@ -46,8 +46,8 @@ export class OverviewMembers {
           believer: number;
           visitor: number;
           member: number;
-          preparatory: number;
-          child: number;
+          notBaptized: number;
+          excommunicated: number;
           male: number;
           female: number;
           unknown: number;
@@ -55,7 +55,6 @@ export class OverviewMembers {
           not_baptized: number;
           baptismUnknown: number;
         }[];
-        visitorStages: { _id: string; count: number }[];
         recent: { n: number }[];
         latest: OverviewPerson[];
         families: { n: number }[];
@@ -73,8 +72,8 @@ export class OverviewMembers {
                     believer: sumIf(is("type", "believer")),
                     visitor: sumIf(is("type", "visitor")),
                     member: sumIf(is("membership", "member")),
-                    preparatory: sumIf(is("membership", "preparatory")),
-                    child: sumIf(is("membership", "child")),
+                    notBaptized: sumIf(is("membership", "not_baptized")),
+                    excommunicated: sumIf(is("membership", "excommunicated")),
                     male: sumIf(is("gender", "male")),
                     female: sumIf(is("gender", "female")),
                     unknown: sumIf(is("gender", "unknown")),
@@ -83,10 +82,6 @@ export class OverviewMembers {
                     baptismUnknown: sumIf(is("baptism.status", "unknown")),
                   },
                 },
-              ],
-              visitorStages: [
-                { $match: { type: "visitor" } },
-                { $group: { _id: "$visitor.stage", count: { $sum: 1 } } },
               ],
               recent: [
                 {
@@ -112,7 +107,6 @@ export class OverviewMembers {
                     type: 1,
                     birthDate: 1,
                     firstVisit: "$visitor.firstVisit",
-                    stage: "$visitor.stage",
                     referrer: "$visitor.referrer",
                   },
                 },
@@ -134,7 +128,12 @@ export class OverviewMembers {
                     familyIds: { $addToSet: "$familyId" },
                   },
                 },
-                { $project: { people: 1, families: { $size: "$familyIds" } } },
+                {
+                  $project: {
+                    people: 1,
+                    families: { $size: { $setDifference: ["$familyIds", [null]] } },
+                  },
+                },
               ],
             },
           },
@@ -151,8 +150,8 @@ export class OverviewMembers {
       visitor: t?.visitor ?? 0,
       membership: {
         member: t?.member ?? 0,
-        preparatory: t?.preparatory ?? 0,
-        child: t?.child ?? 0,
+        not_baptized: t?.notBaptized ?? 0,
+        excommunicated: t?.excommunicated ?? 0,
       },
       gender: { male: t?.male ?? 0, female: t?.female ?? 0, unknown: t?.unknown ?? 0 },
       baptism: {
@@ -161,11 +160,23 @@ export class OverviewMembers {
         unknown: t?.baptismUnknown ?? 0,
       },
     };
-    const stage = (name: string) => a?.visitorStages.find((r) => r._id === name)?.count ?? 0;
-    const convertedYear = await this.rows.countDocuments(
-      { churchId: g.churchId, convertedOn: { $gte: `${day.slice(0, 4)}-01-01`, $lte: day } },
-      { session: tx, maxTimeMS: 10000 },
-    );
+    const conversion = await this.db.db
+      .collection("member_history")
+      .aggregate<{ n: number }>(
+        [
+          {
+            $match: {
+              churchId: g.churchId,
+              event: "conversion_changed",
+              effectiveOn: { $gte: `${day.slice(0, 4)}-01-01`, $lte: day },
+            },
+          },
+          { $group: { _id: "$memberId" } },
+          { $count: "n" },
+        ],
+        { session: tx, maxTimeMS: 10000 },
+      )
+      .next();
     const birthday = async (filter: string, withItems = false) => {
       const p = new MemberQueries(this.key, () => new Date(`${day}T05:00:00Z`)).pipeline(
         g,
@@ -234,9 +245,8 @@ export class OverviewMembers {
       visitors: {
         total: members.visitor,
         new30: a?.recent[0]?.n ?? 0,
-        stages: { new: stage("new"), exploring: stage("exploring"), believed: stage("believed") },
         latest: a?.latest ?? [],
-        convertedYear,
+        convertedYear: conversion?.n ?? 0,
       },
       birthdays: {
         from: range.from,

@@ -13,7 +13,7 @@ import {
 } from "./families-api";
 import { type FamilyAction, FamilyCommandForm, familyActionLabels } from "./family-command";
 import { FamilyForm } from "./family-form";
-import { dayLabel, householdLabels, type MemberOptions, participationLabels } from "./members-api";
+import { dayLabel, type MemberOptions, participationLabels } from "./members-api";
 import type { UnitDto } from "./organization-api";
 import {
   type TenantIntent,
@@ -336,13 +336,12 @@ export function FamiliesManagement({
       const path =
         command.kind === "area"
           ? `${base}/families/${selected.id}`
-          : `${base}/families/${selected.id}/${{ roles: "roles", transfer: "transfers", split: "splits", merge: "merges" }[command.kind]}`;
+          : `${base}/families/${selected.id}/${{ transfer: "transfers", split: "splits", merge: "merges" }[command.kind]}`;
       setPreview({
         data: r.data,
         body: write?.body ?? r.data.command,
         path: write?.path ?? path,
-        method:
-          write?.method ?? (command.kind === "roles" || command.kind === "area" ? "PATCH" : "POST"),
+        method: write?.method ?? (command.kind === "area" ? "PATCH" : "POST"),
         version: selected.version,
       });
     } catch (e) {
@@ -493,7 +492,6 @@ export function FamiliesManagement({
                             {m.fullName}
                           </Button>
                           <div className="small muted">
-                            {householdLabels[m.householdRole]} ·{" "}
                             {m.age === null ? "Chưa rõ tuổi" : `${m.age} tuổi`}
                           </div>
                         </div>
@@ -555,7 +553,6 @@ export function FamiliesManagement({
                   label: "Trạng thái hộ",
                   value: selected.status === "merged" ? "Đã gộp" : "Đang dùng",
                 },
-                { label: "Chủ hộ", value: selected.head?.fullName ?? "Chưa có chủ hộ" },
               ]}
             />
             {selected.mergedInto && (
@@ -582,7 +579,7 @@ export function FamiliesManagement({
                 >
                   Sửa hộ
                 </Button>
-                {(["roles", "transfer", "split", "merge"] as const).map((kind) => (
+                {(["transfer", "split", "merge"] as const).map((kind) => (
                   <Button
                     disabled={locked || detailBusy}
                     key={kind}
@@ -605,7 +602,6 @@ export function FamiliesManagement({
                     {m.fullName}
                   </Button>
                   <div className="small muted">
-                    {householdLabels[m.householdRole]} ·{" "}
                     {m.age === null ? "Chưa rõ tuổi" : `${m.age} tuổi`}
                   </div>
                 </div>
@@ -644,8 +640,6 @@ export function FamiliesManagement({
                 {h.changes.slice(0, expanded.includes(h.id) ? 100 : 5).map((c) => (
                   <p key={c.id} className="small">
                     {c.fullName ?? "Thành viên"}:{" "}
-                    {householdLabels[c.fromRole as keyof typeof householdLabels]} →{" "}
-                    {householdLabels[c.toRole as keyof typeof householdLabels]}
                     {c.fromFamilyId !== c.toFamilyId
                       ? ` · ${c.fromCode ?? "Hộ nguồn"} → ${c.toCode ?? "Hộ đích"}`
                       : ""}
@@ -765,14 +759,11 @@ export function FamiliesManagement({
               <>
                 <p>
                   Nguồn: {preview.data.sourceBefore.count} → {preview.data.sourceAfter.count} hồ sơ
-                  · Chủ hộ {preview.data.sourceBefore.head ?? "chưa có"} →{" "}
-                  {preview.data.sourceAfter.head ?? "chưa có"}
                 </p>
                 {preview.data.targetAfter && (
                   <p>
-                    Đích: {preview.data.targetBefore?.count ?? 0} → {preview.data.targetAfter.count}{" "}
-                    hồ sơ · Chủ hộ {preview.data.targetBefore?.head ?? "chưa có"} →{" "}
-                    {preview.data.targetAfter.head ?? "chưa có"}
+                    Đích {preview.data.targetBefore?.count ?? 0} → {preview.data.targetAfter.count}{" "}
+                    hồ sơ
                   </p>
                 )}
                 <TableFrame label="Thay đổi thành viên">
@@ -780,8 +771,6 @@ export function FamiliesManagement({
                     <thead>
                       <tr>
                         <th>Thành viên</th>
-                        <th>Vai trò hiện tại</th>
-                        <th>Vai trò mới</th>
                         <th>Thay đổi hộ</th>
                       </tr>
                     </thead>
@@ -789,8 +778,6 @@ export function FamiliesManagement({
                       {preview.data.changes.map((m) => (
                         <tr key={m.id}>
                           <td>{m.fullName}</td>
-                          <td>{householdLabels[m.fromRole as keyof typeof householdLabels]}</td>
-                          <td>{householdLabels[m.toRole as keyof typeof householdLabels]}</td>
                           <td>{m.fromFamilyId !== m.toFamilyId ? "Sang hộ đích" : "Giữ hộ"}</td>
                         </tr>
                       ))}
@@ -799,9 +786,6 @@ export function FamiliesManagement({
                 </TableFrame>
               </>
             )}
-            <p>
-              Hiệu lực {dayLabel(preview.data.command.effectiveOn)} · {preview.data.command.reason}
-            </p>
             {preview.data.kind === "merge" && (
               <Feedback tone="warning">
                 Chuyển toàn bộ hồ sơ, gồm chuyển đi/qua đời. Hộ nguồn giữ mã và liên kết để tra cứu.

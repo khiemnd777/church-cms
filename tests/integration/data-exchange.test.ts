@@ -187,7 +187,6 @@ const body = (extra: object = {}) => ({
   phone: "0900123456",
   type: "believer",
   membership: "preparatory",
-  householdRole: "head",
   baptism: { status: "unknown", date: null, place: null },
   visitor: null,
   family: { kind: "new", areaId: null },
@@ -219,10 +218,7 @@ const input = (externalId: string, extra: Partial<Record<ImportField, string>> =
   membership: "member",
   participation: "active",
   familyKey: externalId,
-  householdRole: "head",
-  assignmentMode: "auto",
   baptismStatus: "unknown",
-  consent: "true",
   ...extra,
 });
 async function stage(
@@ -274,7 +270,7 @@ async function batch(
   const current: ImportDto = j ?? (await job(c, id, client));
   return client.call(
     `${xp(c, client)}/imports/${id}/batches`,
-    { token: current.planToken, nextBatch: current.nextBatch, consent: true },
+    { token: current.planToken, nextBatch: current.nextBatch },
     "POST",
     { "idempotency-key": key, "if-match": `"${current.version}"` },
   );
@@ -283,6 +279,47 @@ const count = (c: { id: string }, collection = "members") =>
   db.db.collection(collection).countDocuments({ churchId: new ObjectId(c.id) });
 
 describe("P2.5 real Mongo/HTTP import-export", () => {
+  test("G1-r3 sheet import works with just a name and writes the selected profile type", async () => {
+    const c = await church();
+    const template = await owner.call(`${xp(c)}/templates?format=csv&profile=visitor`);
+    expect(template.status).toBe(200);
+    const headers = (await decodeFile(template.bytes as Uint8Array, "csv"))[0]?.headers ?? [];
+    for (const retired of [
+      "consent",
+      "householdRole",
+      "assignmentMode",
+      "visitorStage",
+      "believedOn",
+      "baptismDate",
+    ]) {
+      expect(headers).not.toContain(retired);
+    }
+    const file = await makeFile(["Họ tên"], [["Thân hữu từ sheet"]], "csv");
+    async function upload() {
+      const response = await owner.call(`${xp(c)}/imports`, file.bytes, "POST", {
+        "idempotency-key": crypto.randomUUID(),
+        "x-file-format": "csv",
+        "x-import-profile": "visitor",
+      });
+      expect(response.status).toBe(201);
+      return response.json.data.importId as string;
+    }
+    const id = await upload();
+    await prepare(c, id);
+    expect((await batch(c, id)).status).toBe(200);
+    const person = await db.db
+      .collection("members")
+      .findOne({ churchId: new ObjectId(c.id), fullName: "Thân hữu từ sheet" });
+    expect(person).toMatchObject({
+      type: "visitor",
+      familyId: null,
+      membership: null,
+      assignment: { unitIds: [] },
+    });
+    expect(person?.consent).toBeUndefined();
+    expect((await rows(c, await upload())).counts.skip).toBe(1);
+    expect(await count(c)).toBe(1);
+  });
   test("AC01 CSV preview has no domain writes; atomic create/history/registry; exact replay and actor-bound safe receipt", async () => {
     const c = await church(),
       id = await stage(c, [input("AC01", { phone: "0900000001" })]);
@@ -315,8 +352,8 @@ describe("P2.5 real Mongo/HTTP import-export", () => {
     expect((await other.call(`${xp(c)}/operations/${r.json.data.operationId}`)).status).toBe(404);
     const profile = await db.db.collection("members").findOne({ churchId: new ObjectId(c.id) });
     expect(profile?.phone).toBe("0900000001");
-    expect(profile?.consent.confirmed).toBe(true);
-    expect(profile?.assignment.unitIds.length).toBe(1);
+    expect(profile?.consent).toBeUndefined();
+    expect(profile?.assignment.unitIds).toEqual([]);
     expect((await rows(c, id)).items[0].outcome.action).toBe("created");
     const recon = await owner.call(`${xp(c)}/imports/${id}/reconciliation?format=xlsx`);
     expect(recon.status).toBe(200);
@@ -324,7 +361,7 @@ describe("P2.5 real Mongo/HTTP import-export", () => {
     expect(table[0]?.rows[0]?.[3]).toBe("created");
     expect(JSON.stringify(logs)).not.toContain("0900000001");
   });
-  test("AC02 XLSX shared-family metadata and service+auto age preserve domain rules", async () => {
+  test("AC02 XLSX shared-family metadata and service and selected age ministries preserve domain rules", async () => {
     const c = await church();
     const u = await owner.write(`${path(c.id)}/units`, {
       kind: "service_ministry",
@@ -349,10 +386,8 @@ describe("P2.5 real Mongo/HTTP import-export", () => {
         input("AC02-A", shared),
         input("AC02-B", {
           ...shared,
-          householdRole: "spouse",
           type: "visitor",
           membership: "",
-          visitorStage: "exploring",
         }),
       ],
       { format: "xlsx" },
@@ -373,14 +408,11 @@ describe("P2.5 real Mongo/HTTP import-export", () => {
       .toArray();
     expect(ms.length).toBe(2);
     expect(ms.every((m) => m.familyId.equals(fs[0]?._id))).toBe(true);
-    expect(ms.every((m) => m.assignment.unitIds.length === 2)).toBe(true);
+    expect(ms.every((m) => m.assignment.unitIds.length === 1)).toBe(true);
   });
-  test("AC03 in-file external duplicate, invalid dates and missing consent require explicit skip", async () => {
+  test("AC03 in-file external duplicate, invalid calendar dates require explicit skip", async () => {
     const c = await church(),
-      id = await stage(c, [
-        input("DUP"),
-        input("DUP", { birthDate: "2025-02-30", consent: "false" }),
-      ]);
+      id = await stage(c, [input("DUP"), input("DUP", { birthDate: "2025-02-30" })]);
     expect((await rows(c, id)).counts.error).toBe(2);
     const j = await job(c, id);
     expect(
@@ -478,12 +510,10 @@ describe("P2.5 real Mongo/HTTP import-export", () => {
     expect(await count(c)).toBe(101);
     expect((await job(c, id)).state).toBe("completed");
   }, 30000);
-  test("AC08 stale settings, family or target version invalidates preview", async () => {
+  test("AC08 changed family invalidates preview; unrelated settings do not", async () => {
     const c = await church(),
       m = await made(c, { phone: null }),
-      id = await stage(c, [
-        input("STALE", { familyCode: m.family.code, familyKey: "", householdRole: "child" }),
-      ]);
+      id = await stage(c, [input("STALE", { familyCode: m.family.code, familyKey: "" })]);
     await prepare(c, id);
     await db.db
       .collection("families")
@@ -495,7 +525,7 @@ describe("P2.5 real Mongo/HTTP import-export", () => {
     await db.db
       .collection("church_settings")
       .updateOne({ _id: new ObjectId(c.id) }, { $inc: { version: 1 } });
-    expect((await batch(c, id)).status).toBe(412);
+    expect((await batch(c, id)).status).toBe(200);
   });
   test("AC09 actor/church ACL, strict scope, CSRF and hard expiry before TTL cleanup", async () => {
     const c = await church(),
@@ -690,13 +720,11 @@ describe("P2.5 real Mongo/HTTP import-export", () => {
     expect(await count(c)).toBe(1);
     expect((await job(c, id)).state).toBe("completed");
   });
-  test("AC14 new household groups cannot split across batches or invent conflicting metadata/heads", async () => {
+  test("AC14 new household groups cannot split across batches or invent conflicting metadata", async () => {
     const c = await church(),
       id = await stage(
         c,
-        Array.from({ length: 101 }, (_, i) =>
-          input(`GROUP-${i}`, { familyKey: "ONE", householdRole: i === 0 ? "head" : "child" }),
-        ),
+        Array.from({ length: 101 }, (_, i) => input(`GROUP-${i}`, { familyKey: "ONE" })),
       );
     expect((await rows(c, id)).counts.error).toBe(101);
     expect(await count(c)).toBe(0);
@@ -707,7 +735,9 @@ describe("P2.5 real Mongo/HTTP import-export", () => {
     expect((await rows(c, conflict)).counts.error).toBe(2);
     const m = await made(c, { phone: null }),
       existing = await stage(c, [input("HEAD", { familyCode: m.family.code, familyKey: "" })]);
-    expect((await rows(c, existing)).items[0].errors.join(" ")).toContain("chủ hộ");
+    expect((await rows(c, existing)).items[0].errors).toEqual([]);
+    await prepare(c, existing);
+    expect((await batch(c, existing)).status).toBe(200);
   });
   test("AC15 changed candidate set and linked profile version require new review", async () => {
     const c = await church(),
@@ -805,7 +835,6 @@ describe("P2.5 real Mongo/HTTP import-export", () => {
       ...sample,
       _id: new ObjectId(),
       code: resourceCode("TH"),
-      householdRole: "child",
     }));
     await db.db.collection("members").insertMany(seeded);
     const payload = {

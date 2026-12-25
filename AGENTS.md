@@ -4,6 +4,12 @@ Read the assigned task and relevant source first. Consult policy,
 workflow, the skill catalog and role details only when needed.
 Preserve the project's domain rules, stack, contracts and data.
 
+## Bài học triển khai — Retro
+
+- Trước khi lập kế hoạch cho mỗi task mới, đọc [mục lục retro](docs/retro/README.md). Với task chỉ đọc, tra mục lục trước khi khảo sát hoặc trả lời. Tra lại nếu phạm vi thay đổi đáng kể. Nạp nội dung các note khớp phạm vi.
+- Đưa biện pháp phòng tránh từ note đang áp dụng vào phần việc và tiêu chí kiểm chứng tương ứng. Khi bàn giao, dẫn mã note đã áp dụng, phép kiểm và kết quả thực tế. Task không có note phù hợp tiếp tục theo quy trình bình thường.
+- Khi được yêu cầu retro, dùng [skill retro](.agents/skills/retro/SKILL.md). Lưu note và cập nhật mục lục trong phạm vi ghi đã được duyệt. Ưu tiên yêu cầu hiện hành và chuẩn dự án đã duyệt nếu note cũ mâu thuẫn.
+
 ## Planning, approval and implementation
 
 Every task, including a short/small fix, follows:

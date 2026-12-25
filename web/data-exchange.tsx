@@ -47,6 +47,9 @@ interface Props {
   onPending: (i: TenantIntent | null) => void;
   onAuthError: (e: unknown) => void;
   onChanged: () => void;
+  embeddedMode?: "import" | "export";
+  profile?: "believer" | "visitor";
+  initialColumns?: string[];
 }
 interface JobList {
   items: { id: string; source: string; state: string; processed: number; createdAt: string }[];
@@ -80,7 +83,7 @@ export function DataExchangePanel(props: Props) {
   const canImport = capabilities.includes("data:import"),
     canExport = capabilities.includes("data:export");
   const [mode, setMode] = useState<"import" | "export" | null>(
-      pending?.path.startsWith(base) ? "import" : null,
+      props.embeddedMode ?? (pending?.path.startsWith(base) ? "import" : null),
     ),
     [job, setJob] = useState<ImportDto | null>(null),
     [rows, setRows] = useState<ReviewPage | null>(null),
@@ -91,20 +94,21 @@ export function DataExchangePanel(props: Props) {
     [decisions, setDecisions] = useState<Record<string, Decision>>({}),
     [inspecting, setInspecting] = useState<RowReview | null>(null),
     [decision, setDecision] = useState<Decision>({ action: "skip", reason: "" }),
-    [consent, setConsent] = useState(false),
     [autoRun, setAutoRun] = useState(false),
     [readBusy, setReadBusy] = useState(false),
     [format, setFormat] = useState<FileFormat>("xlsx"),
-    [columns, setColumns] = useState<string[]>([
-      "code",
-      "fullName",
-      "type",
-      "membership",
-      "participation",
-      "familyCode",
-      "area",
-      "ministries",
-    ]),
+    [columns, setColumns] = useState<string[]>(
+      props.initialColumns ?? [
+        "fullName",
+        "type",
+        "membership",
+        "participation",
+        "familyName",
+        "area",
+        "ageMinistries",
+        "serviceMinistries",
+      ],
+    ),
     [preview, setPreview] = useState<{ count: number; asOf: string; previewToken: string } | null>(
       null,
     ),
@@ -206,7 +210,7 @@ export function DataExchangePanel(props: Props) {
       mutation.send(
         `${base}/imports/${job.id}/batches`,
         "POST",
-        { token: job.planToken, nextBatch: job.nextBatch, consent: true },
+        { token: job.planToken, nextBatch: job.nextBatch },
         job.version,
       );
     }
@@ -219,40 +223,59 @@ export function DataExchangePanel(props: Props) {
     setError("");
     if (next === "import") void loadJobs();
   }
+  useEffect(() => {
+    if (props.embeddedMode) openMode(props.embeddedMode);
+  }, [props.embeddedMode]);
   async function download(path: string) {
     await read(() => downloadFile(path));
   }
-  const exportBody = () => ({ filters: props.filters, columns, format });
+  const optionalColumns = exportColumns.filter(
+    (column) =>
+      !props.profile ||
+      (!["code", "familyCode", "type"].includes(column) &&
+        (props.profile !== "visitor" ||
+          !["membership", "baptismStatus", "baptismDate", "baptismPlace", "believedOn"].includes(
+            column,
+          ))),
+  );
+  const profileQuery = props.profile ? `&profile=${props.profile}` : "";
+  const exportBody = () => ({
+    filters: props.filters,
+    columns: columns.filter((c) => optionalColumns.some((key) => key === c)),
+    format,
+  });
   const pendingMatches = !!currentPending && currentPending.principalKey === principalKey;
   return (
     <div className="exchange-section">
-      <div className="members-actions">
-        {canImport && (
-          <Button disabled={locked} onClick={() => openMode("import")}>
-            Nhập dữ liệu
-          </Button>
-        )}
-        {canExport && (
-          <Button disabled={locked} onClick={() => openMode("export")}>
-            Xuất dữ liệu
-          </Button>
-        )}
-      </div>
+      {!props.embeddedMode && (
+        <div className="members-actions">
+          {canImport && (
+            <Button disabled={locked} onClick={() => openMode("import")}>
+              Nhập dữ liệu
+            </Button>
+          )}
+          {canExport && (
+            <Button disabled={locked} onClick={() => openMode("export")}>
+              Xuất dữ liệu
+            </Button>
+          )}
+        </div>
+      )}
       {(mode || currentPending) && (
         <Card>
-          <SectionHeader
-            title={mode === "export" ? "Xuất dữ liệu thuộc viên" : "Nhập dữ liệu thuộc viên"}
-          >
-            <Button
-              disabled={locked}
-              onClick={() => {
-                setMode(null);
-                setAutoRun(false);
-              }}
-            >
-              Đóng
-            </Button>
-          </SectionHeader>
+          {!props.embeddedMode && (
+            <SectionHeader title={mode === "export" ? "Xuất hồ sơ" : "Nhập hồ sơ"}>
+              <Button
+                disabled={locked}
+                onClick={() => {
+                  setMode(null);
+                  setAutoRun(false);
+                }}
+              >
+                Đóng
+              </Button>
+            </SectionHeader>
+          )}
           <div className="exchange-section">
             {error && <Feedback tone="error">{error}</Feedback>}
             {notice && <Feedback>{notice}</Feedback>}
@@ -277,24 +300,24 @@ export function DataExchangePanel(props: Props) {
             {readBusy && <Loading />}
             {mode === "import" && canImport && (
               <>
-                <p>Chọn file → Đối chiếu cột → Xử lý dòng → Xác nhận → Kết quả</p>
-                <Feedback>
-                  CSV UTF-8 hoặc Excel .xlsx · tối đa 1.000 dòng, 5 MiB. Ngày YYYY-MM-DD; mã và điện
-                  thoại dạng text. Ban ngành: mỗi tên một dòng. Dùng các giá trị enum trong hướng
-                  dẫn mẫu bên dưới.
-                </Feedback>
+                <p>
+                  CSV UTF-8 hoặc Excel .xlsx · tối đa 1.000 dòng, 5 MiB. Ngày nhập theo YYYY-MM-DD.
+                </p>
                 <div className="exchange-grid">
-                  <Field
-                    label="Nguồn dữ liệu"
-                    hint="Giữ cùng tên nguồn khi nhập lại để chống trùng."
-                  >
-                    <TextInput
-                      value={source}
-                      maxLength={100}
-                      disabled={locked}
-                      onChange={(e) => setSource(e.target.value)}
-                    />
-                  </Field>
+                  {!props.profile && (
+                    <Field
+                      optional
+                      label="Nguồn dữ liệu"
+                      hint="Giữ cùng tên nguồn khi nhập lại để chống trùng."
+                    >
+                      <TextInput
+                        value={source}
+                        maxLength={100}
+                        disabled={locked}
+                        onChange={(e) => setSource(e.target.value)}
+                      />
+                    </Field>
+                  )}
                   <Field label="File CSV/XLSX">
                     <TextInput
                       type="file"
@@ -307,19 +330,19 @@ export function DataExchangePanel(props: Props) {
                 <DialogActions>
                   <Button
                     disabled={locked}
-                    onClick={() => void download(`${base}/templates?format=csv`)}
+                    onClick={() => void download(`${base}/templates?format=csv${profileQuery}`)}
                   >
                     Tải mẫu CSV
                   </Button>
                   <Button
                     disabled={locked}
-                    onClick={() => void download(`${base}/templates?format=xlsx`)}
+                    onClick={() => void download(`${base}/templates?format=xlsx${profileQuery}`)}
                   >
                     Tải mẫu XLSX
                   </Button>
                   <Button
                     variant="primary"
-                    disabled={locked || !source.trim() || !file}
+                    disabled={locked || !file}
                     onClick={() => {
                       if (!file) return;
                       const format = file.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv";
@@ -328,7 +351,6 @@ export function DataExchangePanel(props: Props) {
                         return;
                       }
                       setAutoRun(false);
-                      setConsent(false);
                       void mutation.execute({
                         realm,
                         churchId,
@@ -336,7 +358,7 @@ export function DataExchangePanel(props: Props) {
                         path: `${base}/imports`,
                         method: "POST",
                         body: {},
-                        upload: { file, format, source: source.trim() },
+                        upload: { file, format, source: source.trim(), profile: props.profile },
                         key: crypto.randomUUID(),
                         createdAt: Date.now(),
                       });
@@ -350,23 +372,11 @@ export function DataExchangePanel(props: Props) {
                   <div className="exchange-section">
                     <Stack space="compact">
                       <p>
-                        Mẫu chứa một hồ sơ synthetic. Thay dòng mẫu trước khi nhập. externalId là mã
-                        ổn định trong nguồn, không phải mã thuộc viên do hệ thống cấp.
+                        Nhập họ tên và điền các cột đã biết. Gia đình và các ban có thể để trống.
                       </p>
                       <p>
-                        type: believer / visitor. membership (believer): member / preparatory /
-                        child; visitor để trống. gender: male / female / unknown. householdRole:
-                        head / spouse / child / relative / other.
-                      </p>
-                      <p>
-                        consent: true khi đã có căn cứ đồng ý; participation: active. baptismStatus:
-                        unknown / not_baptized / baptized. visitorStage: new / exploring / believed.
-                        assignmentMode: auto / manual; auto để trống ageMinistries.
-                      </p>
-                      <p>
-                        Gắn hộ cũ bằng familyCode; tạo hộ mới bằng familyKey chung với metadata
-                        giống nhau, tối đa một head. Không ghi đè hồ sơ/hộ hiện hữu. Chuyển trạng
-                        thái hoặc gia đình dùng màn nghiệp vụ tương ứng.
+                        Loại hồ sơ dùng believer hoặc visitor. Tình trạng tín hữu dùng not_baptized,
+                        member hoặc excommunicated.
                       </p>
                     </Stack>
                   </div>
@@ -384,7 +394,6 @@ export function DataExchangePanel(props: Props) {
                           disabled={locked}
                           onClick={() => {
                             setAutoRun(false);
-                            setConsent(false);
                             void loadJob(j.id);
                           }}
                         >
@@ -496,7 +505,6 @@ export function DataExchangePanel(props: Props) {
                             <thead>
                               <tr>
                                 <th>Dòng</th>
-                                <th>Mã nguồn</th>
                                 <th>Họ tên</th>
                                 <th>Kết quả</th>
                                 <th>Quyết định</th>
@@ -506,7 +514,6 @@ export function DataExchangePanel(props: Props) {
                               {rows.items.map((r) => (
                                 <tr key={r.row}>
                                   <td>{r.row}</td>
-                                  <td>{r.externalId || "—"}</td>
                                   <td>{r.fullName || "—"}</td>
                                   <td>
                                     <div className="exchange-cell">
@@ -621,7 +628,7 @@ export function DataExchangePanel(props: Props) {
                               />
                             </Field>
                           )}
-                          <Field label="Lý do đối chiếu">
+                          <Field label="Ghi chú" optional>
                             <TextArea
                               maxLength={500}
                               disabled={locked}
@@ -660,7 +667,6 @@ export function DataExchangePanel(props: Props) {
                           <Button
                             disabled={locked || !job.selectedSheet}
                             onClick={() => {
-                              setConsent(false);
                               mutation.send(
                                 `${base}/imports/${job.id}/prepare`,
                                 "POST",
@@ -678,15 +684,9 @@ export function DataExchangePanel(props: Props) {
                               Sẽ tạo {job.counts.create ?? 0}, liên kết {job.counts.link ?? 0}, bỏ
                               qua {job.counts.skip ?? 0} dòng còn lại.
                             </p>
-                            <Choice
-                              label="Xác nhận nguồn và căn cứ đồng ý xử lý dữ liệu"
-                              checked={consent}
-                              disabled={locked}
-                              onChange={(e) => setConsent(e.target.checked)}
-                            />
                             <DialogActions>
                               <Button
-                                disabled={locked || !consent || autoRun}
+                                disabled={locked || autoRun}
                                 variant="primary"
                                 onClick={() => setAutoRun(true)}
                               >
@@ -757,7 +757,7 @@ export function DataExchangePanel(props: Props) {
                 <fieldset disabled={locked}>
                   <legend>Cột xuất</legend>
                   <div className="exchange-grid">
-                    {exportColumns.map((c) => (
+                    {optionalColumns.map((c) => (
                       <Choice
                         key={c}
                         label={exportLabels[c]}

@@ -81,14 +81,12 @@ export const organizationSchemas = {
     },
   },
   church_settings: {
-    required: ["_id", ...required, "unitType", "defaultAssignmentMode"],
     additionalProperties: false,
     properties: {
       _id: oid,
       ...stamps,
       unitType: { enum: ["area", "cell_group", "branch", "custom"] },
       customUnitLabel: { bsonType: "string", minLength: 1, maxLength: 40 },
-      defaultAssignmentMode: { enum: ["auto", "manual"] },
     },
     oneOf: [
       { required: ["customUnitLabel"], properties: { unitType: { enum: ["custom"] } } },
@@ -124,7 +122,10 @@ export const organizationSchemas = {
         },
       },
       {
-        properties: { kind: { enum: ["service_ministry"] }, namespace: { enum: ["ministry"] } },
+        properties: {
+          kind: { enum: ["age_ministry", "service_ministry"] },
+          namespace: { enum: ["ministry"] },
+        },
         not: { required: ["systemKey"] },
       },
       {

@@ -10,7 +10,6 @@ export interface OverviewPerson {
   birthday?: string;
   turnAge?: number;
   firstVisit?: string;
-  stage?: string;
   referrer?: string | null;
 }
 export interface OverviewMetric {
@@ -51,7 +50,7 @@ export interface OverviewDto {
     total: number;
     believer: number;
     visitor: number;
-    membership: { member: number; preparatory: number; child: number };
+    membership: { member: number; not_baptized: number; excommunicated: number };
     gender: { male: number; female: number; unknown: number };
     baptism: { baptized: number; not_baptized: number; unknown: number };
   };
@@ -59,7 +58,6 @@ export interface OverviewDto {
   visitors: {
     total: number;
     new30: number;
-    stages: { new: number; exploring: number; believed: number };
     latest: OverviewPerson[];
     convertedYear: number;
   };

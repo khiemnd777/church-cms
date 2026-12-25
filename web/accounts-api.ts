@@ -1,20 +1,12 @@
 import type { accountDto, Role, Scope } from "../api/identity/accounts-model";
+import { scopeLabels } from "../api/workbook/account-columns";
+
+export { roleLabels } from "../api/workbook/account-columns";
+
 import { type Intent, ownerRequest } from "./api";
 export type AccountDto = ReturnType<typeof accountDto>;
 export type { Role, Scope };
-export const roleLabels: Record<Role, string> = {
-  pastor: "Mục sư",
-  secretary: "Thư ký Ban Chấp sự",
-  treasurer: "Thủ quỹ",
-  ministry_lead: "Trưởng ban",
-  member: "Tín hữu",
-};
-export const scopeLabel = (scope: Scope) =>
-  scope.kind === "church"
-    ? "Toàn Hội Thánh"
-    : scope.kind === "self"
-      ? "Của mình"
-      : "Ban/Khu vực được giao";
+export const scopeLabel = (scope: Scope) => scopeLabels[scope.kind];
 export interface CredentialInfo {
   password: string;
   expiresAt: string;

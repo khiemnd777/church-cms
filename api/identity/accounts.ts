@@ -27,7 +27,7 @@ const name = z
       [...s].every((c) => (c.codePointAt(0) ?? 0) >= 32 && c.codePointAt(0) !== 127),
   );
 const permissionInput = z.strictObject({ role: roleSchema, scope: scopeSchema });
-const createInput = permissionInput.extend({
+export const accountCreateInput = permissionInput.extend({
   email: z
     .string()
     .trim()
@@ -199,7 +199,7 @@ export class Accounts {
     requestId: string,
   ) {
     const church = await this.church(churchId),
-      data = parse(createInput, body),
+      data = parse(accountCreateInput, body),
       key = idempotencyKey(keyValue);
     validateRoleScope(data.role, data.scope);
     const route = `/owner/churches/${churchId}/accounts`,

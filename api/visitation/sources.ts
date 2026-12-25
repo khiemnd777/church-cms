@@ -44,7 +44,7 @@ export class VisitationSources {
       person,
       family,
       snapshot,
-      available: !!family?.available && (target.kind === "family" || !!person?.available),
+      available: target.kind === "family" ? !!family?.available : !!person?.available,
     };
   }
   person(g: TenantGrant, id: string, tx: ClientSession) {

@@ -10,7 +10,7 @@ export class CareMembers {
     fullName: 1,
     participation: 1,
     version: 1,
-    "visitor.stage": 1,
+    type: 1,
     "visitor.believedOn": 1,
   };
   private dto(m: Member) {
@@ -20,7 +20,7 @@ export class CareMembers {
       name: m.fullName,
       version: m.version,
       available: ["active", "long_absent"].includes(m.participation),
-      belief: m.visitor?.stage === "believed" ? m.visitor.believedOn : null,
+      belief: m.type === "believer" ? (m.visitor?.believedOn ?? null) : null,
     };
   }
   async page(g: TenantGrant, after: string | null, limit: number, tx: ClientSession) {

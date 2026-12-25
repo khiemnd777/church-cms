@@ -19,7 +19,7 @@ export async function seedPrepEnrollments(
     .find({
       churchId: church,
       type: "believer",
-      membership: "preparatory",
+      membership: "not_baptized",
       participation: { $in: ["active", "long_absent"] },
     })
     .sort({ _id: 1 })

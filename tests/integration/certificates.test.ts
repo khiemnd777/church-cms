@@ -337,14 +337,21 @@ describe("P3.5 Certificates real Mongo Redis and real DOCX/PDF", () => {
     ).toBe(true);
   }, 30000);
   test("baptism canonical conflict blocks publication; draft/void rite does not become certificate", async () => {
-    const c = await fixture(),
-      did = await draft(c, c.input),
+    const c = await fixture();
+    await db.db
+      .collection("members")
+      .updateOne(
+        { _id: new ObjectId(c.memberId), churchId: new ObjectId(c.id) },
+        { $set: { type: "believer", membership: "member" } },
+      );
+    const did = await draft(c, c.input),
       m = (await owner.call(`${base(c)}/members/${c.memberId}`)).payload.data;
-    await owner.call(
+    const changed = await owner.call(
       `${base(c)}/members/${c.memberId}`,
       { baptism: { status: "unknown", date: null, place: null } },
       { method: "PATCH", version: m.version },
     );
+    expect(changed.status).toBe(200);
     const p = await prepare(c, did);
     expect(p.preview.snapshot.conflicts.join(" ")).toContain("Báp-têm");
     expect(

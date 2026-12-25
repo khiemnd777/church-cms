@@ -352,7 +352,7 @@ describe("P2.1 real Organization contracts and transaction fences", () => {
       b = path(c.id);
     const changes = await Promise.all([
       owner.write(`${b}/settings`, { unitType: "custom", customUnitLabel: "Giáo khu" }, 1),
-      other.write(`${b}/settings`, { defaultAssignmentMode: "manual" }, 1),
+      other.write(`${b}/settings`, { unitType: "branch" }, 1),
     ]);
     expect(changes.filter((r) => r.status === 200)).toHaveLength(1);
     expect(changes.find((r) => r.status !== 200)?.json.error.code).toBe("VERSION_CONFLICT");

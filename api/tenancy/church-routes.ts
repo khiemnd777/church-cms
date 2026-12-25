@@ -13,6 +13,7 @@ const churchSections = new Set([
   "rites",
   "roles",
   "worship",
+  "workbook",
 ]);
 const reservedCodes = new Set(["API", "ASSETS", "OWNER"]);
 

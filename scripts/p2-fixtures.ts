@@ -234,7 +234,13 @@ export async function seedP2(
       phoneKey: i % 3 === 0 ? null : "0900000000",
       type,
       membership:
-        type === "visitor" ? null : i % 3 === 0 ? "child" : i % 3 === 1 ? "preparatory" : "member",
+        type === "visitor"
+          ? null
+          : i % 3 === 0
+            ? "excommunicated"
+            : i % 3 === 1
+              ? "not_baptized"
+              : "member",
       participation:
         i % 19 === 0
           ? "deceased"
@@ -244,8 +250,7 @@ export async function seedP2(
               ? "long_absent"
               : "active",
       familyId: (families[Math.floor(i / 4)] as Family)._id,
-      householdRole: i % 4 === 0 ? "head" : "child",
-      assignment: { mode: "auto", unitIds: ageUnit ? [ageUnit._id] : [], asOfDate: day },
+      assignment: { unitIds: ageUnit ? [ageUnit._id] : [] },
       baptism: {
         status: i % 3 === 0 ? "baptized" : i % 3 === 1 ? "not_baptized" : "unknown",
         date: null,
@@ -254,20 +259,12 @@ export async function seedP2(
       visitor:
         type === "visitor"
           ? {
-              stage: i % 3 === 0 ? "new" : i % 3 === 1 ? "exploring" : "believed",
               firstVisit: i % 7 === 0 ? null : shiftDay(day, -(i % 65)),
               believedOn: null,
               referrer: null,
               caregiverId: null,
             }
           : null,
-      consent: {
-        confirmed: true,
-        wordingVersion: "member-consent-r1",
-        recordedAt: now,
-        actorId: actor,
-        actorKind: "owner",
-      },
       version: 1,
       writeFence: 0,
       createdAt: now,
