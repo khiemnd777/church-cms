@@ -52,6 +52,7 @@ export class ReportSource {
       transferred: member.missingTransfer ? null : member.transfer,
     };
     const warnings = [`Hiện diện: ${coverage}/4 Chúa nhật có buổi tham chiếu đã đóng.`];
+    warnings.push("Chỉ tiêu Thiếu nhi chưa có nguồn sau khi bỏ phân loại hồ sơ cũ.");
     if (member.unknown)
       warnings.push(
         `Báp-têm chưa rõ: ${member.unknown} tín hữu chính thức (chưa tính vào chỉ tiêu đã Báp-têm).`,

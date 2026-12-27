@@ -28,7 +28,7 @@ export class PrepMembers {
       current: ["active", "long_absent"].includes(m.participation),
       eligible:
         m.type === "believer" &&
-        m.membership === "preparatory" &&
+        m.membership === "not_baptized" &&
         ["active", "long_absent"].includes(m.participation) &&
         m.baptism.status !== "baptized",
     };
@@ -43,7 +43,7 @@ export class PrepMembers {
     const filter: Filter<Member> = {
       churchId,
       type: "believer",
-      membership: "preparatory",
+      membership: "not_baptized",
       participation: { $in: ["active", "long_absent"] },
       "baptism.status": { $in: ["unknown", "not_baptized"] },
     };

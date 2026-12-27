@@ -13,7 +13,6 @@ import {
   dayLabel,
   genderLabels,
   type HistoryPage,
-  householdLabels,
   type MemberDto,
   type MemberMutation,
   type MemberOptions,
@@ -21,7 +20,6 @@ import {
   membershipLabels,
   memberTypeLabels,
   participationLabels,
-  stageLabels,
 } from "./members-api";
 import type { UnitDto } from "./organization-api";
 import type { riteNames } from "./rites-api";
@@ -75,6 +73,7 @@ interface Props {
   onCertificate?: (id: string) => void;
   onAttendance?: (id: string) => void;
   onRite?: (kind: keyof typeof riteNames, id: string) => void;
+  onWorkbook?: () => void;
   initialMemberId?: string | null;
   initialFilters?: Record<string, string>;
   initialCreate?: boolean;
@@ -90,7 +89,6 @@ const blankFilters = {
   birthday: "",
   familyId: "",
   firstVisit: "",
-  visitorStage: "",
   attendance: "",
   attendanceUntil: "",
 };
@@ -108,6 +106,7 @@ export function MembersManagement({
   onCertificate,
   onRite,
   onAttendance,
+  onWorkbook,
   initialMemberId,
   initialFilters,
   initialCreate,
@@ -135,9 +134,8 @@ export function MembersManagement({
     [refresh, setRefresh] = useState(0),
     [selected, setSelected] = useState<MemberDto | null>(null),
     [profile, setProfile] = useState<"create" | "edit" | null>(null),
-    [change, setChange] = useState<"stage" | "conversion" | "participation" | null>(null),
+    [change, setChange] = useState<"conversion" | "participation" | null>(null),
     [changeValue, setChangeValue] = useState(""),
-    [effective, setEffective] = useState(""),
     [eventDate, setEventDate] = useState(""),
     [believed, setBelieved] = useState(""),
     [reason, setReason] = useState(""),
@@ -200,14 +198,13 @@ export function MembersManagement({
       q: "Tìm kiếm",
       type: "Loại",
       participation: "Sinh hoạt",
-      membership: "Tư cách",
+      membership: "Tình trạng tín hữu",
       areaId: unitLabel,
       unitId: "Ban ngành",
       baptism: "Báp-têm",
       birthday: "Sinh nhật",
       familyId: "Gia đình",
       firstVisit: "Đến lần đầu",
-      visitorStage: "Giai đoạn thân hữu",
       attendance: "Hiện diện",
       attendanceUntil: "Kỳ đến",
     };
@@ -221,7 +218,6 @@ export function MembersManagement({
       membership: membershipLabels,
       baptism: baptismLabels,
       firstVisit: { last30: "30 ngày gần nhất" },
-      visitorStage: stageLabels,
     };
     return Object.entries(filters)
       .filter(([, v]) => v)
@@ -277,14 +273,7 @@ export function MembersManagement({
   }, [realm, churchId]);
   const createOpened = useRef(false);
   useEffect(() => {
-    if (
-      ctx &&
-      initialCreate &&
-      !createOpened.current &&
-      canWrite &&
-      options?.configured &&
-      !pending
-    ) {
+    if (ctx && initialCreate && !createOpened.current && canWrite && !pending) {
       createOpened.current = true;
       setProfile("create");
     }
@@ -445,32 +434,24 @@ export function MembersManagement({
     setFields({});
     setError("");
     setChange(kind);
-    setChangeValue(kind === "stage" ? (selected.visitor?.stage ?? "new") : selected.participation);
-    setEffective(options?.asOfDate ?? "");
+    setChangeValue(selected.participation);
     setEventDate("");
     setBelieved(selected.visitor?.believedOn ?? "");
     setReason("");
   }
   function sendChange() {
     if (!selected || !change) return;
-    const path = `${base}/members/${selected.id}/${change === "stage" ? "visitor-stage" : change}`;
+    const path = `${base}/members/${selected.id}/${change}`;
     mutation.send(
       path,
       change === "conversion" ? "POST" : "PATCH",
-      change === "stage"
-        ? { stage: changeValue, believedOn: believed || null, reason }
-        : change === "conversion"
-          ? { effectiveOn: effective, believedOn: believed || null, reason }
-          : { status: changeValue, effectiveOn: effective, eventDate: eventDate || null, reason },
+      change === "conversion"
+        ? { believedOn: believed || null }
+        : { status: changeValue, eventDate: eventDate || null, reason: reason.trim() || null },
       selected.version,
     );
   }
-  const changeTitle =
-    change === "stage"
-      ? "Cập nhật giai đoạn"
-      : change === "conversion"
-        ? "Chuyển thành tín hữu"
-        : "Thay đổi sinh hoạt";
+  const changeTitle = change === "conversion" ? "Chuyển thành tín hữu" : "Thay đổi sinh hoạt";
   return (
     <>
       {onBack && (
@@ -503,11 +484,6 @@ export function MembersManagement({
       {!ctx && !error && <Loading />}
       {ctx && (
         <>
-          {!options?.configured && (
-            <Feedback tone="warning">
-              Cần owner hoặc Mục sư thiết lập Cấu hình Hội Thánh trước khi thêm hồ sơ.
-            </Feedback>
-          )}
           <DataExchangePanel
             key={`${realm}:${churchId}:${principalKey}`}
             realm={realm}
@@ -523,11 +499,19 @@ export function MembersManagement({
           />
           <Card>
             <SectionHeader title="Thuộc viên Hội Thánh">
+              {onWorkbook && (
+                <IconButton
+                  icon="table"
+                  label="Mở bảng tính"
+                  disabled={locked}
+                  onClick={onWorkbook}
+                />
+              )}
               {canWrite && (
                 <IconButton
                   icon="plus"
                   label="Thêm thuộc viên"
-                  disabled={locked || !options?.configured}
+                  disabled={locked}
                   onClick={() => {
                     setProfile("create");
                     setFormSeed((v) => v + 1);
@@ -552,7 +536,6 @@ export function MembersManagement({
                     setFilters((old) => ({
                       ...old,
                       type: id === "all" ? "" : id,
-                      ...(id === "believer" ? { firstVisit: "", visitorStage: "" } : {}),
                     }));
                 }}
               />
@@ -653,26 +636,7 @@ export function MembersManagement({
                     <option value="last30">30 ngày gần nhất</option>
                   </Select>
                 </Field>
-                <Field label="Giai đoạn thân hữu">
-                  <Select
-                    disabled={locked}
-                    value={filters.visitorStage}
-                    onChange={(e) =>
-                      setFilters((old) => ({
-                        ...old,
-                        visitorStage: e.target.value,
-                        type: e.target.value ? "visitor" : old.type,
-                      }))
-                    }
-                  >
-                    <option value="">Mọi giai đoạn</option>
-                    {Object.entries(stageLabels).map(([key, label]) => (
-                      <option key={key} value={key}>
-                        {label}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
+
                 <Field label="Sinh nhật">
                   <Select
                     disabled={locked}
@@ -766,7 +730,6 @@ export function MembersManagement({
                     <thead>
                       <tr>
                         {[
-                          "Mã",
                           "Họ tên",
                           "Loại",
                           "Sinh nhật",
@@ -783,7 +746,6 @@ export function MembersManagement({
                     <tbody>
                       {page.items.map((m) => (
                         <tr key={m.id}>
-                          <td className="num">{m.code}</td>
                           <td>
                             <Button
                               variant="link"
@@ -812,11 +774,7 @@ export function MembersManagement({
                           </td>
                           <td>{m.family.areaName ?? "—"}</td>
                           <td>
-                            {m.type === "visitor" && m.visitor
-                              ? stageLabels[m.visitor.stage]
-                              : m.membership
-                                ? membershipLabels[m.membership]
-                                : "—"}
+                            {m.membership ? membershipLabels[m.membership] : "—"}
                             <div className="small muted">
                               {participationLabels[m.participation]}
                             </div>
@@ -890,10 +848,14 @@ export function MembersManagement({
                 { label: "Giới tính", value: genderLabels[selected.gender] },
                 { label: "Điện thoại", value: selected.phone ?? "—" },
                 { label: unitLabel, value: selected.family.areaName ?? "Chưa phân khu vực" },
-                {
-                  label: "Tình trạng",
-                  value: selected.membership ? membershipLabels[selected.membership] : "Thân hữu",
-                },
+                ...(selected.type === "believer"
+                  ? [
+                      {
+                        label: "Tình trạng tín hữu",
+                        value: selected.membership ? membershipLabels[selected.membership] : "—",
+                      },
+                    ]
+                  : []),
                 {
                   label: "Ban ngành",
                   value:
@@ -903,17 +865,18 @@ export function MembersManagement({
                 },
               ]}
             />
-            <SectionHeader title="Lễ nghi · thông tin hồ sơ" />
-            <KeyValueList
-              items={[
-                { label: "Báp-têm", value: baptismLabels[selected.baptism.status] },
-                { label: "Ngày", value: dayLabel(selected.baptism.date) },
-                { label: "Nơi", value: selected.baptism.place ?? "—" },
-                ...(selected.convertedOn
-                  ? [{ label: "Từ thân hữu", value: dayLabel(selected.convertedOn) }]
-                  : []),
-              ]}
-            />
+            {selected.type === "believer" && (
+              <>
+                <SectionHeader title="Báp-têm" />
+                <KeyValueList
+                  items={[
+                    { label: "Báp-têm", value: baptismLabels[selected.baptism.status] },
+                    { label: "Ngày", value: dayLabel(selected.baptism.date) },
+                    { label: "Nơi", value: selected.baptism.place ?? "—" },
+                  ]}
+                />
+              </>
+            )}
             {ctx?.capabilities.includes("rites:read") && (
               <MemberRites
                 key={`rites:${selected.id}`}
@@ -954,29 +917,20 @@ export function MembersManagement({
                 />
                 <KeyValueList
                   items={[
-                    { label: "Giai đoạn", value: stageLabels[selected.visitor.stage] },
                     { label: "Đến lần đầu", value: dayLabel(selected.visitor.firstVisit) },
-                    { label: "Tin Chúa", value: dayLabel(selected.visitor.believedOn) },
+                    ...(selected.type === "believer"
+                      ? [{ label: "Ngày tin Chúa", value: dayLabel(selected.visitor.believedOn) }]
+                      : []),
                     { label: "Giới thiệu", value: selected.visitor.referrer ?? "—" },
                     { label: "Chăm sóc", value: selected.caregiverName ?? "Chưa giao" },
                   ]}
                 />
-                {selected.type === "visitor" && canWrite && (
-                  <div className="members-actions">
-                    <Button disabled={locked} onClick={() => startChange("stage")}>
-                      Cập nhật giai đoạn
-                    </Button>
-                    <Button
-                      disabled={
-                        locked || !["active", "long_absent"].includes(selected.participation)
-                      }
-                      onClick={() => startChange("conversion")}
-                    >
-                      Chuyển thành tín hữu
-                    </Button>
-                  </div>
-                )}
               </>
+            )}
+            {selected.type === "visitor" && canWrite && (
+              <Button disabled={locked} onClick={() => startChange("conversion")}>
+                Chuyển thành tín hữu
+              </Button>
             )}
             <SectionHeader title="Hiện diện 12 Chúa nhật" />
             <PresenceDots
@@ -985,20 +939,24 @@ export function MembersManagement({
               onOpen={locked ? undefined : onAttendance}
             />
             <SectionHeader title="Gia đình" />
-            {onFamily && (
-              <Button variant="link" disabled={locked} onClick={() => onFamily(selected.familyId)}>
-                Xem gia đình {selected.family.code}
+            {onFamily && selected.familyId && (
+              <Button
+                variant="link"
+                disabled={locked}
+                onClick={() => {
+                  if (selected.familyId) onFamily(selected.familyId);
+                }}
+              >
+                Xem gia đình
               </Button>
             )}
-            <p>
-              {selected.family.code} · {householdLabels[selected.householdRole]}
-            </p>
+            <p>{selected.family.name ?? "—"}</p>
             {selected.familyMembers.items.map((m) => (
               <div key={m.id}>
                 <Button variant="link" disabled={locked} onClick={() => void open(m.id)}>
                   {m.fullName}
                 </Button>{" "}
-                · {householdLabels[m.householdRole]} · {participationLabels[m.participation]}
+                · {participationLabels[m.participation]}
               </div>
             ))}
             {selected.familyMembers.items.length === 0 && (
@@ -1011,9 +969,9 @@ export function MembersManagement({
                   setFilters({
                     ...blankFilters,
                     participation: "all",
-                    familyId: selected.familyId,
+                    familyId: selected.familyId ?? "",
                   });
-                  setFamilyScope(selected.family.code ?? "");
+                  setFamilyScope(selected.family.name ?? "Gia đình");
                   setSelected(null);
                 }}
               >
@@ -1120,7 +1078,6 @@ export function MembersManagement({
           <MemberForm
             key={`${profile}:${selected?.id ?? "new"}:${selected?.version ?? 0}:${formSeed}`}
             original={profile === "edit" ? selected : null}
-            options={options}
             units={units}
             realm={realm}
             base={base}
@@ -1170,21 +1127,7 @@ export function MembersManagement({
           <p>
             Hồ sơ: <strong>{selected?.fullName}</strong> · {selected?.code}
           </p>
-          {change === "stage" ? (
-            <Field label="Giai đoạn">
-              <Select
-                value={changeValue}
-                disabled={locked}
-                onChange={(e) => setChangeValue(e.target.value)}
-              >
-                {Object.entries(stageLabels).map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          ) : change === "participation" ? (
+          {change === "participation" && (
             <Field label="Sinh hoạt mới">
               <Select
                 value={changeValue}
@@ -1198,28 +1141,11 @@ export function MembersManagement({
                 ))}
               </Select>
             </Field>
-          ) : (
-            <Feedback>
-              Chuyển sang tín hữu · Dự bị. Giữ mã hồ sơ và lịch sử; chưa ghi danh lớp Báp-têm.
-            </Feedback>
-          )}
-          {change !== "stage" && (
-            <Field label="Ngày hiệu lực">
-              <TextInput
-                required
-                type="date"
-                max={options?.asOfDate}
-                value={effective}
-                disabled={locked}
-                onChange={(e) => setEffective(e.target.value)}
-              />
-            </Field>
           )}
           {change === "participation" ? (
             <Field label="Ngày sự kiện thực tế" optional hint="Chưa rõ ngày thì để trống.">
               <TextInput
                 type="date"
-                max={options?.asOfDate}
                 value={eventDate}
                 disabled={locked}
                 onChange={(e) => setEventDate(e.target.value)}
@@ -1229,22 +1155,22 @@ export function MembersManagement({
             <Field label="Ngày tin Chúa" optional>
               <TextInput
                 type="date"
-                max={options?.asOfDate}
                 value={believed}
                 disabled={locked}
                 onChange={(e) => setBelieved(e.target.value)}
               />
             </Field>
           )}
-          <Field label="Lý do" error={fields.reason}>
-            <TextArea
-              required
-              maxLength={500}
-              value={reason}
-              disabled={locked}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </Field>
+          {change === "participation" && (
+            <Field label="Ghi chú" error={fields.reason} optional>
+              <TextArea
+                maxLength={500}
+                value={reason}
+                disabled={locked}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </Field>
+          )}
           {error && <Feedback tone="error">{error}</Feedback>}
           {currentPending && <Feedback tone="warning">Thao tác chưa được đối soát.</Feedback>}
           <DialogActions>
@@ -1315,7 +1241,7 @@ function historyLabel(event: string) {
       {
         created: "Tạo hồ sơ",
         family_changed: "Chuyển gia đình",
-        household_role_changed: "Đổi vai trò trong hộ",
+        household_role_changed: "Cập nhật thông tin gia đình",
         profile_updated: "Sửa hồ sơ",
         visitor_stage_changed: "Cập nhật thân hữu",
         conversion_changed: "Chuyển thành tín hữu",
@@ -1333,28 +1259,19 @@ function historyChanges(h: HistoryPage["items"][number]) {
     membership: "Tình trạng tín hữu",
     participation: "Sinh hoạt",
     gender: "Giới tính",
-    householdRole: "Vai trò trong hộ",
-    convertedOn: "Ngày chuyển tín hữu",
     "baptism.status": "Báp-têm",
     "baptism.date": "Ngày Báp-têm",
     "baptism.place": "Nơi Báp-têm",
-    "visitor.stage": "Giai đoạn thân hữu",
     "visitor.firstVisit": "Đến lần đầu",
     "visitor.believedOn": "Ngày tin Chúa",
     "visitor.referrer": "Người giới thiệu",
-    "assignment.mode": "Cách xếp ban",
-    "assignment.asOfDate": "Ngày xếp ban",
   };
   const values: Record<string, string> = {
     ...memberTypeLabels,
     ...membershipLabels,
     ...participationLabels,
     ...genderLabels,
-    ...householdLabels,
     ...baptismLabels,
-    ...stageLabels,
-    auto: "Tự động theo độ tuổi",
-    manual: "Thủ công",
   };
   const value = (source: Record<string, unknown> | null, key: string): unknown =>
     key

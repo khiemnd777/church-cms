@@ -88,7 +88,7 @@ export class PortalRites {
                     ),
                 ]
               : p.kind === "marriage"
-                ? [me(p.groom) ? "Chú rể" : "Cô dâu"]
+                ? [p.groom && me(p.groom) ? "Chú rể" : "Cô dâu"]
                 : [];
       return {
         id: row._id.toHexString(),

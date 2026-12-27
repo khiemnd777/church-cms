@@ -18,20 +18,13 @@ export const familyPatch = familyCreate
 const change = z.strictObject({
   id: idSchema,
   version: z.number().int().min(1),
-  role: z.enum(["head", "spouse", "child", "relative", "other"]),
 });
-const context = { effectiveOn: daySchema, reason: text(500) };
+const context = { effectiveOn: daySchema.optional(), reason: text(500).optional() };
 const moving = {
   ...context,
   moves: z.array(change).max(100),
-  roleChanges: z.array(change).max(100),
 };
 export const familyCommand = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("roles"),
-    ...context,
-    roleChanges: z.array(change).min(1).max(100),
-  }),
   z
     .strictObject({
       kind: z.literal("transfer"),
@@ -52,5 +45,4 @@ export const familyCommand = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("area"), ...context, areaId: idSchema.nullable() }),
 ]);
 export type FamilyCommand = z.infer<typeof familyCommand>;
-export type RoleChange = z.infer<typeof change>;
 export type FamilyInput = z.infer<typeof familyCreate>;

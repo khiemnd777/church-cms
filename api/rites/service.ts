@@ -154,11 +154,6 @@ export class Rites {
           version: m.version,
         });
       } else {
-        requireCondition(
-          !ref.birthDate || ref.birthDate <= businessDay(this.now()),
-          422,
-          "VALIDATION_FAILED",
-        );
         people.push({
           source: "external",
           memberId: null,
@@ -178,64 +173,28 @@ export class Rites {
     }
     return { people, current };
   }
-  private validate(command: RiteCommand, old: RiteRecord | null, people: PersonSnapshot[]) {
-    const { record: r, state } = command,
-      p = r.payload,
-      today = businessDay(this.now());
-    requireCondition(!old || old.kind === p.kind, 422, "RITE_KIND_IMMUTABLE");
-    requireCondition(old || state !== "void", 422, "VALIDATION_FAILED");
-    if (old && (old.recordedAt || state === "void" || state !== old.state))
-      requireCondition(command.reason, 422, "RITE_REASON_REQUIRED");
-    requireCondition(state !== "planned" || !!r.date, 422, "VALIDATION_FAILED");
-    requireCondition(
-      state !== "recorded" || ((!!r.date || r.historical) && (!r.date || r.date <= today)),
-      422,
-      "RITE_DATE_INVALID",
-    );
-    if (p.kind === "marriage") {
-      requireCondition(
-        p.groom.source === "member" || p.bride.source === "member",
-        422,
-        "RITE_MEMBER_REQUIRED",
-      );
+  private validate(command: RiteCommand, old: RiteRecord | null) {
+    const { payload } = command.record;
+    requireCondition(!old || old.kind === payload.kind, 422, "RITE_KIND_IMMUTABLE");
+    if (payload.kind === "marriage") {
+      requireCondition(payload.groom || payload.bride, 422, "RITE_PERSON_REQUIRED");
       requireCondition(
         !(
-          p.groom.source === "member" &&
-          p.bride.source === "member" &&
-          p.groom.memberId.toLowerCase() === p.bride.memberId.toLowerCase()
+          payload.groom?.source === "member" &&
+          payload.bride?.source === "member" &&
+          payload.groom.memberId.toLowerCase() === payload.bride.memberId.toLowerCase()
         ),
         422,
         "RITE_SAME_PERSON",
       );
-      requireCondition(
-        p.announcements.every((a) => a.state !== "announced" || a.date <= today),
-        422,
-        "RITE_DATE_INVALID",
-      );
     }
-    if (p.kind === "baptism" || p.kind === "dedication" || p.kind === "funeral") {
-      const birth = people[0]?.birthDate;
-      requireCondition(!birth || !r.date || r.date >= birth, 422, "RITE_DATE_INVALID");
-      if (p.kind === "funeral")
-        requireCondition(
-          !p.deathOn ||
-            (p.deathOn <= today &&
-              (!birth || p.deathOn >= birth) &&
-              (!r.date || p.deathOn <= r.date)),
-          422,
-          "RITE_DATE_INVALID",
-        );
-    }
-    if (old?.recordedAt && p.kind === "baptism")
-      requireCondition(
-        old.subjectMemberId?.toHexString() === p.person.memberId.toLowerCase(),
-        422,
-        "RITE_SUBJECT_IMMUTABLE",
-      );
-    if (p.kind !== "baptism")
-      requireCondition(command.baptismAfter === null, 422, "VALIDATION_FAILED");
-    else if (state !== "recorded" && old?.state !== "recorded")
-      requireCondition(command.baptismAfter === null, 422, "VALIDATION_FAILED");
+    const linked =
+      payload.kind === "baptism" && payload.person.source === "member"
+        ? payload.person.memberId.toLowerCase()
+        : null;
+    if (old?.recordedAt && old.subjectMemberId)
+      requireCondition(old.subjectMemberId.toHexString() === linked, 422, "RITE_SUBJECT_IMMUTABLE");
+    requireCondition(!command.baptismAfter || linked, 422, "VALIDATION_FAILED");
   }
   private async proposal(
     g: RiteGrant,
@@ -244,13 +203,15 @@ export class Rites {
     tx: ClientSession,
   ) {
     const { people, current } = await this.capture(g, body.record, old, tx);
-    this.validate(body, old, people);
+    this.validate(body, old);
     const payload = body.record.payload;
     const subject =
-      payload.kind === "baptism" ? current.get(payload.person.memberId.toLowerCase()) : null;
+      payload.kind === "baptism" && payload.person.source === "member"
+        ? current.get(payload.person.memberId.toLowerCase())
+        : null;
     const before = subject?.baptism ?? null,
       after = body.baptismAfter ?? before;
-    if (payload.kind === "baptism" && body.state === "recorded")
+    if (payload.kind === "baptism" && subject && body.state === "recorded")
       requireCondition(
         canonical(after) ===
           canonical({ status: "baptized", date: body.record.date, place: payload.place }),
@@ -292,6 +253,7 @@ export class Rites {
     key: string | null,
     match: string | null,
     requestId: string,
+    direct = false,
   ) {
     this.staff(g, true);
     const body = parse(commandInput, raw),
@@ -316,7 +278,7 @@ export class Rites {
           const old = id ? await this.raw(g, id, tx) : null;
           requireCondition(!old || old.version === expected, 412, "VERSION_CONFLICT");
           const p = await this.proposal(g, body, old, tx);
-          if (body.state === "recorded" || body.state === "void" || old?.recordedAt)
+          if (!direct && (body.state === "recorded" || body.state === "void" || old?.recordedAt))
             requireCondition(body.preview === p.context, 412, "RITE_PREVIEW_STALE");
           for (const m of p.current.values()) await this.members.fence(g, m.id, m.version, tx);
           const now = this.now(),
@@ -329,14 +291,18 @@ export class Rites {
               people: p.people,
               memberIds: [...p.current.keys()].map((id) => new ObjectId(id)),
               subjectMemberId:
-                body.record.payload.kind === "baptism"
+                body.record.payload.kind === "baptism" &&
+                body.record.payload.person.source === "member"
                   ? objectId(body.record.payload.person.memberId)
                   : null,
-              searchTokens: p.people.flatMap((p) => [
-                searchName(p.fullName),
-                ...searchName(p.fullName).split(" "),
-                ...(p.code ? [p.code.toLowerCase()] : []),
-              ]),
+              searchTokens: [
+                ...p.people.flatMap((p) => [
+                  searchName(p.fullName),
+                  ...searchName(p.fullName).split(" "),
+                  ...(p.code ? [p.code.toLowerCase()] : []),
+                ]),
+                searchName(body.record.payload.place ?? ""),
+              ].filter(Boolean),
               state: body.state,
               version: (old?.version ?? 0) + 1,
               recordedAt: old?.recordedAt ?? (body.state === "recorded" ? now : null),
@@ -385,8 +351,24 @@ export class Rites {
         id ? 200 : 201,
       );
     } catch (e) {
-      if (e instanceof MongoServerError && e.code === 11000 && e.keyPattern?.subjectMemberId)
-        throw new AppError(409, "RITE_BAPTISM_EXISTS");
+      if (e instanceof MongoServerError && e.code === 11000 && e.keyPattern?.subjectMemberId) {
+        const payload = body.record.payload;
+        const current =
+          payload.kind === "baptism" && payload.person.source === "member"
+            ? await this.rows.findOne(
+                {
+                  churchId: g.churchId,
+                  kind: "baptism",
+                  state: "recorded",
+                  subjectMemberId: objectId(payload.person.memberId),
+                },
+                { projection: { _id: 1 } },
+              )
+            : null;
+        const conflict = new AppError(409, "RITE_BAPTISM_EXISTS");
+        conflict.resourceId = current?._id.toHexString();
+        throw conflict;
+      }
       throw e;
     }
   }

@@ -10,7 +10,6 @@ export interface Settings {
   _id: ObjectId;
   unitType: "area" | "cell_group" | "branch" | "custom";
   customUnitLabel?: string;
-  defaultAssignmentMode: "auto" | "manual";
   version: number;
   writeFence: number;
   createdAt: Date;
@@ -22,8 +21,7 @@ export interface Settings {
 }
 export const kinds = ["board", "age_ministry", "service_ministry", "area"] as const;
 export type UnitKind = (typeof kinds)[number];
-export interface Unit
-  extends Omit<Settings, "unitType" | "customUnitLabel" | "defaultAssignmentMode"> {
+export interface Unit extends Omit<Settings, "unitType" | "customUnitLabel"> {
   churchId: ObjectId;
   kind: UnitKind;
   namespace: "ministry" | "area";
@@ -40,7 +38,6 @@ export function settingsDto(s: Settings) {
     churchId: s._id.toHexString(),
     unitType: s.unitType,
     ...(s.customUnitLabel ? { customUnitLabel: s.customUnitLabel } : {}),
-    defaultAssignmentMode: s.defaultAssignmentMode,
     version: s.version,
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),

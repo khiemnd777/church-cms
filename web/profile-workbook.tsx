@@ -1,0 +1,1461 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { MemberSheetSort } from "../api/members/sheet-sort";
+import type { AccountSheetPage } from "../api/workbook/account-columns";
+import {
+  careTables,
+  type SheetPage,
+  type SheetValue,
+  type WorkbookTable,
+  workbookLabels,
+  workbookTables,
+} from "../api/workbook/columns";
+import type { ChurchRef } from "./access-context";
+import { type AccountFilter, AccountWorkbook, accountWorkbookDefault } from "./account-workbook";
+import type { ResumeReset } from "./accounts-api";
+import { ApiError } from "./api";
+import { DataExchangePanel } from "./data-exchange";
+import type { FamilyPage, MemberMutation, MemberPage } from "./members-api";
+import {
+  type OperationalView,
+  OperationalWorkbook,
+  workbookPermission,
+} from "./operational-workbook";
+import type { UnitDto, UnitPage } from "./organization-api";
+import {
+  type ColumnOrder,
+  cellLabel,
+  getColumn,
+  initialColumnOrder,
+  ministryLabels,
+  ProfileCellInput,
+  type ProfileChoice,
+  ProfileLookup,
+  type ProfileRow,
+  type ProfileSheet,
+  profileSheetLabels,
+  profileSheetTabs,
+  type RowValues,
+  rowValues,
+} from "./profile-sheet-fields";
+import {
+  authErrorCodes,
+  type TenantIntent,
+  type TenantRealm,
+  tenantRequest,
+  useTenantMutation,
+} from "./tenant-mutation";
+import {
+  Button,
+  Card,
+  EmptyState,
+  Feedback,
+  Field,
+  IconButton,
+  Loading,
+  Modal,
+  PaginationControl,
+  Select,
+  Stack,
+  Tabs,
+  TextInput,
+} from "./ui/components";
+import { WorkbookCellText } from "./ui/components/workbook-cell-text";
+import { WorkbookGrid } from "./ui/components/workbook-grid";
+import { Icon } from "./ui/icons";
+import { useWorkbookCellIssues, workbookCellError, workbookCellKey } from "./workbook-cell-issues";
+import "./profile-workbook.css";
+
+interface Context {
+  church: ChurchRef;
+  capabilities: string[];
+  principal: { principalKind: string; employeeId?: string; accountId?: string };
+}
+interface Props {
+  realm: TenantRealm;
+  churchId: string;
+  pending: TenantIntent | null;
+  onPending: (intent: TenantIntent | null) => void;
+  onAuthError: (error: unknown) => void;
+  onBack: () => void;
+  onMember: (id: string) => void;
+  initialUsers?: boolean;
+  onAccounts?: () => void;
+  onRecentAuth?: (request: ResumeReset) => void;
+  resumeReset?: ResumeReset | null;
+  onResumeHandled?: () => void;
+}
+interface Draft {
+  row?: ProfileRow;
+  field?: MemberSheetSort;
+  values: RowValues;
+  family:
+    | (ProfileChoice & { areaId: string | null; areaName: string | null; newName?: string })
+    | null;
+  ageMinistries: ProfileChoice[];
+  serviceMinistries: ProfileChoice[];
+  caregiver: ProfileChoice | null;
+}
+type ProfileDraftCell =
+  | { value: string }
+  | Pick<Draft, "family">
+  | Pick<Draft, "ageMinistries">
+  | Pick<Draft, "serviceMinistries">
+  | Pick<Draft, "caregiver">;
+
+function profileDraftCell(draft: Draft, field: MemberSheetSort): ProfileDraftCell {
+  switch (field) {
+    case "family":
+      return { family: draft.family };
+    case "ageMinistries":
+      return { ageMinistries: draft.ageMinistries };
+    case "serviceMinistries":
+      return { serviceMinistries: draft.serviceMinistries };
+    case "caregiver":
+      return { caregiver: draft.caregiver };
+    default:
+      return { value: draft.values[field] };
+  }
+}
+
+function profileCellKey(cell: ProfileDraftCell): string {
+  if ("family" in cell) return cell.family?.id ?? "";
+  if ("caregiver" in cell) return cell.caregiver?.id ?? "";
+  if ("value" in cell) return cell.value;
+  const units = "ageMinistries" in cell ? cell.ageMinistries : cell.serviceMinistries;
+  return JSON.stringify(units.map((unit) => unit.id).sort());
+}
+
+function profileCellLabel(field: MemberSheetSort, cell: ProfileDraftCell): string {
+  if ("family" in cell) return cell.family?.label ?? "—";
+  if ("caregiver" in cell) return cell.caregiver?.label ?? "—";
+  if ("value" in cell) return cell.value.trim() ? cellLabel(getColumn(field), cell.value) : "—";
+  const units = "ageMinistries" in cell ? cell.ageMinistries : cell.serviceMinistries;
+  return units.map((unit) => unit.label).join(", ") || "—";
+}
+const sheetTypes = ["believer", "visitor"] as const;
+const tabsId = "profile-workbook-sheets";
+const newId = "new";
+const profileFields: Partial<Record<MemberSheetSort, string>> = {
+  firstVisit: "visitor.firstVisit",
+  believedOn: "visitor.believedOn",
+  referrer: "visitor.referrer",
+  caregiver: "visitor.caregiverId",
+  baptismStatus: "baptism.status",
+  baptismDate: "baptism.date",
+  baptismPlace: "baptism.place",
+};
+const profileFieldPath = (field: MemberSheetSort) => profileFields[field] ?? field;
+const createDraft = (row?: ProfileRow): Draft => ({
+  row,
+  values: rowValues(row),
+  family: row?.family.id
+    ? {
+        id: row.family.id,
+        label: row.family.name ?? "Gia đình chưa đặt tên",
+        areaId: row.family.areaId,
+        areaName: row.family.areaName,
+      }
+    : null,
+  ageMinistries: ministryLabels(row, "age_ministry"),
+  serviceMinistries: ministryLabels(row, "service_ministry"),
+  caregiver: row?.visitor?.caregiverId
+    ? { id: row.visitor.caregiverId, label: row.caregiverName ?? "Người chăm sóc" }
+    : null,
+});
+type Ministry = "age_ministry" | "service_ministry";
+const ministryCell = (kind: Ministry) =>
+  kind === "age_ministry" ? "ageMinistries" : "serviceMinistries";
+
+export function ProfileWorkbook({
+  realm,
+  churchId,
+  pending,
+  onPending,
+  onAuthError,
+  onBack,
+  onMember,
+  initialUsers,
+  onAccounts,
+  onRecentAuth,
+  resumeReset,
+  onResumeHandled,
+}: Props) {
+  const base = `${realm === "owner" ? "owner/" : ""}churches/${churchId}`,
+    path = `${base}/members`;
+  const [ctx, setCtx] = useState<Context | null>(null);
+  const [contextError, setContextError] = useState("");
+  const [page, setPage] = useState<MemberPage | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [sheet, setSheet] = useState<ProfileSheet>("believer");
+  const [operational, setOperational] = useState<WorkbookTable | null>(
+    () =>
+      workbookTables.find((table) => pending?.path.startsWith(`${base}/workbook/${table}`)) ?? null,
+  );
+  const accountPath = `${base}/account-workbook`;
+  const [users, setUsers] = useState(
+    () =>
+      realm === "owner" &&
+      (initialUsers ||
+        !!resumeReset ||
+        !!pending?.path.startsWith(`${base}/accounts`) ||
+        pending?.path === `${accountPath}/import-row`),
+  );
+  const [accountFilter, setAccountFilter] = useState<AccountFilter | null>(null);
+  const [accountView, setAccountView] = useState(accountWorkbookDefault);
+  const [operationalViews, setOperationalViews] = useState<
+    Partial<Record<WorkbookTable, OperationalView>>
+  >({});
+  const [operationFilter, setOperationFilter] = useState<{
+    id?: string;
+    q?: string;
+    label: string;
+  } | null>(null);
+  const [sort, setSort] = useState<MemberSheetSort>("fullName");
+  const [direction, setDirection] = useState<"asc" | "desc">("asc");
+  const [order, setOrder] = useState<ColumnOrder>(initialColumnOrder);
+  const [pins, setPins] = useState({
+    believer: { rows: 0, columns: 0 },
+    visitor: { rows: 0, columns: 0 },
+  });
+  const [lookup, setLookup] = useState("");
+  const [results, setResults] = useState<null | {
+    term: string;
+    pages?: Record<ProfileSheet, MemberPage>;
+    operational: Partial<Record<WorkbookTable, SheetPage>>;
+    accounts?: AccountSheetPage;
+  }>(null);
+  const [searchError, setSearchError] = useState("");
+  const [sheetFilter, setSheetFilter] = useState<{ query: string; label: string } | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const cellIssues = useWorkbookCellIssues<ProfileDraftCell>();
+  const operationalCellIssues = useWorkbookCellIssues<SheetValue>();
+  const inlineRow = draft?.row;
+  const inlineField = draft?.field;
+  const issueKey =
+    inlineRow && inlineField ? workbookCellKey(path, inlineRow.id, inlineField) : null;
+  const issue = issueKey ? cellIssues.issues[issueKey] : undefined;
+  const retainPageOnRefresh = useRef(false);
+  const [localError, setLocalError] = useState("");
+  const [settings, setSettings] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [reconcile, setReconcile] = useState(false);
+  const [exchange, setExchange] = useState<"import" | "export" | null>(null);
+  const paging = useRef<AbortController>(null);
+  const editorRoot = useRef<HTMLElement>(null);
+  const focusEditor = useRef<MemberSheetSort | null>(null);
+  const canRead = !!ctx?.capabilities.includes("members:read"),
+    canWrite = !!ctx?.capabilities.includes("members:manage"),
+    principalKey = ctx
+      ? `${ctx.principal.principalKind}:${ctx.principal.employeeId ?? ctx.principal.accountId}`
+      : "";
+  const orgPath = `${base}/organization`;
+  const unitPath = `${orgPath}/units`;
+  const pendingUnit = pending?.path === unitPath;
+  const mutation = useTenantMutation({
+    realm,
+    churchId,
+    principalKey,
+    canWrite,
+    pending,
+    onPending,
+    onAuthError,
+    operationPath: pendingUnit ? `${orgPath}/operations` : `${path}/operations`,
+    prefix: path,
+    acceptPath: (value) =>
+      (value === unitPath && !!ctx?.capabilities.includes("organization:manage")) ||
+      value === path ||
+      (value.startsWith(`${path}/`) && /^[a-f0-9]{24}$/.test(value.slice(path.length + 1))),
+    onRejected: (error, intent) =>
+      intent.path !== unitPath &&
+      !!inlineField &&
+      rejectCell(workbookCellError(error, profileFieldPath(inlineField))),
+    onAccessLoss: (error) => {
+      if (error.code === "FORBIDDEN") {
+        setDraft(null);
+        setRefresh((n) => n + 1);
+      }
+    },
+    onSuccess: (result) => {
+      const unit = (result as { unit?: UnitDto })?.unit;
+      if (unit?.kind === "age_ministry" || unit?.kind === "service_ministry") {
+        const field = ministryCell(unit.kind);
+        setDraft(
+          (old) =>
+            old &&
+            (old[field].some((u) => u.id === unit.id)
+              ? old
+              : {
+                  ...old,
+                  [field]: [...old[field], { id: unit.id, label: unit.name }],
+                }),
+        );
+        return;
+      }
+      if (!(result as MemberMutation)?.member?.id) {
+        setLocalError("Chưa đọc được mã hồ sơ đã lưu. Hãy tải lại bảng để đối soát.");
+        return;
+      }
+      if (issueKey) {
+        cellIssues.clear(issueKey);
+        retainPageOnRefresh.current = true;
+      }
+      setDraft(null);
+      setRefresh((n) => n + 1);
+    },
+  });
+  const canReadAccounts = realm === "owner" && !!ctx?.capabilities.includes("accounts:manage");
+  const pendingRow =
+    (pending?.path.startsWith(path) || pendingUnit) && pending?.churchId === churchId
+      ? pending
+      : null;
+  const pendingExchange =
+    pending?.churchId === churchId && pending.path.startsWith(`${base}/data-exchange/`)
+      ? pending.path.startsWith(`${base}/data-exchange/exports`)
+        ? "export"
+        : "import"
+      : null;
+  const exchangeMode = exchange ?? pendingExchange;
+  const locked = !!pending || mutation.busy || cellIssues.restoring;
+  const navigationLocked = locked || !!draft;
+  const canImport = !!ctx?.capabilities.includes("data:import");
+  const canExport = !!ctx?.capabilities.includes("data:export");
+  const columnIds = order[sheet];
+  const filters = {
+    type: sheet,
+    participation: "all",
+    sort,
+    direction,
+    ...(sheetFilter ? { q: sheetFilter.query } : {}),
+  };
+  const query = new URLSearchParams(filters).toString();
+  const searchTerm = lookup.trim();
+  const rows = page?.items ?? [];
+  const activeDraft = draft?.row?.id ?? (draft ? newId : null);
+
+  function readError(error: unknown) {
+    if (error instanceof ApiError && authErrorCodes.includes(error.code)) onAuthError(error);
+    return error instanceof Error ? error.message : "Không thể kết nối. Hãy tải lại.";
+  }
+
+  useEffect(() => {
+    const abort = new AbortController();
+    setContextError("");
+    void tenantRequest<Context>(realm, `${base}/context`, { signal: abort.signal })
+      .catch(async (error) => {
+        if (realm === "owner" && error instanceof ApiError && error.code === "CHURCH_SUSPENDED") {
+          return tenantRequest<Context>(realm, `${accountPath}/context`, { signal: abort.signal });
+        }
+        throw error;
+      })
+      .then((r) => {
+        if (abort.signal.aborted) return;
+        setCtx(r.data);
+        const hasMembers = r.data.capabilities.includes("members:read");
+        const first = workbookTables.find((table) =>
+          r.data.capabilities.includes(`${workbookPermission(table)}:read`),
+        );
+        const hasAccounts = realm === "owner" && r.data.capabilities.includes("accounts:manage");
+        if (!hasMembers && first) setOperational(first);
+        if (!hasMembers && !first && hasAccounts) setUsers(true);
+        if (!hasMembers && !first && !hasAccounts)
+          setContextError("Bạn không có quyền xem các bảng Hội Thánh.");
+      })
+      .catch((error) => {
+        if (!abort.signal.aborted) setContextError(readError(error));
+      });
+    return () => abort.abort();
+  }, [realm, base, accountPath]);
+
+  useEffect(() => {
+    if (!canRead || operational || users) return;
+    const abort = new AbortController();
+    paging.current?.abort();
+    paging.current = null;
+    setLoadingMore(false);
+    if (!retainPageOnRefresh.current) setPage(null);
+    retainPageOnRefresh.current = false;
+    setLoadError("");
+    void tenantRequest<MemberPage>(realm, `${path}?${query}`, { signal: abort.signal })
+      .then((r) => {
+        if (!abort.signal.aborted) setPage(r.data);
+      })
+      .catch((error) => {
+        if (!abort.signal.aborted) setLoadError(readError(error));
+      });
+    return () => {
+      abort.abort();
+      paging.current?.abort();
+    };
+  }, [canRead, realm, path, query, refresh, operational, users]);
+
+  useEffect(() => {
+    setSearchError("");
+    setResults(null);
+    if (!searchTerm || !ctx) return;
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ q: searchTerm, limit: "8" });
+      const profiles = canRead
+        ? Promise.all(
+            sheetTypes.map(
+              async (type) =>
+                (
+                  await tenantRequest<MemberPage>(
+                    realm,
+                    `${path}?${new URLSearchParams({ ...Object.fromEntries(params), type, participation: "all" })}`,
+                    { signal: abort.signal },
+                  )
+                ).data,
+            ),
+          )
+        : Promise.resolve([]);
+      const sheets = Promise.all(
+        workbookTables
+          .filter((table) => ctx.capabilities.includes(`${workbookPermission(table)}:read`))
+          .map(
+            async (table) =>
+              [
+                table,
+                (
+                  await tenantRequest<SheetPage>(realm, `${base}/workbook/${table}?${params}`, {
+                    signal: abort.signal,
+                  })
+                ).data,
+              ] as const,
+          ),
+      );
+      const accounts = canReadAccounts
+        ? tenantRequest<AccountSheetPage>(realm, `${accountPath}?${params}`, {
+            signal: abort.signal,
+          }).then((r) => r.data)
+        : Promise.resolve(undefined);
+      void Promise.all([profiles, sheets, accounts])
+        .then(([[believer, visitor], pages, accounts]) => {
+          if (!abort.signal.aborted)
+            setResults({
+              term: searchTerm,
+              pages: believer && visitor ? { believer, visitor } : undefined,
+              operational: Object.fromEntries(pages),
+              accounts,
+            });
+        })
+        .catch((error) => {
+          if (!abort.signal.aborted) setSearchError(readError(error));
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [canRead, canReadAccounts, ctx, realm, base, path, accountPath, searchTerm, refresh]);
+
+  useEffect(() => {
+    if (!activeDraft || !focusEditor.current) return;
+    const active = Array.from(
+      editorRoot.current?.querySelectorAll<HTMLElement>(
+        `[data-workbook-editor="${focusEditor.current}"]`,
+      ) ?? [],
+    ).find((element) => element.getClientRects().length);
+    active?.focus();
+    focusEditor.current = null;
+  }, [activeDraft]);
+
+  async function loadMore() {
+    if (!page?.nextCursor || paging.current) return;
+    const request = new AbortController();
+    paging.current = request;
+    setLoadingMore(true);
+    setLoadError("");
+    try {
+      const params = new URLSearchParams(query);
+      params.set("cursor", page.nextCursor);
+      const reply = await tenantRequest<MemberPage>(realm, `${path}?${params}`, {
+        signal: request.signal,
+      });
+      if (!request.signal.aborted)
+        setPage(
+          (old) =>
+            old && {
+              ...reply.data,
+              items: [
+                ...old.items,
+                ...reply.data.items.filter((row) => !old.items.some((item) => item.id === row.id)),
+              ],
+            },
+        );
+    } catch (error) {
+      if (!request.signal.aborted) setLoadError(readError(error));
+    } finally {
+      if (paging.current === request) {
+        paging.current = null;
+        setLoadingMore(false);
+      }
+    }
+  }
+
+  function clearError() {
+    setLocalError("");
+    mutation.setError("");
+    mutation.setFields({});
+    mutation.setNotice("");
+  }
+
+  function begin(row?: ProfileRow, field: MemberSheetSort = "fullName", inline = false) {
+    if (!canWrite || locked || draft) return;
+    clearError();
+    focusEditor.current = inline ? null : field;
+    const next = createDraft(row);
+    if (row && inline) {
+      next.field = field;
+      const failed = cellIssues.issues[workbookCellKey(path, row.id, field)];
+      if (failed) {
+        if (profileCellKey(profileDraftCell(next, field)) !== failed.original)
+          next.row = { ...row, version: failed.version };
+        if ("value" in failed.value) next.values[field] = failed.value.value;
+        else Object.assign(next, failed.value);
+      }
+    }
+    setDraft(next);
+  }
+
+  function cancel() {
+    if (locked) return;
+    clearError();
+    setDraft(null);
+  }
+
+  function rejectCell(message: string) {
+    const row = inlineRow;
+    const field = inlineField;
+    if (!draft || !issueKey || !row || !field) return false;
+    cellIssues.record(issueKey, {
+      value: profileDraftCell(draft, field),
+      original: issue?.original ?? profileCellKey(profileDraftCell(createDraft(row), field)),
+      version: row.version,
+      message,
+    });
+    setDraft(null);
+    return true;
+  }
+
+  function revertCell(row: ProfileRow, field: MemberSheetSort) {
+    if (locked || !canWrite) return;
+    const key = workbookCellKey(path, row.id, field);
+    void cellIssues.restore(
+      key,
+      async () => {
+        const { data } = await tenantRequest<ProfileRow>(realm, `${path}/${row.id}`);
+        setPage(
+          (old) =>
+            old && { ...old, items: old.items.map((item) => (item.id === row.id ? data : item)) },
+        );
+        if (issueKey === key) cancel();
+      },
+      readError,
+    );
+  }
+
+  function chooseSheet(next: ProfileSheet, filter = "", label = filter) {
+    if (navigationLocked) return;
+    setUsers(false);
+    setOperational(null);
+    setSheet(next);
+    setSort("fullName");
+    setDirection("asc");
+    setSheetFilter(filter ? { query: filter, label } : null);
+    setLookup("");
+    mutation.setNotice("");
+  }
+
+  function changeSort(column: MemberSheetSort) {
+    if (navigationLocked) return;
+    setDirection(sort === column && direction === "asc" ? "desc" : "asc");
+    setSort(column);
+  }
+
+  function moveColumn(from: string, to: string) {
+    if (locked || from === to) return;
+    const next = [...columnIds];
+    const fromIndex = next.indexOf(from as MemberSheetSort),
+      toIndex = next.indexOf(to as MemberSheetSort);
+    if (fromIndex < 0 || toIndex < 0) return;
+    const column = next[fromIndex];
+    if (!column) return;
+    next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, column);
+    setOrder((old) => ({ ...old, [sheet]: next }));
+  }
+
+  const familySearch = useCallback(
+    async (q: string, signal: AbortSignal) => {
+      const r = await tenantRequest<FamilyPage>(
+        realm,
+        `${base}/families?${new URLSearchParams({ q, limit: "12" })}`,
+        { signal },
+      );
+      return r.data.items.map((f) => ({
+        ...f,
+        label: f.name ?? (f.people.join(", ") || "Gia đình chưa đặt tên"),
+      }));
+    },
+    [realm, base],
+  );
+  const loadUnits = useCallback(
+    async (kind: Ministry | "area", q: string, signal: AbortSignal) => {
+      const params = new URLSearchParams({ kind, q, limit: "12", status: "all" });
+      const r = await tenantRequest<{ units: UnitPage }>(realm, `${path}/options?${params}`, {
+        signal,
+      });
+      return r.data.units.items.map((u) => ({
+        id: u.id,
+        label: u.name,
+        inactive: u.status !== "active",
+      }));
+    },
+    [realm, path],
+  );
+  const ageUnits = useCallback(
+    (q: string, signal: AbortSignal) => loadUnits("age_ministry", q, signal),
+    [loadUnits],
+  );
+  const serviceUnits = useCallback(
+    (q: string, signal: AbortSignal) => loadUnits("service_ministry", q, signal),
+    [loadUnits],
+  );
+  const areaUnits = useCallback(
+    (q: string, signal: AbortSignal) => loadUnits("area", q, signal),
+    [loadUnits],
+  );
+  const peopleSearch = useCallback(
+    async (q: string, signal: AbortSignal) => {
+      const r = await tenantRequest<MemberPage>(
+        realm,
+        `${path}?${new URLSearchParams({ q, limit: "12", participation: "all" })}`,
+        { signal },
+      );
+      return r.data.items.map((p) => ({ id: p.id, label: p.fullName }));
+    },
+    [realm, path],
+  );
+
+  function save() {
+    if (!draft || !canWrite || locked) return;
+    const { row, values } = draft;
+    const original = rowValues(row);
+    clearError();
+    if (!values.fullName.trim()) {
+      if (!rejectCell("Nhập họ và tên.")) mutation.setFields({ fullName: "Nhập họ và tên." });
+      return;
+    }
+    const edit = {
+      fullName: values.fullName,
+      gender: values.gender,
+      phone: values.phone.trim() || null,
+      birthDate: values.birthDate || null,
+      participation: values.participation,
+      ...(sheet === "believer" ? { membership: values.membership || null } : {}),
+    };
+    const fields: Record<string, unknown> = Object.fromEntries(
+      Object.entries(edit).filter(
+        ([key]) => values[key as MemberSheetSort] !== original[key as MemberSheetSort],
+      ),
+    );
+    const family = draft.family;
+    if (family?.newName || (family?.id ?? null) !== (row?.family.id ?? null))
+      fields.family = family?.newName
+        ? { kind: "new", name: family.newName, areaId: family.areaId }
+        : family
+          ? { kind: "existing", id: family.id }
+          : null;
+    const selectedIds = [...draft.ageMinistries, ...draft.serviceMinistries].map((u) => u.id);
+    const priorIds = row?.assignment.unitIds ?? [];
+    if (selectedIds.length !== priorIds.length || selectedIds.some((id) => !priorIds.includes(id)))
+      fields.assignment = { unitIds: selectedIds };
+    if (
+      ["firstVisit", "believedOn", "referrer"].some(
+        (key) => values[key as MemberSheetSort] !== original[key as MemberSheetSort],
+      ) ||
+      (draft.caregiver?.id ?? null) !== (row?.visitor?.caregiverId ?? null)
+    ) {
+      fields.visitor = {
+        firstVisit: values.firstVisit || null,
+        ...(sheet === "believer" ? { believedOn: values.believedOn || null } : {}),
+        referrer: values.referrer.trim() || null,
+        caregiverId: draft.caregiver?.id ?? null,
+      };
+    }
+    if (
+      sheet === "believer" &&
+      ["baptismStatus", "baptismDate", "baptismPlace"].some(
+        (key) => values[key as MemberSheetSort] !== original[key as MemberSheetSort],
+      )
+    )
+      fields.baptism = {
+        status: values.baptismStatus,
+        date: values.baptismDate || null,
+        place: values.baptismPlace.trim() || null,
+      };
+    if (row && !Object.keys(fields).length) {
+      if (issueKey) cellIssues.clear(issueKey);
+      cancel();
+      return;
+    }
+    mutation.send(
+      row ? `${path}/${row.id}` : path,
+      row ? "PATCH" : "POST",
+      row ? fields : { ...edit, ...fields, type: sheet },
+      row?.version,
+    );
+  }
+
+  function renderCell(id: MemberSheetSort, current: Draft) {
+    const column = getColumn(id);
+    const shared = { column, disabled: locked, inline: !!current.field };
+    const key = profileFieldPath(id);
+    const error =
+      mutation.fields[key] || mutation.fields[`${key}.name`] || mutation.fields[`${key}.id`];
+    let editor: React.ReactNode;
+    if (id === "family")
+      editor = (
+        <ProfileLookup
+          {...shared}
+          selected={current.family ? [current.family] : []}
+          load={familySearch}
+          onSelect={(family) => setDraft((old) => old && { ...old, family })}
+          onRemove={() => setDraft((old) => old && { ...old, family: null })}
+          onAdd={(name) =>
+            setDraft(
+              (old) =>
+                old && {
+                  ...old,
+                  family: {
+                    id: "new",
+                    label: name,
+                    newName: name,
+                    areaId: null,
+                    areaName: null,
+                  },
+                },
+            )
+          }
+        />
+      );
+    else if (id === "area" && current.family?.newName) {
+      const family = current.family;
+      editor = (
+        <ProfileLookup
+          {...shared}
+          load={areaUnits}
+          selected={family.areaId ? [{ id: family.areaId, label: family.areaName ?? "" }] : []}
+          onSelect={({ id, label, inactive }) => {
+            if (!inactive)
+              setDraft(
+                (old) => old && { ...old, family: { ...family, areaId: id, areaName: label } },
+              );
+          }}
+          onRemove={() =>
+            setDraft(
+              (old) => old && { ...old, family: { ...family, areaId: null, areaName: null } },
+            )
+          }
+        />
+      );
+    } else if (id === "area") return current.family?.areaName || "—";
+    else if (id === "ageMinistries" || id === "serviceMinistries")
+      editor = (
+        <ProfileLookup
+          {...shared}
+          selected={current[id]}
+          load={id === "ageMinistries" ? ageUnits : serviceUnits}
+          onSelect={({ id: unitId, label, inactive }) => {
+            if (!inactive)
+              setDraft((old) => old && { ...old, [id]: [...old[id], { id: unitId, label }] });
+          }}
+          onRemove={(unitId) =>
+            setDraft((old) => old && { ...old, [id]: old[id].filter((u) => u.id !== unitId) })
+          }
+          onAdd={
+            ctx?.capabilities.includes("organization:manage")
+              ? (name) => {
+                  mutation.send(unitPath, "POST", {
+                    name,
+                    kind: id === "ageMinistries" ? "age_ministry" : "service_ministry",
+                  });
+                }
+              : undefined
+          }
+        />
+      );
+    else if (id === "caregiver")
+      editor = (
+        <ProfileLookup
+          {...shared}
+          selected={current.caregiver ? [current.caregiver] : []}
+          load={peopleSearch}
+          onSelect={(caregiver) => setDraft((old) => old && { ...old, caregiver })}
+          onRemove={() => setDraft((old) => old && { ...old, caregiver: null })}
+        />
+      );
+    else
+      editor = (
+        <ProfileCellInput
+          {...shared}
+          value={current.values[id]}
+          error={error ?? (current.field === id ? issue?.message : undefined)}
+          onChange={(value) => {
+            setDraft((old) => old && { ...old, values: { ...old.values, [id]: value } });
+            mutation.setFields((old) => ({ ...old, [key]: "" }));
+          }}
+        />
+      );
+    return (
+      <Stack space="compact" className="profile-workbook-cell">
+        {editor}
+        {error && <small className="ui-field-error">{error}</small>}
+      </Stack>
+    );
+  }
+
+  function profileActions(row: ProfileRow) {
+    return (
+      <div className="profile-workbook-row-actions">
+        {canWrite && (
+          <IconButton
+            className="workbook-quiet-action"
+            label={`Sửa dòng ${row.fullName}`}
+            icon="pencil"
+            disabled={navigationLocked}
+            onClick={() => begin(row)}
+          />
+        )}
+        <IconButton
+          className="workbook-quiet-action"
+          label={`Mở hồ sơ ${row.fullName}`}
+          icon="file"
+          disabled={navigationLocked}
+          onClick={() => onMember(row.id)}
+        />
+      </div>
+    );
+  }
+
+  const editActions = (
+    <div className="profile-workbook-row-actions">
+      <Button disabled={locked} onClick={cancel}>
+        Hủy
+      </Button>
+      <Button variant="primary" disabled={locked} onClick={() => void save()}>
+        Lưu
+      </Button>
+    </div>
+  );
+
+  const activeTab =
+    users && canReadAccounts
+      ? "users"
+      : operational
+        ? careTables.includes(operational)
+          ? "care"
+          : operational
+        : sheet;
+  const capabilities = ctx?.capabilities ?? [];
+  const firstCare = careTables.find((type) =>
+    capabilities.includes(`${workbookPermission(type)}:read`),
+  );
+  const tabItems = [
+    ...sheetTypes
+      .filter(() => canRead || !ctx)
+      .map((type) => ({ id: type, label: profileSheetTabs[type] })),
+    ...(firstCare ? [{ id: "care", label: "Chăm sóc" }] : []),
+    ...(["rites", "marriage", "funeral"] as const)
+      .filter((table) => capabilities.includes(`${workbookPermission(table)}:read`))
+      .map((table) => ({ id: table, label: workbookLabels[table] })),
+    ...(canReadAccounts ? [{ id: "users", label: "Users" }] : []),
+  ];
+  function chooseUsers(filter: AccountFilter | null = null) {
+    setUsers(true);
+    setOperational(null);
+    setAccountFilter(filter);
+    setLookup("");
+  }
+  function chooseOperational(table: WorkbookTable, filter: typeof operationFilter = null) {
+    setUsers(false);
+    setOperational(table);
+    setOperationFilter(filter);
+    setLookup("");
+  }
+  const footer = (disabled: boolean) => (
+    <nav className="profile-workbook-footer workbook-footer" aria-label="Các sheet">
+      <Tabs
+        id={tabsId}
+        items={tabItems.map((item) => ({ ...item, disabled }))}
+        value={activeTab}
+        onChange={(id) => {
+          if (id === "believer" || id === "visitor") chooseSheet(id);
+          else if (id === "users") chooseUsers();
+          else if (id === "care") {
+            if (firstCare) chooseOperational(firstCare);
+          } else chooseOperational(id as WorkbookTable);
+        }}
+      />
+    </nav>
+  );
+  const searchInput = (disabled: boolean) => (
+    <div className="profile-workbook-search workbook-search">
+      <Icon name="search" />
+      <TextInput
+        type="search"
+        maxLength={100}
+        aria-label="Tìm trong các sheet"
+        placeholder={canReadAccounts ? "Tìm tên, số điện thoại, email…" : "Tìm tên, số điện thoại…"}
+        value={lookup}
+        disabled={disabled || !ctx}
+        onChange={(event) => setLookup(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setLookup("");
+        }}
+      />
+    </div>
+  );
+  const hits = results?.term === searchTerm ? results : null;
+  const resultView =
+    searchTerm &&
+    ctx &&
+    (searchError ? (
+      <Feedback tone="error">{searchError}</Feedback>
+    ) : !hits ? (
+      <Loading />
+    ) : (
+      <div className="profile-workbook-search-results">
+        {hits.pages &&
+          sheetTypes.map((type) => {
+            const result = hits.pages?.[type];
+            if (!result?.items.length) return null;
+            return (
+              <Card key={type} spacing="compact" aria-label={profileSheetLabels[type]}>
+                <strong>{profileSheetLabels[type]}</strong>
+                {result.items.map((row) => (
+                  <Button
+                    key={row.id}
+                    variant="link"
+                    onClick={() => chooseSheet(type, row.code, row.fullName)}
+                  >
+                    {row.fullName}
+                  </Button>
+                ))}
+                {result.nextCursor && (
+                  <Button onClick={() => chooseSheet(type, searchTerm)}>Xem tất cả kết quả</Button>
+                )}
+              </Card>
+            );
+          })}
+        {workbookTables.map((table) => {
+          const result = hits.operational[table];
+          if (!result?.items.length) return null;
+          return (
+            <Card key={table} spacing="compact" aria-label={workbookLabels[table]}>
+              <strong>{workbookLabels[table]}</strong>
+              {result.items.map((row) => (
+                <Button
+                  key={row.id}
+                  variant="link"
+                  onClick={() => chooseOperational(table, { id: row.id, label: row.label })}
+                >
+                  {row.label}
+                </Button>
+              ))}
+              {result.nextCursor && (
+                <Button
+                  onClick={() => chooseOperational(table, { q: searchTerm, label: searchTerm })}
+                >
+                  Xem tất cả kết quả
+                </Button>
+              )}
+            </Card>
+          );
+        })}
+        {!!hits.accounts?.items.length && (
+          <Card spacing="compact" aria-label="Tài khoản">
+            <strong>Tài khoản</strong>
+            {hits.accounts.items.map((row) => (
+              <Button
+                key={row.id}
+                variant="link"
+                onClick={() => chooseUsers({ id: row.id, label: row.displayName })}
+              >
+                {row.displayName} · {row.email}
+              </Button>
+            ))}
+            {hits.accounts.nextCursor && (
+              <Button onClick={() => chooseUsers({ q: searchTerm, label: searchTerm })}>
+                Xem tất cả kết quả
+              </Button>
+            )}
+          </Card>
+        )}
+        {!Object.values(hits.pages ?? {}).some((page) => page.items.length) &&
+          !Object.values(hits.operational).some((page) => page?.items.length) &&
+          !hits.accounts?.items.length && <EmptyState message="Không tìm thấy kết quả." />}
+      </div>
+    ));
+  if (users && canReadAccounts && ctx && onAccounts && onRecentAuth && onResumeHandled)
+    return (
+      <AccountWorkbook
+        church={ctx.church}
+        principalKey={principalKey}
+        filter={accountFilter}
+        clearFilter={() => setAccountFilter(null)}
+        view={accountView}
+        onView={setAccountView}
+        pending={pending}
+        onPending={onPending}
+        onAuthError={onAuthError}
+        onBack={onAccounts}
+        onRecentAuth={(request) => {
+          history.replaceState(null, "", `${location.pathname}?sheet=users`);
+          onRecentAuth(request);
+        }}
+        resumeReset={resumeReset ?? null}
+        onResumeHandled={onResumeHandled}
+        search={searchInput}
+        searchResults={resultView}
+        footer={footer}
+        tabsId={tabsId}
+      />
+    );
+  if (operational && ctx)
+    return (
+      <OperationalWorkbook
+        key={operational}
+        table={operational}
+        realm={realm}
+        churchId={churchId}
+        base={base}
+        capabilities={ctx.capabilities}
+        principalKey={principalKey}
+        filter={operationFilter}
+        setFilter={setOperationFilter}
+        onPickTable={chooseOperational}
+        pending={pending}
+        onPending={onPending}
+        onBack={onBack}
+        onAuthError={onAuthError}
+        search={searchInput}
+        searchResults={resultView}
+        footer={footer}
+        tabsId={tabsId}
+        activeTab={activeTab}
+        view={operationalViews[operational]}
+        cellIssues={operationalCellIssues}
+        onView={(view) => setOperationalViews((old) => ({ ...old, [operational]: view }))}
+      />
+    );
+
+  const displayedRows = draft && !draft.row ? [...rows, undefined] : rows;
+  return (
+    <main className="profile-workbook" aria-labelledby="profile-workbook-heading" ref={editorRoot}>
+      <header className="profile-workbook-header">
+        <div className="profile-workbook-heading">
+          <IconButton
+            className="workbook-quiet-action"
+            icon="back"
+            label="Về danh sách thuộc viên"
+            disabled={navigationLocked}
+            onClick={onBack}
+          />
+          <h1 className="workbook-title" id="profile-workbook-heading">
+            {profileSheetLabels[sheet]}
+          </h1>
+        </div>
+        {searchInput(navigationLocked)}
+        <div className="profile-workbook-header-actions">
+          <div className="profile-workbook-desktop profile-workbook-tools">
+            {canImport && (
+              <Button
+                className="workbook-labeled-action"
+                disabled={navigationLocked}
+                onClick={() => setExchange("import")}
+              >
+                <Icon name="upload" /> Nhập
+              </Button>
+            )}
+            {canExport && (
+              <Button
+                className="workbook-labeled-action"
+                disabled={navigationLocked}
+                onClick={() => setExchange("export")}
+              >
+                <Icon name="download" /> Xuất
+              </Button>
+            )}
+            <IconButton
+              icon="gear"
+              label="Sắp xếp và ghim bảng"
+              disabled={navigationLocked || !canRead}
+              onClick={() => setSettings(true)}
+            />
+          </div>
+          {canWrite && (
+            <Button
+              className="workbook-labeled-action"
+              variant="primary"
+              disabled={navigationLocked || !page}
+              onClick={() => begin()}
+            >
+              <Icon name="plus" /> Thêm dòng
+            </Button>
+          )}
+          <div className="profile-workbook-mobile profile-workbook-more">
+            <IconButton
+              icon="more"
+              label="Thao tác bảng"
+              disabled={navigationLocked || !canRead}
+              onClick={() => setToolsOpen(true)}
+            />
+          </div>
+        </div>
+      </header>
+      <Stack
+        className="profile-workbook-body"
+        role="tabpanel"
+        id={`${tabsId}-panel-${sheet}`}
+        aria-labelledby={`${tabsId}-tab-${sheet}`}
+      >
+        {contextError && <Feedback tone="error">{contextError}</Feedback>}
+        {!ctx && !contextError && <Loading />}
+        {[localError || mutation.error, loadError].filter(Boolean).map((error) => (
+          <Feedback key={error} tone="error">
+            {error}
+          </Feedback>
+        ))}
+        {mutation.notice && <Feedback>{mutation.notice}</Feedback>}
+        {pendingRow && (
+          <Stack space="compact">
+            <Feedback tone="warning">
+              Thao tác chưa được đối soát. Hãy kiểm tra kết quả trước khi rời bảng.
+            </Feedback>
+            <Button
+              disabled={mutation.busy || !canWrite || pendingRow.principalKey !== principalKey}
+              onClick={() => void mutation.execute(pendingRow, true)}
+            >
+              Kiểm tra kết quả
+            </Button>
+            <Button disabled={mutation.busy} onClick={() => setReconcile(true)}>
+              Về bảng để đối soát
+            </Button>
+          </Stack>
+        )}
+        {!draft && resultView}
+        {canRead && (
+          <Stack space="content">
+            {sheetFilter && (
+              <div className="profile-workbook-actions">
+                <span>{sheetFilter.label}</span>
+                <IconButton
+                  icon="close"
+                  label="Bỏ lọc hồ sơ"
+                  disabled={navigationLocked}
+                  onClick={() => setSheetFilter(null)}
+                />
+              </div>
+            )}
+            {!page && !loadError && <Loading />}
+            {page && !rows.length && !draft && (
+              <EmptyState message={sheetFilter ? "Không tìm thấy hồ sơ." : "Chưa có hồ sơ."} />
+            )}
+            {(page || !loadError) && (
+              <div className="profile-workbook-desktop">
+                <WorkbookGrid
+                  label={profileSheetLabels[sheet]}
+                  columns={columnIds.map(getColumn)}
+                  sort={sort}
+                  direction={direction}
+                  pinRows={pins[sheet].rows}
+                  pinColumns={pins[sheet].columns}
+                  locked={navigationLocked}
+                  onSort={(id) => changeSort(id as MemberSheetSort)}
+                  onMove={moveColumn}
+                  onEdit={(rowId, column) => {
+                    const row = rows.find((r) => r.id === rowId);
+                    if (!row || column === "age") return;
+                    const field = column as MemberSheetSort;
+                    begin(row, field, true);
+                  }}
+                  inlineEdit={
+                    inlineRow && inlineField && draft
+                      ? {
+                          label: getColumn(inlineField).label,
+                          content:
+                            inlineField === "family" ? (
+                              <Stack space="compact">
+                                {renderCell(inlineField, draft)}
+                                {draft.family?.newName && renderCell("area", draft)}
+                              </Stack>
+                            ) : (
+                              renderCell(inlineField, draft)
+                            ),
+                          locked,
+                          error: localError || mutation.error || issue?.message,
+                          onRevert: issue && (() => revertCell(inlineRow, inlineField)),
+                          onCancel: cancel,
+                          onSave: (error) => {
+                            if (error) rejectCell(error);
+                            else save();
+                          },
+                        }
+                      : undefined
+                  }
+                  rows={displayedRows.map((row) => {
+                    const id = row?.id ?? newId;
+                    const active = activeDraft === id && !draft?.field ? draft : null;
+                    const values = active?.values ?? rowValues(row);
+                    return {
+                      id,
+                      action: active ? editActions : row && profileActions(row),
+                      editing: !!active,
+                      canEdit: (column) =>
+                        !!row &&
+                        canWrite &&
+                        column !== "age" &&
+                        column !== "area" &&
+                        !navigationLocked,
+                      cellIssue: (column) => {
+                        if (!row || active || !canWrite) return;
+                        const failed = cellIssues.issues[workbookCellKey(path, id, column)];
+                        if (failed)
+                          return {
+                            content: (
+                              <WorkbookCellText
+                                value={profileCellLabel(column as MemberSheetSort, failed.value)}
+                              />
+                            ),
+                            message: failed.message,
+                            onRevert: () => revertCell(row, column as MemberSheetSort),
+                          };
+                      },
+                      cell: (key) => {
+                        const id = key as MemberSheetSort,
+                          column = getColumn(id);
+                        return active && column.id !== "age" ? (
+                          renderCell(id, active)
+                        ) : (
+                          <WorkbookCellText value={cellLabel(column, values[id])} />
+                        );
+                      },
+                    };
+                  })}
+                />
+              </div>
+            )}
+            {page && (
+              <div className="profile-workbook-mobile">
+                <div className="workbook-record-list">
+                  {displayedRows.map((row) => {
+                    const id = row?.id ?? newId;
+                    const active = activeDraft === id ? draft : null;
+                    const values = active?.values ?? rowValues(row);
+                    return (
+                      <section
+                        className="workbook-record"
+                        data-editing={!!active || undefined}
+                        key={id}
+                        aria-label={row?.fullName ?? "Dòng hồ sơ mới"}
+                      >
+                        <Stack space={active ? "content" : "compact"}>
+                          <div className="profile-workbook-mobile-heading">
+                            <strong>
+                              {active ? (
+                                (row?.fullName ?? "Dòng mới")
+                              ) : (
+                                <WorkbookCellText value={row?.fullName ?? "Dòng mới"} />
+                              )}
+                            </strong>
+                            {!active && row && profileActions(row)}
+                          </div>
+                          <dl className="profile-workbook-mobile-data">
+                            {columnIds.map((key) => {
+                              const column = getColumn(key);
+                              return (
+                                <div key={key} className="profile-workbook-mobile-field">
+                                  <dt>{column.label}</dt>
+                                  <dd>
+                                    {active &&
+                                    column.id !== "age" &&
+                                    (!active.field || active.field === key) ? (
+                                      renderCell(key, active)
+                                    ) : (
+                                      <WorkbookCellText value={cellLabel(column, values[key])} />
+                                    )}
+                                  </dd>
+                                </div>
+                              );
+                            })}
+                          </dl>
+                          {active && editActions}
+                        </Stack>
+                      </section>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {draft && !locked && (localError || mutation.error) && (
+              <Button
+                onClick={() => {
+                  cancel();
+                  setRefresh((n) => n + 1);
+                }}
+              >
+                Hủy bản nháp và tải lại
+              </Button>
+            )}
+            {page?.nextCursor && (
+              <PaginationControl loading={loadingMore} onMore={() => void loadMore()} />
+            )}
+            {loadError && <Button onClick={() => setRefresh((n) => n + 1)}>Tải lại bảng</Button>}
+          </Stack>
+        )}
+      </Stack>
+      {footer(navigationLocked)}
+      <Modal open={toolsOpen} title="Thao tác bảng" onClose={() => setToolsOpen(false)}>
+        <Stack space="compact">
+          {canImport && (
+            <Button
+              className="workbook-labeled-action"
+              onClick={() => {
+                setToolsOpen(false);
+                setExchange("import");
+              }}
+            >
+              <Icon name="upload" /> Nhập
+            </Button>
+          )}
+          {canExport && (
+            <Button
+              className="workbook-labeled-action"
+              onClick={() => {
+                setToolsOpen(false);
+                setExchange("export");
+              }}
+            >
+              <Icon name="download" /> Xuất
+            </Button>
+          )}
+          <Button
+            onClick={() => {
+              setToolsOpen(false);
+              setSettings(true);
+            }}
+          >
+            Sắp xếp
+          </Button>
+        </Stack>
+      </Modal>
+      <Modal open={settings} title="Sắp xếp và ghim bảng" onClose={() => setSettings(false)}>
+        <Stack space="content">
+          <Field label="Cột sắp xếp">
+            <Select
+              value={sort}
+              onChange={(e) => {
+                setSort(e.target.value as MemberSheetSort);
+                setDirection("asc");
+              }}
+            >
+              {columnIds.map((id) => (
+                <option key={id} value={id}>
+                  {getColumn(id).label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Thứ tự">
+            <Select
+              value={direction}
+              onChange={(e) => setDirection(e.target.value === "desc" ? "desc" : "asc")}
+            >
+              <option value="asc">Tăng dần</option>
+              <option value="desc">Giảm dần</option>
+            </Select>
+          </Field>
+          <div className="profile-workbook-desktop">
+            <Stack space="content">
+              {(["rows", "columns"] as const).map((key) => (
+                <Field
+                  key={key}
+                  label={key === "rows" ? "Số hàng đầu cần ghim" : "Số cột bên trái cần ghim"}
+                >
+                  <Select
+                    value={pins[sheet][key]}
+                    onChange={(e) => {
+                      const count = Number(e.target.value);
+                      setPins((old) => ({ ...old, [sheet]: { ...old[sheet], [key]: count } }));
+                    }}
+                  >
+                    {[0, 1, 2, 3].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ))}
+            </Stack>
+          </div>
+        </Stack>
+      </Modal>
+
+      <Modal
+        open={reconcile}
+        title="Đối soát trước thao tác mới"
+        locked={mutation.busy}
+        onClose={() => setReconcile(false)}
+      >
+        <Stack space="content">
+          <p>
+            Chưa xác định kết quả thao tác trước. Kiểm tra bảng và hồ sơ hiện tại trước khi gửi lại.
+          </p>
+          <Button
+            disabled={mutation.busy}
+            onClick={() => {
+              onPending(null);
+              setReconcile(false);
+              setDraft(null);
+              setRefresh((n) => n + 1);
+              mutation.setError("");
+              mutation.setNotice("Đối soát hồ sơ trong bảng trước khi tạo thao tác mới.");
+            }}
+          >
+            Về bảng để đối soát
+          </Button>
+        </Stack>
+      </Modal>
+      <Modal
+        open={!!exchangeMode && !!ctx}
+        title={exchangeMode === "export" ? "Xuất dữ liệu hồ sơ" : "Nhập dữ liệu hồ sơ"}
+        locked={!!pending}
+        onClose={() => setExchange(null)}
+      >
+        {ctx && exchangeMode && (
+          <DataExchangePanel
+            key={exchangeMode}
+            realm={realm}
+            churchId={churchId}
+            principalKey={principalKey}
+            capabilities={ctx.capabilities}
+            filters={filters}
+            filterSummary={`${profileSheetLabels[sheet]}${sheetFilter ? ` · ${sheetFilter.label}` : ""}`}
+            embeddedMode={exchangeMode}
+            profile={sheet}
+            initialColumns={columnIds.map((id) => (id === "family" ? "familyName" : id))}
+            pending={pending}
+            onPending={onPending}
+            onAuthError={onAuthError}
+            onChanged={() => setRefresh((n) => n + 1)}
+          />
+        )}
+      </Modal>
+    </main>
+  );
+}

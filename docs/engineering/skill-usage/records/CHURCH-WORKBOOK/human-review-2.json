@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g1-profiles/human-review/2",
+  "event_type": "evaluation",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g1-profiles",
+  "recorded_at": "2026-12-23T10:34:33+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "CHURCH-WORKBOOK/g1-profiles/implementation/4",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "findings": [],
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/project-state.md",
+    "output/workbook/g1-r3/regression.log",
+    "output/workbook/g1-r3/verified/browser-results.json"
+  ]
+}

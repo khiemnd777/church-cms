@@ -1,5 +1,9 @@
 # Bối cảnh Church CMS
 
+## Bảng tính Church CMS
+
+Bảng tính là góc nhìn một cột trên các module nghiệp vụ trong một Hội Thánh. Tìm kiếm đi qua quyền đọc của từng module. Gói 1 dùng chung hồ sơ Members, tách hai sheet theo loại Tín hữu và Thân hữu. Phiên bản, lịch sử, phân quyền và nhập/xuất của hồ sơ vẫn do module hiện hành xử lý. Users, Chăm sóc và Lễ nghi có điểm nghiệm thu riêng theo [kế hoạch](project-plan.md#roadmap-bảng-tính-church-cms).
+
 ## P7.3 — Cấp duyệt theo hạn mức
 
 Finance giữ quy tắc hạn mức có phiên bản. Đề xuất theo hạn mức giữ cấp duyệt đã áp lúc gửi. Quyền theo đề xuất kiểm vai trò hiện hành trước khi đọc, tải ảnh hoặc xử lý quyết định. Đề xuất cũ và cấu hình tắt dùng quy tắc P5. [C73 và hợp đồng](tasks/CHURCH-P7.3.md).

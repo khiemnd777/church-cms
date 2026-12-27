@@ -70,7 +70,6 @@ export function OrganizationManagement({
     [ctx, setCtx] = useState<Context | null>(null),
     [unitType, setUnitType] = useState<SettingsDto["unitType"]>("area"),
     [custom, setCustom] = useState(""),
-    [assignment, setAssignment] = useState<"auto" | "manual">("auto"),
     [refresh, setRefresh] = useState(0),
     [form, setForm] = useState<{
       kind: "service_ministry" | "area";
@@ -144,7 +143,6 @@ export function OrganizationManagement({
         setValue(result.data);
         const config = result.data.settings ?? result.data.defaults;
         setUnitType(config.unitType);
-        setAssignment(config.defaultAssignmentMode);
         setCustom(result.data.settings?.customUnitLabel ?? "");
       } catch (e) {
         if (!controller.signal.aborted) fail(e);
@@ -163,7 +161,6 @@ export function OrganizationManagement({
       value?.configured ? "PATCH" : "POST",
       {
         unitType,
-        defaultAssignmentMode: assignment,
         ...(unitType === "custom" ? { customUnitLabel: custom } : {}),
       },
       value?.settings?.version,
@@ -274,39 +271,6 @@ export function OrganizationManagement({
                       />
                     </Field>
                   )}
-                </div>
-              </div>
-              <div className="organization-settings-group">
-                <SectionHeader title="Xếp ban khi thêm thuộc viên" />
-                <div className="organization-group-content">
-                  <div className="opts">
-                    <Choice
-                      type="radio"
-                      name="assignment"
-                      label="Tự động theo độ tuổi"
-                      checked={assignment === "auto"}
-                      disabled={!canWrite || locked}
-                      onChange={() => setAssignment("auto")}
-                    />
-                    <Choice
-                      type="radio"
-                      name="assignment"
-                      label="Thủ công"
-                      checked={assignment === "manual"}
-                      disabled={!canWrite || locked}
-                      onChange={() => setAssignment("manual")}
-                    />
-                  </div>
-                  <div className="organization-age-grid">
-                    {value.ageBands.map((b) => (
-                      <div key={b.key} className="organization-age-row">
-                        <strong>{b.name}</strong>
-                        <span className="muted">
-                          {b.max === null ? `từ ${b.min}` : `${b.min}–${b.max}`} tuổi
-                        </span>
-                      </div>
-                    ))}
-                  </div>
                 </div>
               </div>
               {canWrite && (

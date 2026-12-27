@@ -3,7 +3,7 @@ import { validDay } from "../members/dates";
 
 export const reportMetrics = {
   baptized_members: "Tín hữu chính thức đã Báp-têm",
-  preparatory_members: "Tín hữu dự bị",
+  preparatory_members: "Tín hữu chưa Báp-têm",
   children: "Thiếu nhi",
   visitors: "Thân hữu đang theo dõi",
   believed_visitors: "Thân hữu tin Chúa trong kỳ",

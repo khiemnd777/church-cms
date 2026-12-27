@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-RETRO/repo-retro-workflow/planning/1",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-RETRO",
+  "scope_id": "repo-retro-workflow",
+  "recorded_at": "2026-12-25T07:06:56+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "planning",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "complexity": "Skill và quy trình tài liệu repo-local.",
+    "ui": false
+  },
+  "authority": {
+    "approval": "Lập kế hoạch chỉ đọc. Khiêm duyệt sau khi xác nhận vị trí lưu note.",
+    "scope": "Khảo sát skill hiện có và đề xuất kho repo-local cùng quy tắc tra trước task."
+  },
+  "skills": [
+    {
+      "skill_id": "skill-creator",
+      "contribution_summary": "Xác định cấu trúc và cách kiểm chứng skill mới.",
+      "contribution_percent_estimate": 60,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "host_skill",
+        "path": "skill-creator/SKILL.md",
+        "version": null,
+        "sha256": "6656e54755638e8efcf275a472b9672eaa8a9a1b9e59dc210e275b03b59e1e66",
+        "fingerprint_basis": "SHA-256 của nguồn skill đã dùng trong task."
+      }
+    },
+    {
+      "skill_id": "using-agent-skills",
+      "contribution_summary": "Xác định điểm nạp trong quy trình repo và phạm vi đọc note.",
+      "contribution_percent_estimate": 40,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/using-agent-skills/SKILL.md",
+        "version": null,
+        "sha256": "3ad264a138cc02db21f6244a85ba6a9726775ac3f60d078fde2ae348456b350a",
+        "fingerprint_basis": "SHA-256 của nguồn skill đã dùng trong task."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "SOURCE_REVIEW",
+    "human_acceptance": "ACCEPTED",
+    "limitations": [
+      "Ghi lại pha lập kế hoạch sau khi quyền ghi được duyệt."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    }
+  },
+  "evidence_refs": [
+    "AGENTS.md",
+    "docs/skills-catalog.md",
+    "docs/ui-system.md"
+  ]
+}

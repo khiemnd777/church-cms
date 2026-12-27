@@ -15,14 +15,15 @@ describe("P43 strict public command", () => {
       commandInput.safeParse({ ...careCreate({ kind: "member", id }), action: "update" }).success,
     ).toBe(false);
   });
-  test("calendar dates, NFC, reason/description limits, participants1–10 unique", () => {
+  test("optional visit details, real dates, bounded text and deduplicated participants", () => {
     const ids = Array.from({ length: 11 }, () => new ObjectId().toHexString());
-    for (const n of [1, 10])
+    for (const n of [0, 1, 10])
       expect(commandInput.safeParse(careRecord(ids.slice(0, n))).success).toBe(true);
+    const duplicates = commandInput.parse(careRecord([ids[0] as string, ids[0] as string]));
+    if (duplicates.action !== "record") throw Error();
+    expect(duplicates.entry.participantIds).toHaveLength(1);
     for (const data of [
-      careRecord([]),
       careRecord(ids),
-      careRecord([ids[0] as string, ids[0] as string]),
       careRecord(ids.slice(0, 1), { visitedOn: "2026-02-30" }),
       careRecord(ids.slice(0, 1), { note: "x".repeat(2001) }),
     ])

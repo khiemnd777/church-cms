@@ -31,6 +31,7 @@ export interface ImportJob {
   digest: string;
   sheets: SheetData[];
   selectedSheet: string | null;
+  profile?: "believer" | "visitor";
   mapping: Partial<Record<ImportField, string>>;
   decisions: Record<string, Decision>;
   state: "review" | "ready" | "partial" | "completed";

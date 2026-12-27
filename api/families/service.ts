@@ -150,6 +150,18 @@ export class Families {
     requireCondition(codes.length <= 1000, 400, "INVALID_REQUEST");
     return this.rows.find({ churchId, code: { $in: codes } }, { session: tx }).toArray();
   }
+  async activeByNames(churchId: ObjectId, names: string[], tx: ClientSession) {
+    if (!names.length) return [];
+    const rows = await this.rows
+      .find(
+        { churchId, name: { $in: names }, status: "active" },
+        { session: tx, collation: { locale: "vi", strength: 2 } },
+      )
+      .limit(10001)
+      .toArray();
+    requireCondition(rows.length <= 10000, 413, "FILE_LIMIT");
+    return rows;
+  }
   async byIds(churchId: ObjectId, ids: ObjectId[], tx?: ClientSession) {
     requireCondition(ids.length <= 100, 400, "INVALID_REQUEST");
     return this.rows.find({ churchId, _id: { $in: ids } }, { session: tx }).toArray();
@@ -183,8 +195,8 @@ export class Families {
       .limit(limit)
       .toArray();
   }
-  async cards(pipeline: Document[]) {
-    return this.rows.aggregate<Family>(pipeline).toArray();
+  async cards(pipeline: Document[], tx?: ClientSession) {
+    return this.rows.aggregate<Family>(pipeline, { session: tx }).toArray();
   }
   async history(churchId: ObjectId, filter: Document, limit: number) {
     return this.db.db

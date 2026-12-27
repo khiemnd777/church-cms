@@ -44,9 +44,7 @@ export class CareSources {
       snapshot: CareSnapshot | null = p ? { ...target, code: p.code, name: p.name } : null,
       available = !!p?.available,
       recent = (date: string) => date >= shiftDay(day, -29) && date <= day;
-    const kinds = careKinds.filter((k) =>
-      target.kind === "family" ? k === "bereavement" : k !== "bereavement",
-    );
+    const kinds = careKinds.filter((k) => target.kind === "member" || k !== "absence");
     return {
       target,
       p,
@@ -81,7 +79,7 @@ export class CareSources {
                 summary: null,
               });
             for (const s of signals.filter((s) => s.state === "open" && s.kind === kind))
-              if (kind !== "new_believer" || recent(s.occurredOn))
+              if (kind !== "new_believer" || (s.occurredOn && recent(s.occurredOn)))
                 evidence.push({
                   type: "signal",
                   id: s._id.toHexString(),

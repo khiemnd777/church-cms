@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import type { AccountUnit } from "../api/workbook/account-columns";
 import type { ChurchRef } from "./access-context";
 import { AccountSubjectPicker, type SubjectOption } from "./account-subject-picker";
+import { AccountUnitPicker } from "./account-workbook-fields";
 import {
   type AccountDto,
   type AccountMutation,
@@ -39,6 +41,19 @@ import {
 } from "./ui/components";
 
 type Mode = "create" | "manage" | "permissions" | "status" | "reset" | "credential" | "subject";
+export interface WorkbookAccountTarget {
+  id: string;
+  mode: "manage" | "permissions";
+  units: AccountUnit[];
+}
+interface EmbeddedAccounts {
+  church: ChurchRef;
+  target: WorkbookAccountTarget | null;
+  resume: Intent | null;
+  onIntent: (intent: Intent | null) => void;
+  onClose: () => void;
+  onChanged: () => void;
+}
 const authentication = (e: unknown) =>
   e instanceof ApiError &&
   ["SESSION_EXPIRED", "SESSION_REVOKED", "REAUTH_REQUIRED", "PASSWORD_CHANGE_REQUIRED"].includes(
@@ -58,6 +73,8 @@ export function AccountManagement({
   onRecentAuth,
   resumeReset,
   onResumeHandled,
+  onWorkbook,
+  embedded,
 }: {
   churchId: string;
   onTitle: (title: string, context?: string) => void;
@@ -67,8 +84,10 @@ export function AccountManagement({
   onRecentAuth: (r: ResumeReset) => void;
   resumeReset: ResumeReset | null;
   onResumeHandled: () => void;
+  onWorkbook?: () => void;
+  embedded?: EmbeddedAccounts;
 }) {
-  const [churchInfo, setChurch] = useState<ChurchSummary | null>(null),
+  const [listedChurch, setChurch] = useState<ChurchSummary | null>(null),
     [page, setPage] = useState<AccountPage | null>(null),
     [q, setQ] = useState(""),
     [search, setSearch] = useState(""),
@@ -79,7 +98,8 @@ export function AccountManagement({
     [more, setMore] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
-  const [mode, setMode] = useState<Mode | null>(null),
+  const churchInfo = embedded?.church ?? listedChurch;
+  const [mode, setMode] = useState<Mode | null>(embedded?.resume ? "manage" : null),
     [selected, setSelected] = useState<AccountDto | null>(null),
     [email, setEmail] = useState(""),
     [displayName, setDisplayName] = useState(""),
@@ -94,11 +114,11 @@ export function AccountManagement({
     [formError, setFormError] = useState(""),
     [fields, setFields] = useState<Record<string, string>>({}),
     [busy, setBusy] = useState(false),
-    [pending, setPending] = useState<Intent | null>(null),
+    [pending, setPending] = useState<Intent | null>(embedded?.resume ?? null),
     [conflict, setConflict] = useState(false),
     [existing, setExisting] = useState<string | null>(null);
   const saving = useRef(false),
-    intentRef = useRef<Intent | null>(null),
+    intentRef = useRef<Intent | null>(embedded?.resume ?? null),
     alive = useRef(true),
     generation = useRef(0);
   const frozen = busy || !!pending;
@@ -124,6 +144,7 @@ export function AccountManagement({
     return () => clearTimeout(timer);
   }, [q]);
   useEffect(() => {
+    if (embedded) return;
     const controller = new AbortController(),
       current = ++generation.current;
     setLoading(true);
@@ -154,8 +175,9 @@ export function AccountManagement({
       controller.abort();
       generation.current++;
     };
-  }, [churchId, search, roleFilter, statusFilter, refresh]);
+  }, [churchId, search, roleFilter, statusFilter, refresh, !!embedded]);
   useEffect(() => {
+    if (embedded) return;
     const unload = (e: BeforeUnloadEvent) => {
       if (intentRef.current || saving.current) e.preventDefault();
     };
@@ -172,7 +194,7 @@ export function AccountManagement({
       window.removeEventListener("beforeunload", unload);
       window.removeEventListener("popstate", back, true);
     };
-  }, [churchId]);
+  }, [churchId, !!embedded]);
   async function openAccount(id: string, next: Mode = "manage") {
     if (saving.current) return;
     saving.current = true;
@@ -195,7 +217,10 @@ export function AccountManagement({
       setDetachSubject(false);
       setConfirmedSubject(false);
     } catch (e) {
-      if (alive.current) report(e);
+      if (alive.current) {
+        report(e);
+        embedded?.onClose();
+      }
     } finally {
       saving.current = false;
       if (alive.current) setBusy(false);
@@ -208,9 +233,14 @@ export function AccountManagement({
     setSupportReference(request.supportReference);
     void openAccount(request.accountId, "reset");
   }, [resumeReset]);
+  const target = embedded?.target;
+  useEffect(() => {
+    if (target) void openAccount(target.id, target.mode);
+  }, [target]);
   function close() {
     if (saving.current || intentRef.current) return;
     setMode(null);
+    embedded?.onClose();
     setCredential(null);
     setFormError("");
     setFields({});
@@ -257,11 +287,13 @@ export function AccountManagement({
     if (!alive.current) return;
     intentRef.current = null;
     setPending(null);
+    embedded?.onIntent(null);
     setSelected(data.account);
     setRole(data.account.role);
     setUnitIds(data.account.scope.kind === "assigned_units" ? data.account.scope.unitIds : []);
     setRefresh((x) => x + 1);
     setNotice("Đã lưu thông tin tài khoản.");
+    embedded?.onChanged();
     setConflict(false);
     setFormError("");
     setFields({});
@@ -281,6 +313,7 @@ export function AccountManagement({
     if (saving.current) return;
     saving.current = true;
     setBusy(true);
+    embedded?.onIntent(intent);
     setFormError("");
     setFields({});
     try {
@@ -295,6 +328,7 @@ export function AccountManagement({
       ) {
         intentRef.current = null;
         setPending(null);
+        embedded?.onIntent(null);
         onRecentAuth({ accountId: selected.id, supportReference });
       } else if (uncertain(e)) {
         const original = {
@@ -303,10 +337,12 @@ export function AccountManagement({
         };
         intentRef.current = original;
         setPending(original);
+        embedded?.onIntent(original);
         setFormError("Chưa xác định kết quả. Giữ nguyên và kiểm tra trước khi thử lại.");
       } else {
         intentRef.current = null;
         setPending(null);
+        embedded?.onIntent(null);
         if (e instanceof ApiError && e.code === "VERSION_CONFLICT") setConflict(true);
         if (e instanceof ApiError && e.code === "ACCOUNT_EXISTS") setExisting(e.resourceId ?? null);
         report(e, true);
@@ -425,120 +461,135 @@ export function AccountManagement({
                 : "Quản lý tài khoản";
   return (
     <>
-      <Button variant="link" onClick={onReturn}>
-        ← Chi tiết Hội Thánh
-      </Button>
-      {error && <Feedback tone="error">{error}</Feedback>}
-      {notice && <Feedback tone="success">{notice}</Feedback>}
-      {churchInfo?.status === "suspended" && (
-        <Feedback tone="warning">
-          Hội Thánh đang tạm ngưng. Vẫn có thể quản trị tài khoản; người dùng chưa thể đăng nhập.
-        </Feedback>
+      {!embedded && (
+        <>
+          <Button variant="link" onClick={onReturn}>
+            ← Chi tiết Hội Thánh
+          </Button>
+          {error && <Feedback tone="error">{error}</Feedback>}
+          {notice && <Feedback tone="success">{notice}</Feedback>}
+          {churchInfo?.status === "suspended" && (
+            <Feedback tone="warning">
+              Hội Thánh đang tạm ngưng. Vẫn có thể quản trị tài khoản; người dùng chưa thể đăng
+              nhập.
+            </Feedback>
+          )}
+          <Toolbar>
+            {onWorkbook && (
+              <Button disabled={frozen} onClick={onWorkbook}>
+                Mở bảng tính
+              </Button>
+            )}
+            <label className="account-search" htmlFor="account-search">
+              <span className="sr-only">Tìm tài khoản</span>
+              <TextInput
+                id="account-search"
+                aria-label="Tìm tài khoản"
+                className="account-search-input"
+                placeholder="Tìm tên, email…"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                maxLength={100}
+              />
+            </label>
+            <label htmlFor="account-role">
+              <span className="sr-only">Lọc vai trò</span>
+              <Select
+                id="account-role"
+                aria-label="Lọc vai trò"
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+              >
+                <option value="">Vai trò</option>
+                {Object.entries(roleLabels).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label htmlFor="account-status">
+              <span className="sr-only">Lọc trạng thái</span>
+              <Select
+                id="account-status"
+                aria-label="Lọc trạng thái"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="">Trạng thái</option>
+                <option value="active">Hoạt động</option>
+                <option value="locked">Đã khóa</option>
+              </Select>
+            </label>
+            <IconButton
+              label="Thêm tài khoản"
+              icon="plus"
+              variant="primary"
+              disabled={!churchInfo || busy}
+              onClick={create}
+            />
+          </Toolbar>
+          {loading && <Loading />}
+          {page?.items.length === 0 && (
+            <EmptyState
+              message={
+                search || roleFilter || statusFilter
+                  ? "Không tìm thấy tài khoản phù hợp."
+                  : "Chưa có tài khoản trong Hội Thánh này."
+              }
+            />
+          )}
+          {!!page?.items.length && (
+            <TableFrame label="Danh sách tài khoản">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Họ tên / Email</th>
+                    <th>Vai trò</th>
+                    <th>Phạm vi</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {page.items.map((a) => (
+                    <tr key={a.id}>
+                      <td className="account-cell">
+                        <Button
+                          variant="link"
+                          onClick={() => void openAccount(a.id)}
+                          disabled={busy}
+                        >
+                          {a.displayName}
+                        </Button>
+                        <div className="small muted">{a.email}</div>
+                      </td>
+                      <td>{roleLabels[a.role]}</td>
+                      <td>{scopeLabel(a.scope)}</td>
+                      <td>
+                        <Badge tone={a.status === "active" ? "good" : "warn"}>
+                          {a.status === "active" ? "Hoạt động" : "Đã khóa"}
+                        </Badge>
+                      </td>
+                      <td>
+                        <Button
+                          onClick={() => void openAccount(a.id)}
+                          disabled={busy}
+                          aria-label={`Quản lý ${a.displayName}`}
+                        >
+                          Quản lý
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableFrame>
+          )}
+          {page?.nextCursor && <PaginationControl loading={more} onMore={() => void loadMore()} />}
+        </>
       )}
-      <Toolbar>
-        <label className="account-search" htmlFor="account-search">
-          <span className="sr-only">Tìm tài khoản</span>
-          <TextInput
-            id="account-search"
-            aria-label="Tìm tài khoản"
-            className="account-search-input"
-            placeholder="Tìm tên, email…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            maxLength={100}
-          />
-        </label>
-        <label htmlFor="account-role">
-          <span className="sr-only">Lọc vai trò</span>
-          <Select
-            id="account-role"
-            aria-label="Lọc vai trò"
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-          >
-            <option value="">Vai trò</option>
-            {Object.entries(roleLabels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label htmlFor="account-status">
-          <span className="sr-only">Lọc trạng thái</span>
-          <Select
-            id="account-status"
-            aria-label="Lọc trạng thái"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="">Trạng thái</option>
-            <option value="active">Hoạt động</option>
-            <option value="locked">Đã khóa</option>
-          </Select>
-        </label>
-        <IconButton
-          label="Thêm tài khoản"
-          icon="plus"
-          variant="primary"
-          disabled={!churchInfo || busy}
-          onClick={create}
-        />
-      </Toolbar>
-      {loading && <Loading />}
-      {page?.items.length === 0 && (
-        <EmptyState
-          message={
-            search || roleFilter || statusFilter
-              ? "Không tìm thấy tài khoản phù hợp."
-              : "Chưa có tài khoản trong Hội Thánh này."
-          }
-        />
-      )}
-      {!!page?.items.length && (
-        <TableFrame label="Danh sách tài khoản">
-          <table>
-            <thead>
-              <tr>
-                <th>Họ tên / Email</th>
-                <th>Vai trò</th>
-                <th>Phạm vi</th>
-                <th>Trạng thái</th>
-                <th>Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {page.items.map((a) => (
-                <tr key={a.id}>
-                  <td className="account-cell">
-                    <Button variant="link" onClick={() => void openAccount(a.id)} disabled={busy}>
-                      {a.displayName}
-                    </Button>
-                    <div className="small muted">{a.email}</div>
-                  </td>
-                  <td>{roleLabels[a.role]}</td>
-                  <td>{scopeLabel(a.scope)}</td>
-                  <td>
-                    <Badge tone={a.status === "active" ? "good" : "warn"}>
-                      {a.status === "active" ? "Hoạt động" : "Đã khóa"}
-                    </Badge>
-                  </td>
-                  <td>
-                    <Button
-                      onClick={() => void openAccount(a.id)}
-                      disabled={busy}
-                      aria-label={`Quản lý ${a.displayName}`}
-                    >
-                      Quản lý
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableFrame>
-      )}
-      {page?.nextCursor && <PaginationControl loading={more} onMore={() => void loadMore()} />}
+      {embedded && error && <Feedback tone="error">{error}</Feedback>}
       <Modal open={!!mode} title={title} onClose={close} locked={frozen}>
         <p className="small muted">
           {churchInfo ? `${churchInfo.name} · ${churchInfo.code}` : "Đang tải Hội Thánh…"}
@@ -717,14 +768,32 @@ export function AccountManagement({
                 </Field>
               </div>
             )}
-            {(mode === "create" || mode === "permissions") && role === "ministry_lead" && (
-              <ScopePicker
-                churchId={churchId}
-                ids={unitIds}
-                onChange={setUnitIds}
-                locked={frozen}
-              />
-            )}
+            {(mode === "create" || mode === "permissions") &&
+              role === "ministry_lead" &&
+              (embedded ? (
+                <AccountUnitPicker
+                  path={`owner/churches/${churchId}/account-workbook`}
+                  initial={target?.units}
+                  ids={unitIds}
+                  onChange={setUnitIds}
+                  disabled={frozen}
+                />
+              ) : (
+                <ScopePicker
+                  churchId={churchId}
+                  ids={unitIds}
+                  onChange={setUnitIds}
+                  locked={frozen}
+                />
+              ))}
+            {embedded &&
+              mode === "permissions" &&
+              selected?.subjectMemberId &&
+              role !== "member" && (
+                <Feedback tone="warning">
+                  Lưu quyền mới sẽ gỡ liên kết hồ sơ và thu hồi phiên đăng nhập cũ.
+                </Feedback>
+              )}
             {mode === "status" && (
               <>
                 <Feedback tone="warning">
@@ -763,6 +832,7 @@ export function AccountManagement({
             {mode === "subject" && selected && (
               <Stack space="section">
                 <AccountSubjectPicker
+                  showCode={!embedded}
                   key={`${selected.id}:${selected.version}`}
                   churchId={churchId}
                   accountId={selected.id}
@@ -869,7 +939,10 @@ export function AccountManagement({
                 ) {
                   intentRef.current = null;
                   setPending(null);
+                  embedded?.onIntent(null);
                   setMode(null);
+                  embedded?.onClose();
+                  embedded?.onChanged();
                   setRefresh((x) => x + 1);
                 }
               }}

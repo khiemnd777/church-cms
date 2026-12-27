@@ -341,7 +341,7 @@ try {
     {
       $set: {
         type: "believer",
-        membership: "preparatory",
+        membership: "not_baptized",
         participation: "active",
         baptism: { status: "not_baptized", date: null, place: null },
       },
@@ -693,7 +693,7 @@ try {
   await capture("class-closed");
   const memberAfter = await db.db.collection<Member>("members").findOne({ _id: first._id });
   assert(
-    memberAfter?.baptism.status === "unknown" && memberAfter.membership === "preparatory",
+    memberAfter?.baptism.status === "unknown" && memberAfter.membership === "not_baptized",
     "no-auto-baptism-or-completion",
   );
   // Secretary can view/manage classes but receives no interview write control.

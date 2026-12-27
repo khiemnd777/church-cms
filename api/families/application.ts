@@ -56,7 +56,6 @@ export class FamilyApplication {
     return {
       ...(await this.metadata(g, f)),
       count: sum?.count ?? 0,
-      head: sum?.head ?? null,
       mergedInto: into
         ? { id: into._id.toHexString(), code: into.code, status: into.status }
         : null,
@@ -236,7 +235,6 @@ export class FamilyApplication {
           const areaChanged =
             body.areaId !== undefined && body.areaId !== (old.areaId?.toHexString() ?? null);
           if (areaChanged) {
-            requireCondition(body.reason && body.effectiveOn, 422, "FAMILY_REASON_REQUIRED");
             await this.org.fenceArea(g.churchId, body.areaId ? objectId(body.areaId) : null, tx);
             f.areaId = body.areaId ? objectId(body.areaId) : null;
           }
@@ -301,7 +299,7 @@ export class FamilyApplication {
   async preview(g: TenantGrant, id: string, raw: unknown, match: string | null) {
     requireCondition(g.canWrite, 403, "FORBIDDEN");
     const c = parse(familyCommand, raw);
-    this.dates(c.effectiveOn, "newFamily" in c ? c.newFamily.sinceYear : null);
+
     const s = await this.source(g, id, version(match)),
       t = c.kind === "split" ? this.virtual(g, c.newFamily) : await this.target(g, s, c);
     if (c.kind === "area") {
@@ -312,9 +310,9 @@ export class FamilyApplication {
         source: await this.metadata(g, s),
         target: null,
         changes: [],
-        sourceBefore: { count: sum?.count ?? 0, head: sum?.head?.fullName ?? null },
+        sourceBefore: { count: sum?.count ?? 0 },
         targetBefore: null,
-        sourceAfter: { count: sum?.count ?? 0, head: sum?.head?.fullName ?? null },
+        sourceAfter: { count: sum?.count ?? 0 },
         targetAfter: null,
         areaAfter: c.areaId
           ? ((await this.org.labels(g.churchId, [objectId(c.areaId)]))[0]?.name ?? null)
@@ -341,7 +339,7 @@ export class FamilyApplication {
     g: TenantGrant,
     id: string,
     raw: unknown,
-    kind: "roles" | "transfer" | "split" | "merge",
+    kind: "transfer" | "split" | "merge",
     key: string | null,
     match: string | null,
     requestId: string,
@@ -350,13 +348,13 @@ export class FamilyApplication {
     const c = parse(familyCommand, raw),
       expected = version(match);
     requireCondition(c.kind === kind, 422, "VALIDATION_FAILED");
-    this.dates(c.effectiveOn, "newFamily" in c ? c.newFamily.sinceYear : null);
+
     idempotencyKey(key);
     return this.writeErrors(() =>
       this.ops.executeTenant(
         g,
-        kind === "roles" ? "PATCH" : "POST",
-        `families/${g.churchId}/families/${id.toLowerCase()}/${{ roles: "roles", transfer: "transfers", split: "splits", merge: "merges" }[kind]}`,
+        "POST",
+        `families/${g.churchId}/families/${id.toLowerCase()}/${{ transfer: "transfers", split: "splits", merge: "merges" }[kind]}`,
         key,
         c,
         expected,
@@ -392,7 +390,7 @@ export class FamilyApplication {
             plan.links,
             t ? [t._id] : [],
             c.effectiveOn,
-            c.reason,
+            c.reason ?? null,
           );
           if (t) {
             const targetAfter =
@@ -416,7 +414,7 @@ export class FamilyApplication {
               plan.links,
               [s._id],
               c.effectiveOn,
-              c.reason,
+              c.reason ?? null,
             );
             return this.result(targetAfter);
           }
@@ -430,7 +428,6 @@ export class FamilyApplication {
       return await run();
     } catch (e) {
       if (e instanceof MongoServerError && e.code === 11000) {
-        if (e.keyPattern?.householdRole) throw new AppError(409, "FAMILY_HEAD_EXISTS");
         if (e.keyPattern?.code) throw new AppError(503, "DEPENDENCY_UNAVAILABLE");
       }
       throw e;

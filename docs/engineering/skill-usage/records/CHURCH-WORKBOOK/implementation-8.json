@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/inline-cell/implementation/8",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "inline-cell",
+  "recorded_at": "2026-12-24T17:11:16+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 8,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Tách chọn ô và sửa riêng ô văn bản trên desktop bằng lưới dùng chung.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm xác nhận “Duyệt,” sau bản xem trước luồng chọn ô và mở sửa ô.",
+    "scope": "Ô văn bản có quyền sửa của dòng hiện hữu trên desktop, dùng lưới chung và kiểm chứng local."
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "output/workbook/inline-cell/focused.log",
+    "output/workbook/inline-cell/verified/browser-results.json",
+    "output/workbook/inline-cell/verified/workbook-inline-cell-note.png",
+    "output/workbook/inline-cell/verified/workbook-inline-cell-note-dark.png"
+  ],
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Nối lưới dùng chung, khung sửa neo vào ô và thao tác chuột, bàn phím.",
+      "contribution_percent_estimate": 75,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tài liệu nguồn hiện hành đã đọc."
+      }
+    },
+    {
+      "skill_id": "incremental-implementation",
+      "contribution_summary": "Tích hợp lưu phiên bản và kiểm thử Firefox, MongoDB và Redis với dữ liệu tổng hợp.",
+      "contribution_percent_estimate": 25,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/incremental-implementation/SKILL.md",
+        "version": null,
+        "sha256": "4663b276ac0d2f38be6f14a23d792783a255efe714710726af21c0f52c873359",
+        "fingerprint_basis": "SHA-256 của tài liệu nguồn hiện hành đã đọc."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_SCOPED",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Firefox và dữ liệu tổng hợp local. Chờ Khiêm nghiệm thu."
+    ]
+  }
+}

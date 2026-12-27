@@ -157,14 +157,11 @@ const body = (extra: object = {}) => ({
   birthDate: null,
   phone: "0900123456",
   type: "believer",
-  membership: "preparatory",
-  householdRole: "head",
+  membership: "not_baptized",
   baptism: { status: "unknown", date: null, place: null },
   visitor: null,
   family: { kind: "new", areaId: null },
-  assignment: { mode: "auto", unitIds: [] },
-  assignmentContext: { settingsVersion: 1, asOfDate: today() },
-  consent: true,
+  assignment: { unitIds: [] },
   ...extra,
 });
 async function made(c: { id: string }, extra: object = {}) {
@@ -173,14 +170,58 @@ async function made(c: { id: string }, extra: object = {}) {
   return (await owner.call(`${mp(c.id)}/${r.json.data.member.id}`)).json.data;
 }
 const visitor = {
-  stage: "new",
   firstVisit: null,
   believedOn: null,
   referrer: null,
   caregiverId: null,
 };
 describe("P2.2 real Mongo/HTTP contracts", () => {
-  test("AC01 immutable codes, nullable data, consent, atomic family, safe ledger/audit and exact replay", async () => {
+  test("workbook sorts all matching rows with nullable values and binds the cursor to tenant and sort", async () => {
+    const c = await church();
+    const otherChurch = await church();
+    const b = mp(c.id);
+    const missing = await made(c, { fullName: "Một", phone: null });
+    const low = await made(c, { fullName: "Hai", phone: "0900100000" });
+    const tied = await made(c, { fullName: "Ba", phone: "0900100000" });
+    const high = await made(c, { fullName: "Bốn", phone: "0900200000" });
+    await made(otherChurch, { fullName: "Ngoài Hội Thánh", phone: "0900300000" });
+    await made(c, { fullName: "Thân hữu", type: "visitor", membership: null, visitor });
+    const first = await owner.call(`${b}?type=believer&sort=phone&direction=desc&limit=2`);
+    expect(first.status).toBe(200);
+    const tieOrder = [low.id, tied.id].sort().reverse();
+    expect(first.json.data.items.map((item: { id: string }) => item.id)).toEqual([
+      high.id,
+      tieOrder[0],
+    ]);
+    const cursor = first.json.data.nextCursor;
+    expect(cursor).toBeString();
+    const second = await owner.call(
+      `${b}?type=believer&sort=phone&direction=desc&limit=2&cursor=${cursor}`,
+    );
+    expect(second.status).toBe(200);
+    expect(second.json.data.items.map((item: { id: string }) => item.id)).toEqual([
+      tieOrder[1],
+      missing.id,
+    ]);
+    expect(second.json.data.nextCursor).toBeNull();
+    expect(
+      (await owner.call(`${b}?type=believer&sort=phone&direction=asc&cursor=${cursor}`)).status,
+    ).toBe(400);
+    expect(
+      (
+        await owner.call(
+          `${mp(otherChurch.id)}?type=believer&sort=phone&direction=desc&cursor=${cursor}`,
+        )
+      ).status,
+    ).toBe(400);
+    expect((await owner.call(`${b}?sort=unknown`)).status).toBe(400);
+    expect((await owner.call(`${b}?direction=desc`)).status).toBe(400);
+    const search = await owner.call(`${b}?type=visitor&q=Th%C3%A2n`);
+    expect(search.json.data.items.map((item: { fullName: string }) => item.fullName)).toEqual([
+      "Thân hữu",
+    ]);
+  });
+  test("AC01 immutable codes, nullable data, atomic family, safe ledger/audit and exact replay", async () => {
     const c = await church(),
       b = mp(c.id),
       key = crypto.randomUUID(),
@@ -199,15 +240,15 @@ describe("P2.2 real Mongo/HTTP contracts", () => {
     expect(m.age).toBeNull();
     expect(m.assignment.unitIds).toEqual([]);
     expect(m.phone).toBe("0900123456");
-    expect(m.consent.wordingVersion).toBe("member-consent-r1");
+    expect(m.consent).toBeUndefined();
     expect(m.availability).toEqual({
       attendance: "available",
       giving: "not_available",
       qr: "available",
     });
     const stored = await db.db.collection("members").findOne({ _id: new ObjectId(id) });
-    expect(stored?.consent.actorKind).toBe("owner");
-    expect(stored?.consent.actorId).toEqual(stored?.createdBy);
+    expect(stored?.consent).toBeUndefined();
+    expect(stored?.householdRole).toBeUndefined();
     expect(
       await db.db.collection("families").countDocuments({ churchId: new ObjectId(c.id) }),
     ).toBe(1);
@@ -232,23 +273,18 @@ describe("P2.2 real Mongo/HTTP contracts", () => {
     expect(same.id).not.toBe(id);
     expect(same.code).not.toBe(m.code);
   });
-  test("AC01 schema rejects missing consent, forged authority, fake dates and invalid axes without partial writes", async () => {
+  test("AC01 schema rejects forged authority, invalid calendar dates and bad references without partial writes", async () => {
     const c = await church(),
       b = mp(c.id);
     for (const extra of [
-      { consent: false },
       { birthDate: "2025-02-29" },
       { birthDate: "0000-01-01" },
-      { birthDate: "2999-01-01" },
-      { birthDate: "2020-01-01", baptism: { status: "baptized", date: "2019-01-01", place: null } },
-      { baptism: { status: "unknown", date: "2020-01-01", place: null } },
-      { type: "visitor", visitor, membership: "member" },
       { churchId: new ObjectId().toHexString() },
       { code: "TH-123" },
       { familyId: new ObjectId().toHexString() },
       { phone: 90012345 },
-      { phone: "abc" },
-      { assignment: { mode: "auto", unitIds: [new ObjectId().toHexString()] } },
+      { assignment: { unitIds: [new ObjectId().toHexString()] } },
+      { membership: "child" },
     ]) {
       const r = await owner.write(b, body(extra));
       expect(r.status).toBe(422);
@@ -348,7 +384,6 @@ describe("P2.2 real Mongo/HTTP contracts", () => {
       { churchId: c.id },
       { type: "visitor" },
       { familyId: m.familyId },
-      { participation: "deceased" },
     ])
       expect((await owner.write(p, extra, 2)).status).toBe(422);
     expect((await owner.call(p, undefined, "DELETE")).status).toBe(405);
@@ -375,211 +410,213 @@ describe("P2.2 real Mongo/HTTP contracts", () => {
     }
     expect(await db.db.collection("members").countDocuments({ churchId: id })).toBe(1);
   });
-  test("AC04 active catalogue, manual limits, unknown age, auto changes only at explicit intent", async () => {
-    const c = await church(),
-      b = mp(c.id),
-      units = (await owner.call(`${path(c.id)}/units?limit=100`)).json.data.items;
-    const service = (
-      await owner.write(`${path(c.id)}/units`, { kind: "service_ministry", name: "Ban Âm nhạc" })
-    ).json.data.unit;
-    const board = units.find((u: { kind: string }) => u.kind === "board"),
-      area = (await owner.write(`${path(c.id)}/units`, { kind: "area", name: "Khu 1" })).json.data
-        .unit;
-    for (const unitIds of [
-      [board.id],
-      [area.id],
-      [new ObjectId().toHexString()],
-      [service.id, service.id],
-      Array.from({ length: 51 }, () => new ObjectId().toHexString()),
-    ])
-      expect((await owner.write(b, body({ assignment: { mode: "manual", unitIds } }))).status).toBe(
-        422,
-      );
-    const m = await made(c, { birthDate: "2000-01-01" });
-    expect(m.assignment.unitIds).toHaveLength(1);
-    const saved = structuredClone(m.assignment);
-    await db.db
-      .collection("members")
-      .updateOne({ _id: new ObjectId(m.id) }, { $set: { "assignment.asOfDate": "2025-01-01" } });
-    expect((await owner.write(`${b}/${m.id}`, { phone: "00123456" }, 1)).status).toBe(200);
-    const unchanged = (await owner.call(`${b}/${m.id}`)).json.data;
-    expect(unchanged.assignment.unitIds).toEqual(saved.unitIds);
-    expect(unchanged.assignment.asOfDate).toBe("2025-01-01");
-    expect((await owner.write(`${b}/${m.id}`, { birthDate: null }, 2)).json.error.code).toBe(
-      "ASSIGNMENT_CONTEXT_REQUIRED",
+  test("G1-r3 legacy upgrade preserves family, ministry and history, with explicit maintenance authorization", async () => {
+    const c = await church();
+    const legacy = db.client.db(
+      `church_cms_test_upgrade_${crypto.randomUUID().replaceAll("-", "")}`,
     );
-    expect(
-      (
-        await owner.write(
-          `${b}/${m.id}`,
-          { birthDate: null, assignmentContext: { settingsVersion: 1, asOfDate: today() } },
-          2,
-        )
-      ).status,
-    ).toBe(200);
-    expect((await owner.call(`${b}/${m.id}`)).json.data.assignment.unitIds).toEqual([]);
-    const manual = await made(c, { assignment: { mode: "manual", unitIds: [service.id] } });
-    expect(manual.assignment.unitIds).toEqual([service.id]);
-    expect(
-      (
-        await owner.write(
-          `${path(c.id)}/units/${service.id}/status`,
-          { status: "inactive", reason: "Synthetic stop" },
-          1,
-        )
-      ).status,
-    ).toBe(200);
-    expect((await owner.write(`${b}/${manual.id}`, { phone: "09876543" }, 1)).status).toBe(200);
-    expect((await owner.call(`${b}/${manual.id}`)).json.data.units[0].status).toBe("inactive");
-    expect(
-      (await owner.write(b, body({ assignment: { mode: "manual", unitIds: [service.id] } }))).json
-        .error.code,
-    ).toBe("UNIT_NOT_AVAILABLE");
-    expect(
-      (await owner.write(b, body({ assignmentContext: { settingsVersion: 2, asOfDate: today() } })))
-        .status,
-    ).toBe(412);
-    expect(
-      (
-        await owner.write(
-          b,
-          body({ assignmentContext: { settingsVersion: 1, asOfDate: "2025-01-01" } }),
-        )
-      ).status,
-    ).toBe(412);
-  });
-  test("AC01/04 family links, unique head race, inactive area and cross-tenant catalogue", async () => {
-    const c = await church(),
-      f = await church(),
-      b = mp(c.id),
-      area = (await owner.write(`${path(c.id)}/units`, { kind: "area", name: "Khu A" })).json.data
-        .unit,
-      foreignArea = (await owner.write(`${path(f.id)}/units`, { kind: "area", name: "Khu khác" }))
-        .json.data.unit;
-    const m = await made(c, { family: { kind: "new", areaId: area.id } }),
-      child = await made(c, {
-        fullName: "Con synthetic",
-        householdRole: "child",
-        family: { kind: "existing", id: m.familyId },
+    try {
+      await initialize(legacy);
+      const group = (await owner.call(`${path(c.id)}/units?kind=age_ministry`)).json.data.items[0];
+      const m = await made(c, {
+        assignment: { unitIds: [group.id] },
+        baptism: { status: "not_baptized", date: null, place: null },
       });
-    expect(child.familyId).toBe(m.familyId);
-    expect(child.family.areaId).toBe(area.id);
-    expect((await owner.call(`${b}/${m.id}`)).json.data.familyMembers.items[0].id).toBe(child.id);
-    expect(
-      (await owner.write(b, body({ family: { kind: "existing", id: m.familyId } }))).json.error
-        .code,
-    ).toBe("FAMILY_HEAD_EXISTS");
-    const noHead = await made(c, { householdRole: "other" }),
-      payload = body({ family: { kind: "existing", id: noHead.familyId } }),
-      r = await Promise.all([owner.write(b, payload), other.write(b, payload)]);
-    expect(r.map((x) => x.status).sort()).toEqual([201, 409]);
-    expect(
-      (await owner.write(b, body({ family: { kind: "new", areaId: foreignArea.id } }))).json.error
-        .code,
-    ).toBe("UNIT_NOT_AVAILABLE");
-    await owner.write(
-      `${path(c.id)}/units/${area.id}/status`,
-      { status: "inactive", reason: "Đóng khu" },
+      const source = await db.db.collection("members").findOne({ _id: new ObjectId(m.id) });
+      const event = await db.db
+        .collection("member_history")
+        .findOne({ memberId: new ObjectId(m.id) });
+      if (!source || !event) throw new Error("Missing legacy fixture");
+      const members = legacy.collection("members");
+      await members.createIndex(
+        { churchId: 1, familyId: 1, householdRole: 1 },
+        {
+          name: "family_head_unique",
+          unique: true,
+          partialFilterExpression: { householdRole: "head" },
+        },
+      );
+      await members.insertOne(
+        {
+          ...source,
+          membership: "preparatory",
+          householdRole: "head",
+          consent: { confirmed: true },
+          assignment: { ...source.assignment, mode: "auto", asOfDate: today() },
+          convertedOn: today(),
+        },
+        { bypassDocumentValidation: true },
+      );
+      await legacy.collection("member_history").insertOne(event);
+      await expect(initialize(legacy)).rejects.toThrow("--upgrade-workbook-profiles");
+      await initialize(legacy, { upgradeWorkbookProfiles: true });
+      const migrated = await members.findOne({ _id: source._id });
+      expect(migrated).toMatchObject({
+        familyId: source.familyId,
+        membership: "not_baptized",
+        assignment: { unitIds: source.assignment.unitIds },
+      });
+      expect(migrated?.householdRole).toBeUndefined();
+      expect(migrated?.convertedOn).toBeUndefined();
+      expect(migrated?.consent).toBeUndefined();
+      expect(migrated?.assignment).toEqual(source.assignment);
+      expect(await legacy.collection("member_history").findOne({ _id: event._id })).toEqual(event);
+      expect((await members.listIndexes().toArray()).map((index) => index.name)).not.toContain(
+        "family_head_unique",
+      );
+      await initialize(legacy);
+    } finally {
+      await legacy.dropDatabase();
+    }
+  });
+  test("G1-r3 creates sparse rows without configuration or administrative fields", async () => {
+    const c = await church(false);
+    const b = mp(c.id);
+    const created = await owner.write(b, { type: "believer", fullName: "Hồ sơ chỉ có tên" });
+    expect(created.status).toBe(201);
+    const p = `${b}/${created.json.data.member.id}`;
+    const m = (await owner.call(p)).json.data;
+    expect(m.family.id).toBeNull();
+    expect(m.familyMembers.items).toEqual([]);
+    expect(m.membership).toBeNull();
+    expect(m.assignment).toEqual({ unitIds: [] });
+    expect(m.consent).toBeUndefined();
+    expect(m.householdRole).toBeUndefined();
+    const saved = await owner.write(
+      p,
+      {
+        birthDate: "2038-01-01",
+        phone: "0900 máy lẻ 2",
+        baptism: { status: "unknown", date: "2026-01-01", place: "Nhà nguyện" },
+      },
       1,
     );
-    expect(
-      (
-        await owner.write(
-          b,
-          body({ family: { kind: "existing", id: m.familyId }, householdRole: "other" }),
-        )
-      ).status,
-    ).toBe(422);
-    expect((await owner.write(`${b}/${m.id}`, { phone: "00123456" }, 1)).status).toBe(200);
-    expect((await owner.call(`${b}/${m.id}`)).json.data.family.areaStatus).toBe("inactive");
-    const families = (await owner.call(`${base(c.id)}/families?q=${m.family.code}`)).json.data;
-    expect(families.items[0].headName).toBe(m.fullName);
+    expect(saved.status).toBe(200);
+    expect((await owner.call(p)).json.data).toMatchObject({
+      birthDate: "2038-01-01",
+      age: null,
+      phone: "0900 máy lẻ 2",
+      baptism: { status: "unknown", date: "2026-01-01", place: "Nhà nguyện" },
+    });
+    expect((await owner.call(`${b}?sort=baptismDate`)).status).toBe(200);
   });
-  test("AC05 visitor stage/conversion retains identity, snapshots and nullable dates; no class or account binding", async () => {
-    const c = await church(),
-      b = mp(c.id),
-      care = await made(c),
-      m = await made(c, {
-        type: "visitor",
-        membership: null,
-        visitor: { ...visitor, caregiverId: care.id },
-      }),
-      p = `${b}/${m.id}`;
-    expect(m.caregiverName).toBe(care.fullName);
+  test("G1-r3 age and service ministries are explicit and unaffected by edits to birth date", async () => {
+    const c = await church();
+    const b = mp(c.id);
+    const unitPath = `${path(c.id)}/units`;
+    const group = (await owner.write(unitPath, { kind: "age_ministry", name: "Ban sinh hoạt mới" }))
+      .json.data.unit;
+    const service = (await owner.write(unitPath, { kind: "service_ministry", name: "Ban Âm nhạc" }))
+      .json.data.unit;
+    const area = (await owner.write(unitPath, { kind: "area", name: "Khu vực" })).json.data.unit;
+    expect(
+      (await owner.write(b, body({ assignment: { unitIds: [area.id] } }))).json.error.code,
+    ).toBe("UNIT_NOT_AVAILABLE");
+    const m = await made(c, {
+      birthDate: "2000-01-01",
+      assignment: { unitIds: [group.id, service.id] },
+    });
+    expect(await owner.write(`${b}/${m.id}`, { birthDate: null }, 1)).toMatchObject({
+      status: 200,
+    });
+    expect((await owner.call(`${b}/${m.id}`)).json.data.assignment).toEqual({
+      unitIds: [group.id, service.id],
+    });
     expect(
       (
         await owner.write(
-          `${p}/visitor-stage`,
-          { stage: "exploring", believedOn: null, reason: "Đã gặp" },
+          `${unitPath}/${service.id}/status`,
+          { status: "inactive", reason: "Synthetic" },
           1,
         )
       ).status,
     ).toBe(200);
-    const key = crypto.randomUUID(),
-      payload = { effectiveOn: today(), believedOn: null, reason: "Xác nhận tin Chúa" };
-    const headers = { "idempotency-key": key, "if-match": '"2"' };
-    const converted = await owner.call(`${p}/conversion`, payload, "POST", headers);
-    expect(converted.status).toBe(200);
-    expect((await owner.call(`${p}/conversion`, payload, "POST", headers)).json.meta.replayed).toBe(
+    expect(
+      (await owner.write(`${b}/${m.id}`, { assignment: { unitIds: [service.id] } }, 2)).status,
+    ).toBe(200);
+    expect(
+      (await owner.write(b, body({ assignment: { unitIds: [service.id] } }))).json.error.code,
+    ).toBe("UNIT_NOT_AVAILABLE");
+    for (const sort of ["ageMinistries", "serviceMinistries", "caregiver"])
+      expect((await owner.call(`${b}?sort=${sort}&direction=desc&limit=1`)).status).toBe(200);
+  });
+  test("G1-r3 named families, area and optional links work across concurrent creates and edits", async () => {
+    const c = await church(),
+      otherChurch = await church(),
+      b = mp(c.id);
+    const area = (await owner.write(`${path(c.id)}/units`, { kind: "area", name: "Khu A" })).json
+      .data.unit;
+    const foreign = (await made(otherChurch)).familyId;
+    const m = await made(c, { family: { kind: "new", name: "Nhà An", areaId: area.id } });
+    const payload = body({ family: { kind: "existing", id: m.familyId } });
+    const joined = await Promise.all([owner.write(b, payload), other.write(b, payload)]);
+    expect(joined.map((x) => x.status)).toEqual([201, 201]);
+    expect((await owner.call(`${b}/${m.id}`)).json.data.familyMembers.items).toHaveLength(2);
+    const families = (await owner.call(`${base(c.id)}/families?q=${encodeURIComponent("Nhà An")}`))
+      .json.data;
+    expect(families.items[0]).toMatchObject({ id: m.familyId, name: "Nhà An", areaId: area.id });
+    expect(
+      (await owner.write(`${b}/${m.id}`, { family: { kind: "existing", id: foreign } }, 1)).json
+        .error.code,
+    ).toBe("FAMILY_NOT_FOUND");
+    expect((await owner.write(`${b}/${m.id}`, { family: null }, 1)).status).toBe(200);
+    expect((await owner.call(`${b}/${m.id}`)).json.data.family.id).toBeNull();
+    expect(
+      (await owner.write(`${b}/${m.id}`, { family: { kind: "existing", id: m.familyId } }, 2))
+        .status,
+    ).toBe(200);
+    for (const sort of ["family", "area"])
+      expect((await owner.call(`${b}?sort=${sort}&direction=asc&limit=1`)).status).toBe(200);
+  });
+  test("G1-r3 conversion keeps links and identity without stage, date or reason requirements", async () => {
+    const c = await church(),
+      b = mp(c.id),
+      care = await made(c);
+    const m = await made(c, {
+      type: "visitor",
+      membership: null,
+      visitor: { ...visitor, caregiverId: care.id },
+    });
+    const p = `${b}/${m.id}`;
+    const headers = { "idempotency-key": crypto.randomUUID(), "if-match": '"1"' };
+    expect((await owner.call(`${p}/conversion`, {}, "POST", headers)).status).toBe(200);
+    expect((await owner.call(`${p}/conversion`, {}, "POST", headers)).json.meta.replayed).toBe(
       true,
     );
     const after = (await owner.call(p)).json.data;
-    expect(after.id).toBe(m.id);
-    expect(after.code).toBe(m.code);
-    expect(after.type).toBe("believer");
-    expect(after.membership).toBe("preparatory");
-    expect(after.visitor.stage).toBe("believed");
-    expect(after.visitor.believedOn).toBeNull();
-    expect(after.familyId).toBe(m.familyId);
-    expect(
-      (
-        await owner.write(
-          `${p}/visitor-stage`,
-          { stage: "new", believedOn: null, reason: "Sai loại" },
-          3,
-        )
-      ).json.error.code,
-    ).toBe("NOT_A_VISITOR");
-    const h = (await owner.call(`${p}/history`)).json.data.items;
-    expect(h.map((x: { event: string }) => x.event)).toEqual([
+    expect(after).toMatchObject({
+      id: m.id,
+      code: m.code,
+      type: "believer",
+      membership: "not_baptized",
+      familyId: m.familyId,
+      caregiverName: care.fullName,
+      visitor: { believedOn: null },
+    });
+    expect(after.visitor.stage).toBeUndefined();
+    expect(after.convertedOn).toBeUndefined();
+    const history = (await owner.call(`${p}/history`)).json.data.items;
+    expect(history.map((x: { event: string }) => x.event)).toEqual([
       "conversion_changed",
-      "visitor_stage_changed",
       "created",
     ]);
-    expect(h[0].before.type).toBe("visitor");
-    expect(h[0].after.type).toBe("believer");
-    expect(h[0].changedFields.sort()).toEqual(["convertedOn", "membership", "type", "visitor"]);
+    expect(history[0].before.type).toBe("visitor");
+    expect(history[0].changedFields.sort()).toEqual(["membership", "type"]);
     expect(
-      await db.db
-        .collection("accounts")
-        .countDocuments({ churchId: new ObjectId(c.id), subjectMemberId: new ObjectId(m.id) }),
+      await db.db.collection("accounts").countDocuments({ subjectMemberId: new ObjectId(m.id) }),
     ).toBe(0);
     expect(await db.db.listCollections({ name: "baptism_enrolments" }).toArray()).toHaveLength(0);
+    const saved = await owner.write(p, { membership: "excommunicated" }, 2);
+    expect(saved.status).toBe(200);
+    expect((await owner.call(p)).json.data.membership).toBe("excommunicated");
   });
-  test("AC06 lifecycle reason/effective day/nullable event, default hides historical, explicit restoration", async () => {
+  test("G1-r3 participation can be recorded without a reason or event date", async () => {
     const c = await church(),
       m = await made(c),
       b = mp(c.id),
       p = `${b}/${m.id}`;
-    expect(
-      (
-        await owner.write(
-          `${p}/participation`,
-          { status: "deceased", effectiveOn: today(), eventDate: null, reason: "" },
-          1,
-        )
-      ).status,
-    ).toBe(422);
     for (const [index, status] of ["long_absent", "transferred", "deceased", "active"].entries()) {
-      expect(
-        (
-          await owner.write(
-            `${p}/participation`,
-            { status, effectiveOn: today(), eventDate: null, reason: `Synthetic ${status}` },
-            index + 1,
-          )
-        ).status,
-      ).toBe(200);
+      expect((await owner.write(`${p}/participation`, { status }, index + 1)).status).toBe(200);
       expect((await owner.call(`${b}?q=${m.code}`)).json.data.items).toHaveLength(
         ["active", "long_absent"].includes(status) ? 1 : 0,
       );
@@ -589,9 +626,12 @@ describe("P2.2 real Mongo/HTTP contracts", () => {
     }
     const h = (await owner.call(`${p}/history`)).json.data.items;
     expect(h).toHaveLength(5);
-    expect(h[0].before.participation).toBe("deceased");
-    expect(h[0].after.participation).toBe("active");
-    expect(h[0].eventDate).toBeNull();
+    expect(h[0]).toMatchObject({
+      before: { participation: "deceased" },
+      after: { participation: "active" },
+      eventDate: null,
+      reason: null,
+    });
   });
   test("AC02 scoped keyset, summaries use same filters, word/code/phone search, family/area/unit and validation", async () => {
     const c = await church(),
@@ -635,7 +675,7 @@ describe("P2.2 real Mongo/HTTP contracts", () => {
       "limit=0",
       "limit=101",
       "limit=no",
-      "sort=phone",
+      "sort=householdRole",
       "type=admin",
       "birthday=month:13",
       "familyId=no",
@@ -847,7 +887,6 @@ describe("P2.2 real Mongo/HTTP contracts", () => {
         fullName: `Synthetic ${i}`,
         nameKey: `synthetic ${i}`,
         nameTokens: [`synthetic ${i}`],
-        householdRole: "other",
       })),
     );
     const page = await owner.call(`${b}?limit=100`);

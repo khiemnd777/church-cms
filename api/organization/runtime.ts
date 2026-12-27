@@ -59,8 +59,7 @@ interface Appointment {
   fullName: string;
   position: "secretary" | "treasurer" | "deacon";
 }
-export interface BoardTerm
-  extends Omit<Settings, "unitType" | "customUnitLabel" | "defaultAssignmentMode"> {
+export interface BoardTerm extends Omit<Settings, "unitType" | "customUnitLabel"> {
   churchId: ObjectId;
   label: string;
   startOn: string | null;

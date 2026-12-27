@@ -1,0 +1,13 @@
+# Bài học triển khai Church CMS
+
+Agent tra mục lục này trước khi lập kế hoạch hoặc bắt đầu task chỉ đọc, rồi mở các note có dấu hiệu khớp với công việc. Khi phạm vi thay đổi đáng kể, tra lại. Quy tắc bắt buộc nằm trong [AGENTS.md](../../AGENTS.md).
+
+| Mã | Dấu hiệu áp dụng | Trạng thái | Retro note |
+| --- | --- | --- | --- |
+| RETRO-WORKBOOK-001 | Khung sửa riêng ô trên desktop, chiều rộng vùng nhập, icon báo lỗi/Hoàn tác hoặc tooltip trong Bảng tính | Áp dụng | [Diện tích vùng nhập khi sửa ô](workbook-inline-editor.md) |
+
+- **Áp dụng** — Đưa bài học vào kế hoạch và phép kiểm của task phù hợp. Khi bàn giao, nêu mã, phép kiểm và kết quả thực tế.
+- **Tham khảo** — Dùng bằng chứng để điều tra hoặc cân nhắc đề xuất. Áp dụng yêu cầu và chuẩn hiện hành của repo.
+- **Đã thay thế** — Giữ lịch sử và theo liên kết đến note kế nhiệm.
+
+Khi ghi retro mới, dùng [skill retro](../../.agents/skills/retro/SKILL.md). Mỗi note có mã ổn định và nguồn kiểm được. Thêm hoặc cập nhật dòng mục lục cùng lượt ghi note.

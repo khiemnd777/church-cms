@@ -73,6 +73,7 @@ export const caseDto = (c: VisitCase) => ({
   description: c.description,
   priority: c.priority,
   plannedOn: c.plannedOn,
+  plannedTime: c.plannedTime ?? null,
   assigneeId: c.assigneeId?.toHexString() ?? null,
   assignee: c.assigneeSnapshot,
   entryCount: c.entryCount,

@@ -18,7 +18,7 @@ export function anniversary(birthDate: string, year: number) {
   return validDay(day) ? day : `${year}-03-01`;
 }
 export function ageOn(birthDate: string | null, today: string): number | null {
-  if (!birthDate) return null;
+  if (!birthDate || birthDate > today) return null;
   const year = Number(today.slice(0, 4));
   return year - Number(birthDate.slice(0, 4)) - (today < anniversary(birthDate, year) ? 1 : 0);
 }

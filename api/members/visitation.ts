@@ -20,7 +20,7 @@ export class VisitationMembers {
           code: m.code,
           fullName: m.fullName,
           phone: m.phone,
-          familyId: m.familyId.toHexString(),
+          familyId: m.familyId?.toHexString() ?? null,
           version: m.version,
           available: ["active", "long_absent"].includes(m.participation),
         }

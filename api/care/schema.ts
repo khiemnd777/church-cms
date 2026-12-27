@@ -27,7 +27,7 @@ export const careSchemas = {
   care_signals: object({
     ...common,
     kind: { enum: ["new_believer", "illness", "bereavement"] },
-    occurredOn: text,
+    occurredOn: nullable,
     summary: nullable,
     state: { enum: ["open", "ended"] },
   }),
@@ -44,7 +44,7 @@ export const careSchemas = {
         type: { enum: ["attendance", "belief", "signal"] },
         id: text,
         version: integer,
-        day: text,
+        day: nullable,
         summary: nullable,
       }),
     },

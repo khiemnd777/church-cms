@@ -13,20 +13,16 @@ export const personInput = z.discriminatedUnion("source", [
     birthDate: daySchema.nullable(),
   }),
 ]);
-const linked = z.strictObject({
-  source: z.literal("member"),
-  memberId: idSchema.transform((id) => id.toLowerCase()),
-});
 export const payloadInput = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("baptism"),
-    person: linked,
+    person: personInput,
     officiant: personInput.nullable(),
     place: text(200).nullable(),
   }),
   z.strictObject({
     kind: z.literal("dedication"),
-    child: linked,
+    child: personInput,
     parents: z
       .array(
         z.strictObject({ role: z.enum(["father", "mother", "guardian"]), person: personInput }),
@@ -37,15 +33,15 @@ export const payloadInput = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("marriage"),
-    groom: personInput,
-    bride: personInput,
+    groom: personInput.nullable(),
+    bride: personInput.nullable(),
     officiant: personInput.nullable(),
     place: text(200).nullable(),
     announcements: z
       .array(
         z.strictObject({
-          date: daySchema,
-          state: z.enum(["planned", "announced", "cancelled"]),
+          date: daySchema.nullable(),
+          state: z.enum(["planned", "announced", "cancelled"]).nullable(),
           note: text(500).nullable(),
         }),
       )
@@ -53,7 +49,7 @@ export const payloadInput = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("funeral"),
-    person: linked,
+    person: personInput,
     deathOn: daySchema.nullable(),
     age: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
     place: text(200).nullable(),
@@ -65,12 +61,14 @@ export const payloadInput = z.discriminatedUnion("kind", [
     count: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
   }),
 ]);
-export const recordInput = z.strictObject({
-  payload: payloadInput,
-  date: daySchema.nullable(),
-  historical: z.boolean(),
-  note: text(1000).nullable(),
-});
+export const recordInput = z
+  .strictObject({
+    payload: payloadInput,
+    date: daySchema.nullable(),
+    historical: z.boolean().optional(),
+    note: text(1000).nullable(),
+  })
+  .transform(({ payload, date, note }) => ({ payload, date, note }));
 export const commandInput = z.strictObject({
   record: recordInput,
   state: z.enum(["draft", "planned", "recorded", "void"]),

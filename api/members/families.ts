@@ -14,9 +14,8 @@ export const familyPerson = (m: Member, today: string) => ({
   code: m.code,
   fullName: m.fullName,
   age: ageOn(m.birthDate, today),
-  householdRole: m.householdRole,
   participation: m.participation,
-  familyId: m.familyId.toHexString(),
+  familyId: m.familyId?.toHexString() ?? null,
   version: m.version,
 });
 type Append = (
@@ -88,31 +87,11 @@ export class FamilyMembers {
         { session: tx },
       )
       .toArray();
-    const heads = await this.rows
-      .find(
-        { churchId, familyId: { $in: ids }, householdRole: "head" },
-        {
-          session: tx,
-          projection: { _id: 1, familyId: 1, fullName: 1, participation: 1, version: 1 },
-        },
-      )
-      .toArray();
     return ids.map((id) => {
       const r = rows.find((r) => r._id.equals(id));
       return {
         id: id.toHexString(),
         count: r?.count ?? 0,
-        head: (() => {
-          const h = heads.find((h) => h.familyId.equals(id));
-          return h
-            ? {
-                id: h._id.toHexString(),
-                fullName: h.fullName,
-                participation: h.participation,
-                version: h.version,
-              }
-            : null;
-        })(),
         people: r?.people.map((m) => familyPerson(m, today)) ?? [],
       };
     });
@@ -147,19 +126,20 @@ export class FamilyMembers {
     command: Exclude<FamilyCommand, { kind: "area" }>,
     tx?: ClientSession,
   ) {
-    const moves = "moves" in command ? command.moves : [],
-      roles = command.roleChanges,
-      all = [...moves, ...roles];
-    requireCondition(all.length <= 100, 422, "FAMILY_COMMAND_LIMIT");
+    const moves = command.moves;
+    requireCondition(moves.length <= 100, 422, "FAMILY_COMMAND_LIMIT");
     requireCondition(
-      new Set(all.map((c) => c.id.toLowerCase())).size === all.length,
+      new Set(moves.map((c) => c.id.toLowerCase())).size === moves.length,
       422,
       "VALIDATION_FAILED",
     );
     const rows = await this.rows
-      .find({ churchId: g.churchId, _id: { $in: all.map((c) => objectId(c.id)) } }, { session: tx })
+      .find(
+        { churchId: g.churchId, _id: { $in: moves.map((c) => objectId(c.id)) } },
+        { session: tx },
+      )
       .toArray();
-    requireCondition(rows.length === all.length, 404, "NOT_FOUND");
+    requireCondition(rows.length === moves.length, 404, "NOT_FOUND");
     const summaries = await this.summary(
         g.churchId,
         [source._id, ...(target ? [target._id] : [])],
@@ -171,70 +151,29 @@ export class FamilyMembers {
       requireCondition(sourceCount <= 100, 422, "FAMILY_COMMAND_LIMIT");
       requireCondition(moves.length === sourceCount, 412, "VERSION_CONFLICT");
     }
-    const heads = await this.rows
-      .find(
-        {
-          churchId: g.churchId,
-          familyId: { $in: [source._id, ...(target ? [target._id] : [])] },
-          householdRole: "head",
-        },
-        { session: tx },
-      )
-      .toArray();
-    const changed = all.flatMap((c) => {
-      const old = rows.find((m) => m._id.equals(objectId(c.id))) as Member,
-        isMove = moves.includes(c);
-      requireCondition(old.version === c.version, 412, "VERSION_CONFLICT");
-      requireCondition(
-        isMove
-          ? old.familyId.equals(source._id)
-          : old.familyId.equals(source._id) || (!!target && old.familyId.equals(target._id)),
-        422,
-        "FAMILY_MEMBER_MISMATCH",
-      );
-      const familyId = isMove ? (target as Family)._id : old.familyId;
-      if (c.role === "head" && (old.householdRole !== "head" || !familyId.equals(old.familyId)))
-        requireCondition(
-          ["active", "long_absent"].includes(old.participation),
-          422,
-          "MEMBER_NOT_CURRENT",
-        );
-      requireCondition(
-        !old.birthDate || command.effectiveOn >= old.birthDate,
-        422,
-        "VALIDATION_FAILED",
-      );
-      if (old.familyId.equals(familyId) && old.householdRole === c.role) return [];
+    requireCondition(target, 404, "FAMILY_NOT_FOUND");
+    const changed = moves.map((c) => {
+      const old = rows.find((m) => m._id.equals(objectId(c.id)));
+      requireCondition(old && old.version === c.version, 412, "VERSION_CONFLICT");
+      requireCondition(old.familyId?.equals(source._id), 422, "FAMILY_MEMBER_MISMATCH");
       const m: Member = {
         ...old,
-        familyId,
-        householdRole: c.role,
+        familyId: target._id,
         version: old.version + 1,
         writeFence: old.writeFence + 1,
         updatedAt: this.now(),
         updatedBy: g.actorId,
       };
-      return [{ old, m }];
+      return { old, m };
     });
-    const finalHeads = [
-      ...heads.filter((h) => !changed.some((c) => c.old._id.equals(h._id))),
-      ...changed.filter((c) => c.m.householdRole === "head").map((c) => c.m),
-    ];
-    requireCondition(
-      new Set(finalHeads.map((h) => h.familyId.toHexString())).size === finalHeads.length,
-      409,
-      "FAMILY_HEAD_EXISTS",
-    );
     requireCondition(changed.length > 0 || command.kind === "merge", 422, "NO_CHANGES");
     const links: LinkChange[] = changed.map((c) => ({
       id: c.m._id.toHexString(),
       fullName: c.m.fullName,
-      fromCode: c.old.familyId.equals(source._id) ? source.code : target?.code,
-      toCode: c.m.familyId.equals(source._id) ? source.code : target?.code,
-      fromFamilyId: c.old.familyId.toHexString(),
-      toFamilyId: c.m.familyId.toHexString(),
-      fromRole: c.old.householdRole,
-      toRole: c.m.householdRole,
+      fromCode: source.code,
+      toCode: target.code,
+      fromFamilyId: source._id.toHexString(),
+      toFamilyId: target._id.toHexString(),
     }));
     return {
       changes: changed.map((c) => ({
@@ -244,31 +183,13 @@ export class FamilyMembers {
         code: c.m.code,
       })),
       links,
-      sourceBefore: {
-        count: sourceCount,
-        head: heads.find((m) => m.familyId.equals(source._id))?.fullName ?? null,
-      },
-      targetBefore: target
-        ? {
-            count: targetCount,
-            head: heads.find((m) => m.familyId.equals(target._id))?.fullName ?? null,
-          }
-        : null,
-      source: {
-        count: sourceCount - moves.length,
-        head: finalHeads.find((m) => m.familyId.equals(source._id))?.fullName ?? null,
-      },
-      target: target
-        ? {
-            count: targetCount + moves.length,
-            head: finalHeads.find((m) => m.familyId.equals(target._id))?.fullName ?? null,
-          }
-        : null,
+      sourceBefore: { count: sourceCount },
+      targetBefore: { count: targetCount },
+      source: { count: sourceCount - moves.length },
+      target: { count: targetCount + moves.length },
       apply: async (session: ClientSession, op: ObjectId, requestId: string) => {
         requireCondition(session === tx, 500, "DEPENDENCY_UNAVAILABLE");
-        for (const c of changed.sort(
-          (a, b) => Number(a.m.householdRole === "head") - Number(b.m.householdRole === "head"),
-        )) {
+        for (const c of changed) {
           const r = await this.rows.replaceOne(
             {
               _id: c.old._id,
@@ -286,11 +207,11 @@ export class FamilyMembers {
             g,
             c.old,
             c.m,
-            c.old.familyId.equals(c.m.familyId) ? "household_role_changed" : "family_changed",
-            c.old.familyId.equals(c.m.familyId) ? ["householdRole"] : ["familyId", "householdRole"],
-            command.effectiveOn,
+            "family_changed",
+            ["familyId"],
+            command.effectiveOn ?? businessDay(this.now()),
             null,
-            command.reason,
+            command.reason ?? null,
             session,
             op,
             requestId,

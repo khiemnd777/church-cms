@@ -25,6 +25,7 @@ export function AccountSubjectPicker({
   detach,
   canAttach,
   onError,
+  showCode = true,
 }: {
   churchId: string;
   accountId: string;
@@ -34,6 +35,7 @@ export function AccountSubjectPicker({
   detach: boolean;
   canAttach: boolean;
   onError: (error: unknown) => void;
+  showCode?: boolean;
 }) {
   const [q, setQ] = useState(""),
     [cursor, setCursor] = useState<string | null>(null),
@@ -74,7 +76,8 @@ export function AccountSubjectPicker({
           <p>
             Hồ sơ đã liên kết:{" "}
             <strong>
-              {page.current.fullName} · {page.current.code}
+              {page.current.fullName}
+              {showCode && ` · ${page.current.code}`}
             </strong>
           </p>
           <Badge tone={page.current.eligible ? "good" : "warn"}>
@@ -98,8 +101,8 @@ export function AccountSubjectPicker({
           </Field>
           {selected && (
             <Feedback>
-              Đã chọn: {selected.fullName} · {selected.code} · Ngày sinh:{" "}
-              {selected.birthDate ?? "Chưa có"}
+              Đã chọn: {selected.fullName}
+              {showCode && ` · ${selected.code}`} · Ngày sinh: {selected.birthDate ?? "Chưa có"}
             </Feedback>
           )}
           {page && !page.items.length && <EmptyState message="Không tìm thấy tín hữu phù hợp." />}
@@ -112,7 +115,8 @@ export function AccountSubjectPicker({
                   aria-pressed={selected?.id === item.id}
                   onClick={() => onSelect(item)}
                 >
-                  {item.fullName} · {item.code} · {item.birthDate ?? "Chưa có ngày sinh"}
+                  {item.fullName}
+                  {showCode && ` · ${item.code}`} · {item.birthDate ?? "Chưa có ngày sinh"}
                 </Button>
               ))}
             </Stack>

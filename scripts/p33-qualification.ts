@@ -82,7 +82,7 @@ try {
       {
         $set: {
           type: "believer",
-          membership: "preparatory",
+          membership: "not_baptized",
           participation: "active",
           baptism: { status: "not_baptized", date: null, place: null },
         },

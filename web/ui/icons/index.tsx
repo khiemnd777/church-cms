@@ -158,6 +158,20 @@ const paths = {
       <path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15" />
     </>
   ),
+  pencil: <path d="M4 16.5 16.5 4 20 7.5 7.5 20H4v-3.5ZM14.5 6l3.5 3.5" />,
+  upload: <path d="M12 17V3m-5 5 5-5 5 5M4 16v5h16v-5" />,
+  download: <path d="M12 3v14m-5-5 5 5 5-5M4 16v5h16v-5" />,
+  grip: <path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" />,
+  more: <path d="M5 12h.01M12 12h.01M19 12h.01" />,
+  up: <path d="M12 20V4m-6 6 6-6 6 6" />,
+  undo: <path d="M8 6l-5 5 5 5m-5-5h11a5 5 0 0 1 0 10h-2" />,
+  cellAlert: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v4.5m0 3.2h.01" />
+    </>
+  ),
+  down: <path d="M12 4v16m-6-6 6 6 6-6" />,
 } as const;
 export type IconName = keyof typeof paths | "menu" | "logout" | "back" | "arrow" | "close";
 export function Icon({ name, ...props }: { name: IconName } & SVGProps<SVGSVGElement>) {

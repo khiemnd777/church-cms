@@ -9,11 +9,10 @@ describe("P4.5 strict commands", () => {
     if (b.action !== "create") throw Error();
     for (const extra of [{ actorId: "x" }, { visibility: "pastoral" }, { episodeActive: true }])
       expect(signalInput.safeParse({ ...b, ...extra }).success).toBe(false);
-    for (const fields of [
-      { occurredOn: null },
-      { occurredOn: "2026-02-30" },
-      { summary: "x".repeat(501) },
-    ])
+    expect(signalInput.safeParse({ ...b, fields: { ...b.fields, occurredOn: null } }).success).toBe(
+      true,
+    );
+    for (const fields of [{ occurredOn: "2026-02-30" }, { summary: "x".repeat(501) }])
       expect(signalInput.safeParse({ ...b, fields: { ...b.fields, ...fields } }).success).toBe(
         false,
       );

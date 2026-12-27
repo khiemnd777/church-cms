@@ -4,6 +4,18 @@
 
 P7.4 OCR sổ Báp-têm được hoãn theo quyết định của Khiêm. 74-01 chờ khi có nhu cầu mở lại. P7.5 nhắc thăm viếng và chúc sinh nhật cũng được hoãn vì cần chuẩn bị ngân sách và hạ tầng gửi ngoài. Nhắc lại hai mục khi rà soát roadmap P7/P8. [Note P7.4](tasks/CHURCH-P7.4.md#quyết-định-hoãn-p74) · [Note P7.5](tasks/CHURCH-P7.md#p75--nhắc-ngoài-và-lời-chúc-sinh-nhật).
 
+## Roadmap bảng tính Church CMS
+
+Kiểu Theo roadmap mới, không thuộc P0–P8. Khiêm duyệt kế hoạch, bản phác desktop/mobile và mở gói 1. Hoàn tất mã và kết nối thật trước khi chạy kiểm tra UI.
+
+| Gói | Kết quả nghiệm thu | Điểm dừng |
+|---|---|---|
+| Gói 1 · Bảng tính và hai sheet hồ sơ | Profile Thuộc viên và Profile Thân hữu dùng Members. Tìm trong cả hai sheet. Nhập tại chỗ, thêm dòng, sắp xếp toàn tập, kéo thả và ghim desktop, sửa từng dòng mobile, CSV/XLSX. | Khiêm nghiệm thu gói 1 và cho mở gói 2. |
+| Gói 2 · Chăm sóc, Lễ nghi, Hôn phối, Tang lễ | Chăm sóc gồm ca và lần thăm, nhu cầu và gợi ý. Lễ nghi gồm Báp-têm, Dâng con và Tiệc Thánh. Hôn phối và Tang lễ có sheet riêng. Bản xem trước cột và quy tắc lưu được chốt khi mở gói 2. | Khiêm nghiệm thu gói 2 và cho mở gói 3. |
+| Gói 3 · Users | Tài khoản theo quyền Owner trong Hội Thánh đã chọn. Nhập/xuất các trường được phép theo luồng xác nhận quản trị. | Khiêm nghiệm thu toàn bộ bảng tính. |
+
+[Phạm vi và bằng chứng Bảng tính](tasks/CHURCH-WORKBOOK.md). Trạng thái hiện hành ở [project-state](project-state.md).
+
 ## P7.4-plan-r2 — Chất lượng OCR local
 
 Khiêm duyệt [kế hoạch bổ sung 74-01](tasks/CHURCH-P7.4.md#p74-plan-r2--kế-hoạch-bổ-sung-74-01-đã-duyệt) với tập nghiệm thu độc lập 28 trang hỗn hợp. Giữ ngưỡng r1. Khiêm chốt nguồn người viết phiếu hư cấu trước khi đo. Bàn giao 74-01 rồi dừng trước P7.5.

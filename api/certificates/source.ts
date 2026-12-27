@@ -81,9 +81,11 @@ export class CertificateSources {
       memberIds.push(member.id);
       const membership =
         member.membership &&
-        { member: "Tín hữu chính thức", preparatory: "Tín hữu dự bị", child: "Thiếu nhi" }[
-          member.membership
-        ];
+        {
+          member: "Thuộc viên",
+          not_baptized: "Chưa Báp-têm",
+          excommunicated: "Dứt phép thông công",
+        }[member.membership];
       if (input.kind === "transfer" && !input.destination) missing.push("Hội Thánh tiếp nhận");
       paragraphs.push(
         {
@@ -268,7 +270,11 @@ export class CertificateSources {
     } else requireCondition(!input.supplements.parents, 422, "CERT_SUPPLEMENT_INVALID");
     if (input.kind === "marriage") {
       const payload = rite?.record.payload;
-      requireCondition(payload?.kind === "marriage" && people[1], 422, "CERT_SOURCE_REQUIRED");
+      requireCondition(
+        payload?.kind === "marriage" && payload.groom && payload.bride && people[1],
+        422,
+        "CERT_SOURCE_REQUIRED",
+      );
       paragraphs.push(
         { text: `${person.fullName} & ${people[1].fullName}`, style: "name" },
         {
@@ -279,8 +285,8 @@ export class CertificateSources {
       const announcements = payload.announcements.filter((a) => a.state === "announced");
       paragraphs.push({
         text: announcements.length
-          ? `Rao hôn phối đã ghi nhận: ${announcements.map((a) => labelDay(a.date)).join("; ")}.`
-          : "Rao hôn phối: chưa có thông tin đã rao trong sổ.",
+          ? `Thông báo lễ thành hôn: ${announcements.map((a) => labelDay(a.date)).join("; ")}.`
+          : "Thông báo lễ thành hôn: chưa có thông tin trong sổ.",
         style: "small",
       });
     }

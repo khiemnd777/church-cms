@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g1-profiles/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g1-profiles",
+  "recorded_at": "2026-12-22T07:16:01+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "UI bảng tính và tích hợp nhiều module với các điểm nghiệm thu riêng.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt kế hoạch trong chat và yêu cầu hoàn thiện trước kiểm tra UI.",
+    "scope": "Gói 1 local, dữ liệu tổng hợp và xác minh. Gói 2–3 có điểm mở riêng."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Triển khai bảng desktop, sửa theo dòng mobile, tooltip và xác minh hiển thị bằng Firefox.",
+      "contribution_percent_estimate": 60,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp đã dùng trong checkout."
+      }
+    },
+    {
+      "skill_id": "incremental-implementation",
+      "contribution_summary": "Nối route, API, lưu hồ sơ và nhập/xuất trước khi chạy kiểm thử tích hợp và hồi quy.",
+      "contribution_percent_estimate": 40,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/incremental-implementation/SKILL.md",
+        "version": null,
+        "sha256": "4663b276ac0d2f38be6f14a23d792783a255efe714710726af21c0f52c873359",
+        "fingerprint_basis": "SHA-256 của tệp đã dùng trong checkout."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_SCOPED",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Đã kiểm 5 chiều rộng trên Firefox light/dark và dữ liệu tổng hợp.",
+      "Safari, thiết bị thật, UAT và production chưa chạy."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "output/workbook/g1/integration-final.log",
+    "output/workbook/g1/browser-4/browser-results.json",
+    "output/workbook/g1/browser-exchange/browser-results.json"
+  ]
+}

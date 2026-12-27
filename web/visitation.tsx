@@ -68,7 +68,7 @@ function CaseFacts({ record }: { record: CareCaseRow }) {
           label: "Đối tượng lúc tạo",
           value: `${record.targetSnapshot.name} · ${record.targetSnapshot.code}`,
         },
-        { label: "Nhóm lý do", value: careReasons[record.reasonCode] },
+        { label: "Nhóm lý do", value: record.reasonCode ? careReasons[record.reasonCode] : "—" },
         { label: "Mô tả", value: record.description },
         { label: "Ưu tiên", value: record.priority === "high" ? "Cao" : "Thường" },
         { label: "Ngày dự kiến", value: date(record.plannedOn) },
@@ -86,7 +86,7 @@ function EntryFacts({ entry }: { entry: CareEntry }) {
       items={[
         { label: "Ngày thăm", value: date(entry.visitedOn) },
         { label: "Người tham gia", value: entry.participants.map((p) => p.fullName).join(", ") },
-        { label: "Kết quả", value: careOutcomes[entry.outcome] },
+        { label: "Kết quả", value: entry.outcome ? careOutcomes[entry.outcome] : "—" },
         { label: "Ghi chú", value: entry.note },
         { label: "Đối tượng lúc ghi", value: entry.targetSnapshot.name },
       ]}
@@ -533,7 +533,7 @@ export function VisitationView(props: Props) {
                     </td>
                     <td>
                       {c.priority === "high" && <Badge tone="bad">Ưu tiên</Badge>}{" "}
-                      {careReasons[c.reasonCode]}
+                      {c.reasonCode ? careReasons[c.reasonCode] : "—"}
                       <div className="small care-detail">{c.description}</div>
                     </td>
                     <td>{c.assignee?.fullName ?? "Chưa phân công"}</td>
@@ -589,8 +589,8 @@ export function VisitationView(props: Props) {
             <CaseFacts record={record} />
             {(!record.current.targetAvailable || !record.current.assigneeAvailable) && (
               <Feedback tone="warning">
-                Nguồn đối tượng hoặc người phụ trách không còn hợp lệ. Kiểm tra phân công trước khi
-                ghi lần thăm mới; hồ sơ và lịch sử vẫn được giữ.
+                Thông tin người được chăm sóc hoặc người phụ trách đã thay đổi. Kiểm tra phân công
+                khi cần.
               </Feedback>
             )}
             {record.current.changed && (
@@ -616,27 +616,15 @@ export function VisitationView(props: Props) {
               </details>
             )}
             <div className="care-actions">
+              <Button disabled={busy} onClick={() => open("update")}>
+                Sửa phân công / thông tin
+              </Button>
+              <Button variant="primary" disabled={busy} onClick={() => open("record")}>
+                Đã thăm
+              </Button>
               {record.state === "open" && (
                 <>
-                  <Button
-                    disabled={busy || !record.current.targetAvailable}
-                    onClick={() => open("update")}
-                  >
-                    Sửa phân công / thông tin
-                  </Button>
-                  <Button
-                    variant="primary"
-                    disabled={
-                      busy || !record.current.targetAvailable || !record.current.assigneeAvailable
-                    }
-                    onClick={() => open("record")}
-                  >
-                    Đã thăm
-                  </Button>
-                  <Button
-                    disabled={busy || record.visitedCount < 1}
-                    onClick={() => open("complete")}
-                  >
+                  <Button disabled={busy} onClick={() => open("complete")}>
                     Hoàn tất
                   </Button>
                   <Button disabled={busy} onClick={() => open("cancel")}>
@@ -658,7 +646,7 @@ export function VisitationView(props: Props) {
             {entries?.items.map((e) => (
               <details key={e.id}>
                 <summary>
-                  {date(e.visitedOn)} · {careOutcomes[e.outcome]} ·{" "}
+                  {date(e.visitedOn)} · {e.outcome ? careOutcomes[e.outcome] : "—"} ·{" "}
                   {e.participants.map((p) => p.fullName).join(", ")}
                 </summary>
                 <div className="care-section">
@@ -759,7 +747,10 @@ export function VisitationView(props: Props) {
               items={[
                 { label: "Thao tác", value: careActions[preview.action] },
                 { label: "Đối tượng", value: preview.target?.name ?? "Không còn trong nguồn" },
-                { label: "Nhóm lý do", value: careReasons[preview.fields.reasonCode] },
+                {
+                  label: "Nhóm lý do",
+                  value: preview.fields.reasonCode ? careReasons[preview.fields.reasonCode] : "—",
+                },
                 { label: "Mô tả", value: preview.fields.description },
                 {
                   label: "Người phụ trách hiện tại",
@@ -791,7 +782,10 @@ export function VisitationView(props: Props) {
                     label: "Người tham gia",
                     value: preview.entry.participants.map((p) => p.fullName).join(", "),
                   },
-                  { label: "Kết quả", value: careOutcomes[preview.entry.outcome] },
+                  {
+                    label: "Kết quả",
+                    value: preview.entry.outcome ? careOutcomes[preview.entry.outcome] : "—",
+                  },
                   { label: "Ghi chú", value: preview.entry.note },
                 ]}
               />

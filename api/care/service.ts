@@ -168,8 +168,6 @@ export class Care {
           throw new AppError(409, "CARE_SIGNAL_EXISTS");
         if (String(e.message).includes("care_episode_unique"))
           throw new AppError(409, "CARE_EPISODE_EXISTS");
-        if (String(e.message).includes("visitation_open_unique"))
-          throw new AppError(409, "VISIT_CASE_EXISTS");
       }
       throw e;
     }
@@ -339,7 +337,6 @@ export class Care {
     tx: ClientSession,
   ) {
     requireCondition(old ? b.action !== "create" : b.action === "create", 422, "VALIDATION_FAILED");
-    if (b.action !== "create") requireCondition(b.reason, 422, "REASON_REQUIRED");
     if (b.action === "end") requireCondition(old?.state === "open", 409, "CARE_SIGNAL_ENDED");
     const target = old ? this.target(old) : b.action === "create" ? b.target : null;
     requireCondition(target, 422, "VALIDATION_FAILED");
@@ -348,16 +345,11 @@ export class Care {
         "fields" in b
           ? b.fields
           : { occurredOn: (old as CareSignal).occurredOn, summary: (old as CareSignal).summary };
-    requireCondition(
-      (kind === "bereavement") === (target.kind === "family") &&
-        fields.occurredOn <= businessDay(this.now()),
-      422,
-      "CARE_SOURCE_INVALID",
-    );
     const source = await this.source(g, target, tx);
     if (b.action === "create")
       requireCondition(source.available && source.snapshot, 422, "CARE_TARGET_UNAVAILABLE");
-    if (b.action === "create")
+    const state = b.action === "end" ? "ended" : (b.state ?? old?.state ?? "open");
+    if (state === "open" && old?.state !== "open")
       requireCondition(
         !(await this.signals.findOne(
           {
@@ -381,7 +373,7 @@ export class Care {
         day: businessDay(this.now()),
       }),
     );
-    return { context, target, kind, fields, source };
+    return { context, target, kind, fields, source, state };
   }
   async previewSignal(g: CareGrant, id: string | null, raw: unknown, match: string | null) {
     this.authorized(g, true);
@@ -410,6 +402,7 @@ export class Care {
     key: string | null,
     match: string | null,
     requestId: string,
+    direct = false,
   ) {
     this.authorized(g, true);
     const b = parse(signalInput, raw),
@@ -424,8 +417,8 @@ export class Care {
         const old = id ? await this.signal(g, id, tx) : null;
         requireCondition(!old || old.version === expected, 412, "VERSION_CONFLICT");
         const p = await this.signalProposal(g, b, old, tx);
-        requireCondition(b.preview === p.context, 412, "CARE_PREVIEW_STALE");
-        requireCondition(b.confirmed, 422, "CARE_CONFIRMATION_REQUIRED");
+        if (!direct) requireCondition(b.preview === p.context, 412, "CARE_PREVIEW_STALE");
+        requireCondition(direct || b.confirmed, 422, "CARE_CONFIRMATION_REQUIRED");
         await this.sources.fence(g, p.source, tx);
         const now = this.now(),
           snapshot = old?.targetSnapshot ?? p.source.snapshot;
@@ -441,7 +434,7 @@ export class Care {
           targetNameKey: old?.targetNameKey ?? searchName(snapshot.name),
           kind: p.kind,
           ...p.fields,
-          state: b.action === "end" ? "ended" : (old?.state ?? "open"),
+          state: p.state,
           createdAt: old?.createdAt ?? now,
           updatedAt: now,
         };
@@ -463,9 +456,14 @@ export class Care {
       id ? 200 : 201,
     );
   }
-  private async alertProposal(g: CareGrant, b: AlertCommand, old: CareAlert, tx: ClientSession) {
+  private async alertProposal(
+    g: CareGrant,
+    b: AlertCommand,
+    old: CareAlert,
+    tx: ClientSession,
+    direct = false,
+  ) {
     requireCondition(old.state === "pending" && old.episodeActive, 409, "CARE_ALREADY_DECIDED");
-    requireCondition(b.reason, 422, "REASON_REQUIRED");
     const source = await this.source(g, this.target(old), tx),
       condition = source.conditions.find((c) => c.kind === old.kind);
     let visit: Awaited<ReturnType<typeof this.visits.prepare>> | null = null,
@@ -476,14 +474,28 @@ export class Care {
         condition?.qualifies === null ? 503 : 412,
         condition?.qualifies === null ? "CARE_SOURCE_UNKNOWN" : "CARE_SOURCE_STALE",
       );
-      existing = await this.visits.open(g, this.target(old), old.kind, tx);
-      requireCondition(
-        existing
-          ? b.mode === "link" && b.caseId === existing.id && b.caseVersion === existing.version
-          : b.mode === "create" && b.caseId === null && b.caseVersion === null,
-        409,
-        "CARE_LINK_CHANGED",
-      );
+      if (direct) {
+        if (b.mode === "link") {
+          requireCondition(b.caseId && b.caseVersion, 422, "CARE_LINK_CHANGED");
+          existing = await this.visits.read(g, b.caseId, tx);
+          requireCondition(existing.version === b.caseVersion, 412, "VERSION_CONFLICT");
+          requireCondition(
+            existing.target.id === old.targetId.toHexString() &&
+              existing.target.kind === old.targetKind,
+            422,
+            "CARE_LINK_CHANGED",
+          );
+        }
+      } else {
+        existing = await this.visits.open(g, this.target(old), old.kind, tx);
+        requireCondition(
+          existing
+            ? b.mode === "link" && b.caseId === existing.id && b.caseVersion === existing.version
+            : b.mode === "create" && b.caseId === null && b.caseVersion === null,
+          409,
+          "CARE_LINK_CHANGED",
+        );
+      }
       if (!existing)
         visit = await this.visits.prepare(
           g,
@@ -536,6 +548,7 @@ export class Care {
     key: string | null,
     match: string | null,
     requestId: string,
+    direct = false,
   ) {
     this.authorized(g, true);
     const b = parse(alertInput, raw),
@@ -543,9 +556,9 @@ export class Care {
     return this.execute(g, `alerts/${objectId(id)}`, b, key, expected, async (tx, op) => {
       const old = await this.alert(g, id, tx);
       requireCondition(old.version === expected, 412, "VERSION_CONFLICT");
-      const p = await this.alertProposal(g, b, old, tx);
-      requireCondition(b.preview === p.context, 412, "CARE_PREVIEW_STALE");
-      requireCondition(b.confirmed, 422, "CARE_CONFIRMATION_REQUIRED");
+      const p = await this.alertProposal(g, b, old, tx, direct);
+      if (!direct) requireCondition(b.preview === p.context, 412, "CARE_PREVIEW_STALE");
+      requireCondition(direct || b.confirmed, 422, "CARE_CONFIRMATION_REQUIRED");
       await this.sources.fence(g, p.source, tx);
       const visit =
         b.action === "convert"

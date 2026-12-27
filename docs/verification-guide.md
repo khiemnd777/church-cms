@@ -96,15 +96,17 @@ for pair in manifest["mirror_pairs"]:
             or canonical_item.get('adaptation') != mirror_item.get('adaptation')):
         errors.append('Mirror provenance mismatch: ' + pair['mirror'])
 expected = {item["name"] for item in manifest["skills"]}
+if len(expected) != len(manifest["skills"]):
+    errors.append("Duplicate skill names in manifest")
 for folder in (".agents/skills", ".claude/skills"):
     directory = scoped_path(folder, directory=True)
     if directory is not None:
         actual = {p.parent.name for p in directory.glob("*/SKILL.md")}
-        if actual != expected or len(actual) != 17:
+        if actual != expected:
             errors.append("Skill inventory mismatch: " + folder)
 if errors:
     raise SystemExit("\n".join(errors))
-print("PASS: inventory hashes, mirror bytes, 17 skills per root; "
+print(f"PASS: inventory hashes, mirror bytes, {len(expected)} skills per root; "
       + str(len(canonical_upstream) - adapted) + " original / " + str(adapted) + " adapted upstream files")
 PY
 ```
@@ -134,6 +136,7 @@ Consider these concrete cases without executing a behavioral harness:
 - A UI task: preview an ASCII mockup before approval/coding; rendered/interaction verification follows completed code/wiring.
 - A combined long/complex/UI task applies all three requirements.
 - Planning/implementation handoff: report actual skill/source/contribution estimates from authorized saved records, or chat-only planning; preserve null missing metrics and do not duplicate resumed usage.
+- Retro: trace from the core to the index. An inline editor task loads the matching note and adds its checks. An unrelated task proceeds after the index lookup. An explicit retro uses the four steps and, within approved write scope, updates the note and index together.
 - Tests/config broken by that fix: the developer diagnoses/repairs within scope while useful progress and evidence justify the work.
 - Shared runner failure independent of the feature: a maintenance owner is named, dependent proof stays blocked and independent code work continues. A changed error is neither proof of progress nor an automatic stop.
 - Review waits or a command fails unchanged: continue independent authorized work or hand off the blocker; do not invent verification/orchestration to fill the wait.

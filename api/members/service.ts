@@ -4,6 +4,7 @@ import type { AttendanceReporting, ReportingWindow } from "../attendance/reporti
 import type { Audit } from "../audit/service";
 import type { TenantGrant } from "../authorization/tenant-grant";
 import { AppError, requireCondition } from "../errors";
+import type { Family, LinkChange } from "../families/models";
 import type { Families } from "../families/service";
 import type { FamilyInput } from "../families/validation";
 import { idempotencyKey, objectId, parse, version } from "../http-validation";
@@ -36,10 +37,35 @@ import {
   convertMember,
   createMember,
   participationMember,
-  stageMember,
+  profileWriteInput,
   updateMember,
 } from "./validation";
 import { VisitationMembers } from "./visitation";
+
+function contact(
+  value: {
+    firstVisit?: string | null;
+    believedOn?: string | null;
+    referrer?: string | null;
+    caregiverId?: string | null;
+  } | null,
+) {
+  return value
+    ? {
+        firstVisit: value.firstVisit ?? null,
+        believedOn: value.believedOn ?? null,
+        referrer: value.referrer ?? null,
+        caregiverId: value.caregiverId ? objectId(value.caregiverId) : null,
+      }
+    : null;
+}
+function transitionInput(raw: unknown, conversion: boolean): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const fields = { ...(raw as Record<string, unknown>) };
+  delete fields.effectiveOn;
+  if (conversion) delete fields.reason;
+  return fields;
+}
 export class Members {
   private queries: MemberQueries;
   private reporting?: AttendanceReporting;
@@ -95,7 +121,6 @@ export class Members {
           updatedAt: this.now(),
           updatedBy: g.actorId,
         };
-        this.validateDates(m);
         const saved = await this.rows.replaceOne(
           { _id: id, churchId: g.churchId, version: expected },
           m,
@@ -165,30 +190,31 @@ export class Members {
     requireCondition(row, 404, "NOT_FOUND");
     return row;
   }
-  private async enrich(
-    g: TenantGrant,
-    rows: Member[],
-    detail = false,
-    tx?: ClientSession,
-    w?: ReportingWindow,
-  ) {
+  private async enrich(g: TenantGrant, rows: Member[], tx?: ClientSession, w?: ReportingWindow) {
     const fs = await this.families.byIds(
       g.churchId,
-      [...new Map(rows.map((m) => [m.familyId.toHexString(), m.familyId])).values()],
+      [
+        ...new Map(
+          rows.flatMap((m) =>
+            m.familyId ? [[m.familyId.toHexString(), m.familyId] as const] : [],
+          ),
+        ).values(),
+      ],
       tx,
     );
     const ids = [
       ...new Map(
         [
-          ...rows.flatMap((m) =>
-            detail ? m.assignment.unitIds : m.assignment.unitIds.slice(0, 2),
-          ),
+          ...rows.flatMap((m) => m.assignment.unitIds),
           ...fs.flatMap((f) => (f.areaId ? [f.areaId] : [])),
         ].map((id) => [id.toHexString(), id]),
       ).values(),
     ];
-    const labels = await this.organization.labels(g.churchId, ids, tx),
-      today = businessDay(this.now());
+    const labels: Awaited<ReturnType<Organization["labels"]>> = [];
+    for (let i = 0; i < ids.length; i += 500) {
+      labels.push(...(await this.organization.labels(g.churchId, ids.slice(i, i + 500), tx)));
+    }
+    const today = businessDay(this.now());
     const caregiverIds = rows.flatMap((m) =>
       m.visitor?.caregiverId ? [m.visitor.caregiverId] : [],
     );
@@ -216,8 +242,9 @@ export class Members {
         ...memberSnapshot(m),
         age: ageOn(m.birthDate, today),
         family: {
-          id: m.familyId.toHexString(),
+          id: m.familyId?.toHexString() ?? null,
           code: f?.code ?? null,
+          name: f?.name ?? null,
           areaId: f?.areaId?.toHexString() ?? null,
           areaName: area?.name ?? null,
           areaStatus: area?.status ?? null,
@@ -229,11 +256,6 @@ export class Members {
         caregiverName:
           caregivers.find((c) => c._id.toHexString() === m.visitor?.caregiverId?.toHexString())
             ?.fullName ?? null,
-        consent: {
-          confirmed: m.consent.confirmed,
-          wordingVersion: m.consent.wordingVersion,
-          recordedAt: m.consent.recordedAt.toISOString(),
-        },
         version: m.version,
         createdAt: m.createdAt.toISOString(),
         updatedAt: m.updatedAt.toISOString(),
@@ -252,20 +274,22 @@ export class Members {
       await g.fence(tx);
       const w = await this.reportingWindow(g, tx, q),
         row = await this.raw(g, id, tx),
-        items = await this.enrich(g, [row], true, tx, w),
+        items = await this.enrich(g, [row], tx, w),
         dto = items[0];
       requireCondition(dto, 404, "NOT_FOUND");
-      const related = await this.rows
-        .find(
-          { churchId: g.churchId, familyId: row.familyId, _id: { $ne: row._id } },
-          {
-            session: tx,
-            projection: { _id: 1, code: 1, fullName: 1, householdRole: 1, participation: 1 },
-          },
-        )
-        .sort({ nameKey: 1, _id: 1 })
-        .limit(26)
-        .toArray();
+      const related = row.familyId
+        ? await this.rows
+            .find(
+              { churchId: g.churchId, familyId: row.familyId, _id: { $ne: row._id } },
+              {
+                session: tx,
+                projection: { _id: 1, code: 1, fullName: 1, participation: 1 },
+              },
+            )
+            .sort({ nameKey: 1, _id: 1 })
+            .limit(26)
+            .toArray()
+        : [];
       return {
         ...dto,
         familyMembers: {
@@ -273,7 +297,6 @@ export class Members {
             id: m._id.toHexString(),
             code: m.code,
             fullName: m.fullName,
-            householdRole: m.householdRole,
             participation: m.participation,
           })),
           hasMore: related.length > 25,
@@ -288,7 +311,7 @@ export class Members {
         query = this.queries.pipeline(g, q, this.families, false, this.reportPlan(g, w)),
         limit = this.queries.limit(q),
         rows = await this.rows
-          .aggregate<Member & { birthdayKey?: string }>(query.stages, {
+          .aggregate<Member & Record<string, string>>(query.stages, {
             session: tx,
             maxTimeMS: 10000,
           })
@@ -297,13 +320,13 @@ export class Members {
       if (more) rows.pop();
       const last = rows.at(-1);
       return {
-        items: await this.enrich(g, rows, false, tx, w),
+        items: await this.enrich(g, rows, tx, w),
         attendanceWindow: w ? { until: w.until, fingerprint: w.fingerprint } : null,
         nextCursor:
           more && last
             ? this.queries.encode(
                 query.context,
-                query.birthday ? (last.birthdayKey as string) : last.nameKey,
+                last[query.keyField] as string,
                 last._id.toHexString(),
               )
             : null,
@@ -333,43 +356,58 @@ export class Members {
   }
   async familyPicker(g: TenantGrant, q: URLSearchParams) {
     this.queries.allow(q, ["q", "limit", "cursor"]);
-    const term = searchName(q.get("q") ?? "").toUpperCase();
+    const term = searchName(q.get("q") ?? "");
     requireCondition(term.length <= 100, 400, "INVALID_REQUEST");
-    const filter: Document = term ? { code: { $regex: `^${escaped(term)}` } } : {},
-      context = this.queries.context(g, "families", term),
-      limit = this.queries.limit(q);
-    if (q.has("cursor")) {
-      const last = this.queries.decode(q.get("cursor") as string, context);
-      filter.$or = [
-        { code: { $gt: last.key } },
-        { code: last.key, _id: { $gt: objectId(last.id) } },
-      ];
-    }
-    const rows = await this.families.page(g.churchId, filter, limit + 1),
-      more = rows.length > limit;
-    if (more) rows.pop();
-    const heads = await this.rows
-      .find(
-        { churchId: g.churchId, familyId: { $in: rows.map((f) => f._id) }, householdRole: "head" },
-        { projection: { familyId: 1, fullName: 1 } },
-      )
-      .toArray();
-    const areas = await this.organization.labels(
+    const context = this.queries.context(g, "families", term);
+    const limit = Math.min(this.queries.limit(q), 50);
+    return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
+      await g.fence(tx);
+      const stages: Document[] = [{ $match: { churchId: g.churchId, status: "active" } }];
+      if (term) {
+        const prefix = `^${escaped(term)}`;
+        stages.push(
+          ...this.familyPort("").searchStages(g.churchId, term, [
+            { name: { $regex: prefix, $options: "i" } },
+            { code: { $regex: `^${escaped(term.toUpperCase())}` } },
+          ]),
+        );
+      }
+      if (q.has("cursor")) {
+        const last = this.queries.decode(q.get("cursor") as string, context);
+        stages.push({
+          $match: {
+            $or: [{ code: { $gt: last.key } }, { code: last.key, _id: { $gt: objectId(last.id) } }],
+          },
+        });
+      }
+      stages.push({ $sort: { code: 1, _id: 1 } }, { $limit: limit + 1 });
+      const rows = await this.families.cards(stages, tx);
+      const more = rows.length > limit;
+      if (more) rows.pop();
+      const areas = await this.organization.labels(
         g.churchId,
         rows.flatMap((f) => (f.areaId ? [f.areaId] : [])),
-      ),
-      last = rows.at(-1);
-    return {
-      items: rows.map((f) => ({
-        id: f._id.toHexString(),
-        code: f.code,
-        areaId: f.areaId?.toHexString() ?? null,
-        areaName: areas.find((a) => a.id === f.areaId?.toHexString())?.name ?? null,
-        headName: heads.find((h) => h.familyId.equals(f._id))?.fullName ?? null,
-      })),
-      nextCursor:
-        more && last ? this.queries.encode(context, last.code, last._id.toHexString()) : null,
-    };
+        tx,
+      );
+      const people = await this.familyPort("").summary(
+        g.churchId,
+        rows.map((f) => f._id),
+        tx,
+      );
+      const last = rows.at(-1);
+      return {
+        items: rows.map((f) => ({
+          id: f._id.toHexString(),
+          name: f.name,
+          people:
+            people.find((p) => p.id === f._id.toHexString())?.people.map((p) => p.fullName) ?? [],
+          areaId: f.areaId?.toHexString() ?? null,
+          areaName: areas.find((a) => a.id === f.areaId?.toHexString())?.name ?? null,
+        })),
+        nextCursor:
+          more && last ? this.queries.encode(context, last.code, last._id.toHexString()) : null,
+      };
+    });
   }
   async history(g: TenantGrant, id: string, q: URLSearchParams) {
     await this.raw(g, id);
@@ -415,28 +453,10 @@ export class Members {
           : null,
     };
   }
-  private validateDates(
-    m: Pick<Member, "birthDate" | "baptism" | "visitor">,
-    dates: (string | null)[] = [],
-  ) {
-    const today = businessDay(this.now());
-    requireCondition(!m.birthDate || m.birthDate <= today, 422, "VALIDATION_FAILED");
-    for (const day of [
-      m.baptism.date,
-      m.visitor?.firstVisit ?? null,
-      m.visitor?.believedOn ?? null,
-      ...dates,
-    ])
-      requireCondition(
-        !day || (day <= today && (!m.birthDate || day >= m.birthDate)),
-        422,
-        "VALIDATION_FAILED",
-      );
-  }
   private async caregiver(g: TenantGrant, id: ObjectId | null, tx: ClientSession) {
     if (!id) return;
     const r = await this.rows.updateOne(
-      { _id: id, churchId: g.churchId, participation: { $in: ["active", "long_absent"] } },
+      { _id: id, churchId: g.churchId },
       { $inc: { writeFence: 1 } },
       { session: tx },
     );
@@ -510,8 +530,14 @@ export class Members {
       key,
       this.now,
       (g, raw, tx, op, requestId, meta) =>
-        this.createInTransaction(g, parse(createMember, raw), tx, op, requestId, meta),
-      (m) => this.validateDates(m),
+        this.createInTransaction(
+          g,
+          parse(createMember, profileWriteInput(raw)),
+          tx,
+          op,
+          requestId,
+          meta,
+        ),
       this.reporting,
     );
   }
@@ -523,29 +549,11 @@ export class Members {
     requestId: string,
     meta?: FamilyInput,
   ) {
-    const assignment = await this.organization.assignment(
-      g.churchId,
-      body.assignment,
-      body.birthDate,
-      body.assignmentContext,
-      tx,
+    const assignment = await this.organization.assignment(g.churchId, body.assignment, tx);
+    const family = await this.selectFamily(g, body.family, tx, meta);
+    const visitor = contact(
+      body.type === "believer" ? body.visitor : { ...body.visitor, believedOn: null },
     );
-    const family =
-      body.family.kind === "new"
-        ? await this.families.create(
-            g,
-            body.family.areaId ? objectId(body.family.areaId) : null,
-            tx,
-            meta,
-          )
-        : await this.families.attach(g, objectId(body.family.id), tx);
-    await this.organization.fenceArea(g.churchId, family.areaId, tx);
-    const visitor = body.visitor
-      ? {
-          ...body.visitor,
-          caregiverId: body.visitor.caregiverId ? objectId(body.visitor.caregiverId) : null,
-        }
-      : null;
     await this.caregiver(g, visitor?.caregiverId ?? null, tx);
     const now = this.now(),
       m: Member = {
@@ -560,20 +568,13 @@ export class Members {
         phone: body.phone,
         phoneKey: phoneKey(body.phone),
         type: body.type,
-        membership: body.membership,
-        participation: "active",
-        familyId: family._id,
-        householdRole: body.householdRole,
+        membership: body.type === "believer" ? body.membership : null,
+        participation: body.participation,
+        familyId: family?._id ?? null,
         assignment,
-        baptism: body.baptism,
+        baptism:
+          body.type === "believer" ? body.baptism : { status: "unknown", date: null, place: null },
         visitor,
-        consent: {
-          confirmed: true,
-          wordingVersion: "member-consent-r1",
-          recordedAt: now,
-          actorId: g.actorId,
-          actorKind: g.actorKind,
-        },
         version: 1,
         writeFence: 0,
         createdAt: now,
@@ -581,7 +582,6 @@ export class Members {
         createdBy: g.actorId,
         updatedBy: g.actorId,
       };
-    this.validateDates(m);
     await this.rows.insertOne(m, { session: tx });
     const result = await this.record(
       g,
@@ -596,33 +596,91 @@ export class Members {
       op,
       requestId,
     );
-    await this.families.record(
-      g,
-      body.family.kind === "new" ? null : { ...family, version: family.version - 1 },
-      family,
-      body.family.kind === "new" ? "created" : "member_joined",
-      op,
-      requestId,
-      tx,
-      [
-        {
-          id: m._id.toHexString(),
-          fullName: m.fullName,
-          fromCode: family.code,
-          toCode: family.code,
-          fromFamilyId: family._id.toHexString(),
-          toFamilyId: family._id.toHexString(),
-          fromRole: m.householdRole,
-          toRole: m.householdRole,
-        },
-      ],
-    );
-    result.resourceRefs.push({ type: "family", id: family._id.toHexString() });
+    if (family) {
+      await this.recordFamilyLink(
+        g,
+        m,
+        null,
+        family,
+        body.family?.kind === "new",
+        tx,
+        op,
+        requestId,
+      );
+      result.resourceRefs.push({ type: "family", id: family._id.toHexString() });
+    }
     return result;
+  }
+  private async selectFamily(
+    g: TenantGrant,
+    input: z.infer<typeof createMember>["family"],
+    tx: ClientSession,
+    meta?: FamilyInput,
+  ) {
+    if (!input) return null;
+    const areaId = input.kind === "new" && input.areaId ? objectId(input.areaId) : null;
+    if (input.kind === "new") await this.organization.fenceArea(g.churchId, areaId, tx);
+    return input.kind === "existing"
+      ? this.families.attach(g, objectId(input.id), tx)
+      : this.families.create(
+          g,
+          areaId,
+          tx,
+          meta ?? {
+            areaId: input.areaId,
+            name: input.name,
+            address: null,
+            notes: null,
+            sinceYear: null,
+          },
+        );
+  }
+  private async recordFamilyLink(
+    g: TenantGrant,
+    m: Member,
+    from: Family | null,
+    to: Family | null,
+    created: boolean,
+    tx: ClientSession,
+    op: ObjectId,
+    requestId: string,
+  ) {
+    const link: LinkChange = {
+      id: m._id.toHexString(),
+      fullName: m.fullName,
+      fromCode: from?.code,
+      toCode: to?.code,
+      fromFamilyId: from?._id.toHexString() ?? null,
+      toFamilyId: to?._id.toHexString() ?? null,
+    };
+    if (from)
+      await this.families.record(
+        g,
+        { ...from, version: from.version - 1 },
+        from,
+        "member_left",
+        op,
+        requestId,
+        tx,
+        [link],
+        to ? [to._id] : [],
+      );
+    if (to)
+      await this.families.record(
+        g,
+        created ? null : { ...to, version: to.version - 1 },
+        to,
+        created ? "created" : "member_joined",
+        op,
+        requestId,
+        tx,
+        [link],
+        from ? [from._id] : [],
+      );
   }
   async create(g: TenantGrant, raw: unknown, key: string | null, requestId: string) {
     requireCondition(g.canWrite, 403, "FORBIDDEN");
-    const body = parse(createMember, raw);
+    const body = parse(createMember, profileWriteInput(raw));
     idempotencyKey(key);
     for (let attempt = 0; attempt < 3; attempt++)
       try {
@@ -640,10 +698,6 @@ export class Members {
         );
       } catch (error) {
         if (error instanceof MongoServerError && error.code === 11000) {
-          if (error.keyPattern?.householdRole)
-            throw new AppError(409, "FAMILY_HEAD_EXISTS", {
-              householdRole: "Hộ đã có chủ hộ. Chọn vai trò khác.",
-            });
           if (error.keyPattern?.code && attempt < 2) continue;
         }
         throw error;
@@ -657,7 +711,7 @@ export class Members {
   async mutate(
     g: TenantGrant,
     id: string,
-    action: "profile" | "visitor-stage" | "conversion" | "participation",
+    action: "profile" | "conversion" | "participation",
     raw: unknown,
     key: string | null,
     match: string | null,
@@ -669,169 +723,129 @@ export class Members {
     idempotencyKey(key);
     const body =
       action === "profile"
-        ? parse(updateMember, raw)
-        : action === "visitor-stage"
-          ? parse(stageMember, raw)
-          : action === "conversion"
-            ? parse(convertMember, raw)
-            : parse(participationMember, raw);
-    try {
-      return await this.ops.executeTenant(
-        g,
-        action === "conversion" ? "POST" : "PATCH",
-        `members/${g.churchId}/members/${id.toLowerCase()}${action === "profile" ? "" : `/${action}`}`,
-        key,
-        body,
-        expected,
-        async (tx, op) => {
-          const old = await this.raw(g, id, tx);
-          requireCondition(old.version === expected, 412, "VERSION_CONFLICT");
-          const m: Member = {
-            ...old,
-            version: old.version + 1,
-            writeFence: old.writeFence + 1,
-            updatedAt: this.now(),
-            updatedBy: g.actorId,
-          };
-          let effectiveOn = businessDay(this.now()),
-            eventDate: string | null = null,
-            reason: string | null = null;
-          if (action === "profile") {
-            const p = body as z.infer<typeof updateMember>;
-            for (const field of [
-              "fullName",
-              "gender",
-              "birthDate",
-              "phone",
-              "membership",
-              "householdRole",
-              "baptism",
-            ] as const)
-              if (p[field] !== undefined) Object.assign(m, { [field]: p[field] });
-            requireCondition(
-              m.type === "visitor" ? m.membership === null : !!m.membership,
-              422,
-              "VALIDATION_FAILED",
-            );
-            m.nameKey = searchName(m.fullName);
-            m.nameTokens = this.tokens(m.fullName);
-            m.phoneKey = phoneKey(m.phone);
-            if (p.visitor) {
-              requireCondition(old.type === "visitor" && old.visitor, 422, "VALIDATION_FAILED");
-              m.visitor = {
-                ...old.visitor,
-                ...p.visitor,
-                caregiverId: p.visitor.caregiverId ? objectId(p.visitor.caregiverId) : null,
-              };
-              if (m.visitor.caregiverId?.toHexString() !== old.visitor.caregiverId?.toHexString())
-                await this.caregiver(g, m.visitor.caregiverId, tx);
-            }
-            if (p.householdRole !== undefined && p.householdRole !== old.householdRole) {
-              if (p.householdRole === "head")
-                requireCondition(
-                  ["active", "long_absent"].includes(old.participation),
-                  422,
-                  "MEMBER_NOT_CURRENT",
-                );
-              const f = await this.families.attach(g, m.familyId, tx);
-              await this.families.record(
-                g,
-                { ...f, version: f.version - 1 },
-                f,
-                "roles_changed",
-                op,
-                requestId,
-                tx,
-                [
-                  {
-                    id: m._id.toHexString(),
-                    fullName: m.fullName,
-                    fromCode: f.code,
-                    toCode: f.code,
-                    fromFamilyId: m.familyId.toHexString(),
-                    toFamilyId: m.familyId.toHexString(),
-                    fromRole: old.householdRole,
-                    toRole: m.householdRole,
-                  },
-                ],
-              );
-            }
-            if (
-              p.assignment ||
-              (p.birthDate !== undefined &&
-                p.birthDate !== old.birthDate &&
-                old.assignment.mode === "auto")
-            ) {
-              requireCondition(p.assignmentContext, 422, "ASSIGNMENT_CONTEXT_REQUIRED");
-              m.assignment = await this.organization.assignment(
-                g.churchId,
-                p.assignment ?? { mode: "auto", unitIds: [] },
-                m.birthDate,
-                p.assignmentContext,
-                tx,
-                old.assignment,
-              );
-            }
-          } else if (action === "visitor-stage") {
-            requireCondition(old.type === "visitor" && old.visitor, 409, "NOT_A_VISITOR");
-            const p = body as z.infer<typeof stageMember>;
-            m.visitor = { ...old.visitor, stage: p.stage, believedOn: p.believedOn };
-            reason = p.reason;
-          } else if (action === "conversion") {
-            requireCondition(old.type === "visitor" && old.visitor, 409, "NOT_A_VISITOR");
-            requireCondition(
-              ["active", "long_absent"].includes(old.participation),
-              409,
-              "MEMBER_NOT_CURRENT",
-            );
-            const p = body as z.infer<typeof convertMember>;
-            m.type = "believer";
-            m.membership = "preparatory";
-            m.visitor = { ...old.visitor, stage: "believed", believedOn: p.believedOn };
-            m.convertedOn = p.effectiveOn;
-            effectiveOn = p.effectiveOn;
-            reason = p.reason;
-          } else {
-            const p = body as z.infer<typeof participationMember>;
-            m.participation = p.status;
-            effectiveOn = p.effectiveOn;
-            eventDate = p.eventDate;
-            reason = p.reason;
+        ? parse(updateMember, profileWriteInput(raw))
+        : action === "conversion"
+          ? parse(convertMember, transitionInput(raw, true))
+          : parse(participationMember, transitionInput(raw, false));
+    return this.ops.executeTenant(
+      g,
+      action === "conversion" ? "POST" : "PATCH",
+      `members/${g.churchId}/members/${id.toLowerCase()}${action === "profile" ? "" : `/${action}`}`,
+      key,
+      body,
+      expected,
+      async (tx, op) => {
+        const old = await this.raw(g, id, tx);
+        requireCondition(old.version === expected, 412, "VERSION_CONFLICT");
+        const m: Member = {
+          ...old,
+          version: old.version + 1,
+          writeFence: old.writeFence + 1,
+          updatedAt: this.now(),
+          updatedBy: g.actorId,
+        };
+        const effectiveOn = businessDay(this.now());
+        let eventDate: string | null = null,
+          reason: string | null = null;
+        if (action === "profile") {
+          const p = body as z.infer<typeof updateMember>;
+          for (const field of [
+            "fullName",
+            "gender",
+            "birthDate",
+            "phone",
+            "membership",
+            "participation",
+            "baptism",
+          ] as const)
+            if (p[field] !== undefined) Object.assign(m, { [field]: p[field] });
+          requireCondition(
+            m.type === "believer" ||
+              (p.membership === undefined &&
+                p.baptism === undefined &&
+                p.visitor?.believedOn === undefined),
+            422,
+            "VALIDATION_FAILED",
+          );
+          m.nameKey = searchName(m.fullName);
+          m.nameTokens = this.tokens(m.fullName);
+          m.phoneKey = phoneKey(m.phone);
+          if (p.visitor) {
+            m.visitor = contact({
+              ...old.visitor,
+              caregiverId: old.visitor?.caregiverId?.toHexString() ?? null,
+              ...p.visitor,
+            });
+            if (!m.visitor?.caregiverId?.equals(old.visitor?.caregiverId ?? undefined))
+              await this.caregiver(g, m.visitor?.caregiverId ?? null, tx);
           }
-          this.validateDates(m, [m.convertedOn ?? null, effectiveOn, eventDate]);
-          const updated = await this.rows.replaceOne(
-            { _id: old._id, churchId: g.churchId, version: expected },
-            m,
-            { session: tx },
-          );
-          requireCondition(updated.matchedCount, 412, "VERSION_CONFLICT");
-          return this.record(
-            g,
-            old,
-            m,
-            action === "profile" ? "profile_updated" : `${action.replaceAll("-", "_")}_changed`,
-            Object.keys(memberSnapshot(m)).filter(
-              (k) =>
-                JSON.stringify((memberSnapshot(old) as Record<string, unknown>)[k]) !==
-                JSON.stringify((memberSnapshot(m) as Record<string, unknown>)[k]),
-            ),
-            effectiveOn,
-            eventDate,
-            reason,
-            tx,
-            op,
-            requestId,
-          );
-        },
-      );
-    } catch (error) {
-      if (
-        error instanceof MongoServerError &&
-        error.code === 11000 &&
-        error.keyPattern?.householdRole
-      )
-        throw new AppError(409, "FAMILY_HEAD_EXISTS", { householdRole: "Hộ đã có chủ hộ." });
-      throw error;
-    }
+          if (
+            p.family !== undefined &&
+            (p.family?.kind === "new" ||
+              (p.family?.id?.toLowerCase() ?? null) !== (old.familyId?.toHexString() ?? null))
+          ) {
+            const from = old.familyId ? await this.families.attach(g, old.familyId, tx) : null;
+            const to = await this.selectFamily(g, p.family, tx);
+            m.familyId = to?._id ?? null;
+            await this.recordFamilyLink(
+              g,
+              m,
+              from,
+              to,
+              p.family?.kind === "new",
+              tx,
+              op,
+              requestId,
+            );
+          }
+          if (p.assignment) {
+            m.assignment = await this.organization.assignment(
+              g.churchId,
+              p.assignment,
+              tx,
+              old.assignment,
+            );
+          }
+        } else if (action === "conversion") {
+          requireCondition(old.type === "visitor", 409, "NOT_A_VISITOR");
+          const p = body as z.infer<typeof convertMember>;
+          m.type = "believer";
+          m.membership = "not_baptized";
+          m.visitor = contact({
+            ...old.visitor,
+            believedOn: p.believedOn ?? old.visitor?.believedOn ?? null,
+            caregiverId: old.visitor?.caregiverId?.toHexString() ?? null,
+          });
+        } else {
+          const p = body as z.infer<typeof participationMember>;
+          m.participation = p.status;
+          eventDate = p.eventDate;
+          reason = p.reason;
+        }
+        const updated = await this.rows.replaceOne(
+          { _id: old._id, churchId: g.churchId, version: expected },
+          m,
+          { session: tx },
+        );
+        requireCondition(updated.matchedCount, 412, "VERSION_CONFLICT");
+        return this.record(
+          g,
+          old,
+          m,
+          action === "profile" ? "profile_updated" : `${action.replaceAll("-", "_")}_changed`,
+          Object.keys(memberSnapshot(m)).filter(
+            (k) =>
+              JSON.stringify((memberSnapshot(old) as Record<string, unknown>)[k]) !==
+              JSON.stringify((memberSnapshot(m) as Record<string, unknown>)[k]),
+          ),
+          effectiveOn,
+          eventDate,
+          reason,
+          tx,
+          op,
+          requestId,
+        );
+      },
+    );
   }
 }

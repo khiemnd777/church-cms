@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/cell-autosave/implementation/9",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "cell-autosave",
+  "recorded_at": "2026-12-24T17:30:50+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 9,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Tự lưu ô văn bản khi rời khung sửa và hoàn tác từ trạng thái lỗi.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt triển khai theo bản xem trước có viền đỏ và Hoàn tác ở cả hai trạng thái.",
+    "scope": "Ô văn bản có quyền sửa của dòng hiện hữu trên desktop, dùng lưới chung và kiểm chứng local."
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "output/workbook/cell-autosave/focused.log",
+    "output/workbook/cell-autosave/verified/browser-results.json",
+    "output/workbook/cell-autosave/verified/workbook-cell-error-view.png",
+    "output/workbook/cell-autosave/verified/workbook-cell-error-edit.png",
+    "output/workbook/cell-autosave/verified/workbook-cell-error-edit-dark.png"
+  ],
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Tích hợp tự lưu khi rời ô, hiển thị lỗi ở ô và khung sửa, Hoàn tác.",
+      "contribution_percent_estimate": 75,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tài liệu nguồn hiện hành đã đọc."
+      }
+    },
+    {
+      "skill_id": "incremental-implementation",
+      "contribution_summary": "Kiểm chứng luồng ghi, đọc lại và xung đột phiên bản trên Firefox với dữ liệu tổng hợp.",
+      "contribution_percent_estimate": 25,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/incremental-implementation/SKILL.md",
+        "version": null,
+        "sha256": "4663b276ac0d2f38be6f14a23d792783a255efe714710726af21c0f52c873359",
+        "fingerprint_basis": "SHA-256 của tài liệu nguồn hiện hành đã đọc."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_SCOPED",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Kiểm chứng Firefox và dữ liệu tổng hợp local. Chờ Khiêm nghiệm thu."
+    ]
+  }
+}

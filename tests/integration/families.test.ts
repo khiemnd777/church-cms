@@ -182,10 +182,7 @@ const metadata = (extra: object = {}) => ({
   areaId: null,
   ...extra,
 });
-const change = (
-  m: { id: string; version: number; householdRole: string },
-  role = m.householdRole,
-) => ({ id: m.id, version: m.version, role });
+const change = (m: { id: string; version: number }) => ({ id: m.id, version: m.version });
 async function family(c: { id: string }, extra: object = {}) {
   const r = await owner.write(fp(c.id), metadata(extra));
   expect(r.status).toBe(201);
@@ -214,7 +211,7 @@ async function command(
 }
 const reason = () => ({ reason: "Synthetic family action", effectiveOn: today() });
 describe("P2.3 family real transaction contracts", () => {
-  test("AC01 create/edit nullable metadata, immutable IDs, consent unaffected and safe replay/history", async () => {
+  test("AC01 create/edit nullable metadata, immutable IDs and safe replay/history", async () => {
     const c = await church(),
       key = crypto.randomUUID(),
       payload = metadata({
@@ -228,7 +225,7 @@ describe("P2.3 family real transaction contracts", () => {
       f = await detail(c, id);
     expect(f.name).toBe("Gia đình An");
     expect(f.sinceYear).toBeNull();
-    expect(f.head).toBeNull();
+    expect(f.head).toBeUndefined();
     expect(f.count).toBe(0);
     expect(f.status).toBe("active");
     expect(f.code).toMatch(/^GD-/);
@@ -272,7 +269,7 @@ describe("P2.3 family real transaction contracts", () => {
       ),
     ).toEqual(["updated", "created"]);
   });
-  test("AC01 area active tenant fence and preview-only effects, legacy P2.2 picker remains code based", async () => {
+  test("AC01 area tenant fence, preview and save without extra approval fields", async () => {
     const c = await church(),
       foreign = await church(),
       f = await family(c),
@@ -300,9 +297,6 @@ describe("P2.3 family real transaction contracts", () => {
     expect(await db.db.collection("family_history").countDocuments()).toBe(beforeHistory);
     expect((await detail(c, f.id)).version).toBe(current.version);
     expect(
-      (await owner.write(`${fp(c.id)}/${f.id}`, { areaId: a.id }, current.version)).json.error.code,
-    ).toBe("FAMILY_REASON_REQUIRED");
-    expect(
       (
         await owner.write(
           `${fp(c.id)}/${f.id}`,
@@ -312,8 +306,7 @@ describe("P2.3 family real transaction contracts", () => {
       ).json.error.code,
     ).toBe("UNIT_NOT_AVAILABLE");
     expect(
-      (await owner.write(`${fp(c.id)}/${f.id}`, { areaId: a.id, ...reason() }, current.version))
-        .status,
+      (await owner.write(`${fp(c.id)}/${f.id}`, { areaId: a.id }, current.version)).status,
     ).toBe(200);
     expect((await owner.call(`${mp(c.id)}/${m.id}`)).json.data.family.areaName).toBe("Khu mới");
     expect((await owner.call(`${fp(c.id)}?q=${f.code}`)).json.data.items[0].id).toBe(f.id);
@@ -330,56 +323,21 @@ describe("P2.3 family real transaction contracts", () => {
         .status,
     ).toBe(200);
   });
-  test("AC03 atomic head swap, no inferred head, historical head remains on participation change", async () => {
-    const c = await church(),
-      head = await made(c),
-      child = await made(c, {
-        fullName: "Con synthetic",
-        family: { kind: "existing", id: head.familyId },
-        householdRole: "child",
-      }),
-      before = (await owner.call(`${mp(c.id)}/${head.id}`)).json.data;
-    const body = { ...reason(), roleChanges: [change(head, "spouse"), change(child, "head")] },
-      preview = await command(c, head.familyId, "roles", body, owner, undefined, undefined, true);
-    expect(preview.status).toBe(200);
-    expect(preview.json.data.sourceAfter.head).toBe(child.fullName);
-    expect((await command(c, head.familyId, "roles", body)).status).toBe(200);
-    const a = (await owner.call(`${mp(c.id)}/${head.id}`)).json.data,
-      b = (await owner.call(`${mp(c.id)}/${child.id}`)).json.data;
-    expect(a.householdRole).toBe("spouse");
-    expect(b.householdRole).toBe("head");
-    for (const key of ["assignment", "consent", "baptism", "participation", "phone"])
-      expect(a[key]).toEqual(before[key]);
+  test("G1-r3 multiple members can join one family without selecting a representative", async () => {
+    const c = await church();
+    const f = await family(c, { name: "Gia đình synthetic" });
+    const first = await made(c, { family: { kind: "existing", id: f.id } });
+    const second = await made(c, { family: { kind: "existing", id: f.id } });
+    expect((await detail(c, f.id)).count).toBe(2);
+    expect(first.householdRole).toBeUndefined();
+    expect(second.householdRole).toBeUndefined();
+    expect((await command(c, f.id, "roles", {}, owner, 3)).status).toBe(404);
     expect(
-      (await command(c, head.familyId, "roles", { ...reason(), roleChanges: [change(a, "head")] }))
-        .json.error.code,
-    ).toBe("FAMILY_HEAD_EXISTS");
-    await owner.write(
-      `${mp(c.id)}/${child.id}/participation`,
-      { status: "deceased", eventDate: null, ...reason() },
-      b.version,
-    );
-    expect((await detail(c, head.familyId)).head.id).toBe(child.id);
-    const latest = (await owner.call(`${mp(c.id)}/${child.id}`)).json.data;
-    expect(
-      (
-        await command(c, head.familyId, "roles", {
-          ...reason(),
-          roleChanges: [change(latest, "other")],
-        })
-      ).status,
+      (await owner.write(`${mp(c.id)}/${second.id}`, { family: null }, second.version)).status,
     ).toBe(200);
-    expect((await detail(c, head.familyId)).head).toBeNull();
-    expect(
-      (
-        await command(c, head.familyId, "roles", {
-          ...reason(),
-          roleChanges: [change({ ...latest, version: latest.version + 1 }, "head")],
-        })
-      ).status,
-    ).toBe(422);
+    expect((await detail(c, f.id)).count).toBe(1);
   });
-  test("AC04 transfer and exact replay preserve identity/history/profile, reject duplicate/foreign/stale role changes", async () => {
+  test("AC04 transfer and exact replay preserve identity/history/profile, reject duplicate/foreign/stale moves", async () => {
     const c = await church(),
       source = await made(c),
       target = await made(c),
@@ -395,8 +353,7 @@ describe("P2.3 family real transaction contracts", () => {
         ...reason(),
         targetFamilyId: t.id,
         targetVersion: t.version,
-        moves: [change(child, "other")],
-        roleChanges: [],
+        moves: [change(child)],
       };
     const p = await command(c, s.id, "transfer", body, owner, s.version, undefined, true);
     expect(p.status).toBe(200);
@@ -413,7 +370,7 @@ describe("P2.3 family real transaction contracts", () => {
     expect(after.code).toBe(child.code);
     expect(after.id).toBe(child.id);
     expect(after.assignment).toEqual(child.assignment);
-    expect(after.consent).toEqual(child.consent);
+    expect(after.consent).toBeUndefined();
     const h = (await owner.call(`${mp(c.id)}/${child.id}/history`)).json.data.items[0];
     expect(h.event).toBe("family_changed");
     expect(h.before.familyId).toBe(s.id);
@@ -441,7 +398,7 @@ describe("P2.3 family real transaction contracts", () => {
       s = await detail(c, m.familyId),
       before = await db.db.collection("families").countDocuments({ churchId: new ObjectId(c.id) }),
       key = crypto.randomUUID(),
-      body = { ...reason(), newFamily: metadata(), moves: [change(m)], roleChanges: [] };
+      body = { ...reason(), newFamily: metadata(), moves: [change(m)] };
     const preview = await command(c, s.id, "split", body, owner, s.version, undefined, true);
     expect(preview.status).toBe(200);
     expect(
@@ -485,8 +442,7 @@ describe("P2.3 family real transaction contracts", () => {
         ...reason(),
         targetFamilyId: t.id,
         targetVersion: t.version,
-        moves: [change(head, "other"), change(deceased)],
-        roleChanges: [],
+        moves: [change(head), change(deceased)],
       };
     const r = await command(c, s.id, "merge", body);
     expect(r.status).toBe(200);
@@ -521,7 +477,6 @@ describe("P2.3 family real transaction contracts", () => {
           targetFamilyId: next.id,
           targetVersion: next.version,
           moves: list.map((m: Parameters<typeof change>[0]) => change(m)),
-          roleChanges: [],
         })
       ).status,
     ).toBe(200);
@@ -539,7 +494,6 @@ describe("P2.3 family real transaction contracts", () => {
         ...template,
         _id: new ObjectId(),
         code: `TH-LIMIT${String(i).padStart(4, "0")}`,
-        householdRole: "other",
       })),
     );
     const r = await command(c, m.familyId, "merge", {
@@ -547,7 +501,6 @@ describe("P2.3 family real transaction contracts", () => {
       targetFamilyId: target.id,
       targetVersion: target.version,
       moves: [change(m)],
-      roleChanges: [],
     });
     expect(r.json.error.code).toBe("FAMILY_COMMAND_LIMIT");
     expect((await detail(c, m.familyId)).count).toBe(101);
@@ -608,7 +561,6 @@ describe("P2.3 family real transaction contracts", () => {
         targetFamilyId: target.id,
         targetVersion: target.version,
         moves: [change(m)],
-        roleChanges: [],
       };
     expect(
       (await command(c, s.id, "transfer", payload, owner, s.version, undefined, true)).status,
@@ -661,7 +613,6 @@ describe("P2.3 family real transaction contracts", () => {
                 targetFamilyId: otherF.id,
                 targetVersion: 1,
                 moves: [],
-                roleChanges: [],
               },
               client,
               1,
@@ -702,7 +653,7 @@ describe("P2.3 family real transaction contracts", () => {
       m = await made(c),
       s = await detail(c, m.familyId),
       key = crypto.randomUUID(),
-      payload = { ...reason(), newFamily: metadata(), moves: [change(m)], roleChanges: [] },
+      payload = { ...reason(), newFamily: metadata(), moves: [change(m)] },
       counts = Object.fromEntries(
         await Promise.all(
           ["families", "family_history", "member_history"].map(async (n) => [
@@ -731,7 +682,7 @@ describe("P2.3 family real transaction contracts", () => {
     const c = await church(),
       m = await made(c),
       s = await detail(c, m.familyId),
-      payload = { ...reason(), newFamily: metadata(), moves: [change(m)], roleChanges: [] },
+      payload = { ...reason(), newFamily: metadata(), moves: [change(m)] },
       key = crypto.randomUUID(),
       actual = db.client.startSession.bind(db.client);
     const spy = spyOn(db.client, "startSession").mockImplementation((...args) => {
@@ -769,7 +720,7 @@ describe("P2.3 family real transaction contracts", () => {
         m = await made(c),
         s = await detail(c, m.familyId),
         { client, id } = await user(c),
-        payload = { ...reason(), newFamily: metadata(), moves: [change(m)], roleChanges: [] };
+        payload = { ...reason(), newFamily: metadata(), moves: [change(m)] };
       let enter = () => {},
         release = () => {},
         attempts = 0;
@@ -921,7 +872,6 @@ describe("P2.3 family real transaction contracts", () => {
         targetFamilyId: t.id,
         targetVersion: t.version,
         moves: [change(m)],
-        roleChanges: [],
       };
     expect((await command(c, s.id, "merge", payload)).status).toBe(412);
     expect(

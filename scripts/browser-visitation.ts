@@ -371,8 +371,8 @@ try {
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Đã thăm", exact: true }).waitFor();
   assert(
-    await page.getByRole("button", { name: "Hoàn tất", exact: true }).isDisabled(),
-    "not-met-does-not-enable-completion",
+    await page.getByRole("button", { name: "Hoàn tất", exact: true }).isEnabled(),
+    "completion-available-without-a-visited-outcome",
   );
   await page.getByRole("button", { name: "Đã thăm", exact: true }).click();
   await page
@@ -430,8 +430,8 @@ try {
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   await page.getByRole("heading", { name: `Hồ sơ ${row.code}`, exact: true }).waitFor();
   assert(
-    (await page.getByRole("button", { name: "Đã thăm", exact: true }).count()) === 0,
-    "completed-case-has-no-new-entry-control",
+    await page.getByRole("button", { name: "Đã thăm", exact: true }).isEnabled(),
+    "completed-case-allows-new-entries",
   );
   await page
     .locator("summary")
@@ -537,13 +537,13 @@ try {
   await userPage.getByRole("button", { name: "Làm mới", exact: true }).click();
   await userPage
     .getByText(
-      "Nguồn đối tượng hoặc người phụ trách không còn hợp lệ. Kiểm tra phân công trước khi ghi lần thăm mới; hồ sơ và lịch sử vẫn được giữ.",
+      "Thông tin người được chăm sóc hoặc người phụ trách đã thay đổi. Kiểm tra phân công khi cần.",
       { exact: true },
     )
     .waitFor();
   assert(
-    await userPage.getByRole("button", { name: "Đã thăm", exact: true }).isDisabled(),
-    "invalid-assignee-warning-blocks-new-entry",
+    await userPage.getByRole("button", { name: "Đã thăm", exact: true }).isEnabled(),
+    "assignee-change-warning-preserves-visit-entry",
   );
   await userPage.getByRole("button", { name: "Sửa phân công / thông tin", exact: true }).click();
   await userPage

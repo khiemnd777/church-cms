@@ -20,6 +20,8 @@ try {
   }
   await initialize(db.db, {
     upgradeOperationsV2: Bun.argv.includes("--upgrade-operations-v2"),
+    upgradeWorkbookCare: Bun.argv.includes("--upgrade-workbook-care"),
+    upgradeWorkbookProfiles: Bun.argv.includes("--upgrade-workbook-profiles"),
     upgradeFamiliesP23: Bun.argv.includes("--upgrade-families-p23"),
   });
   await db.ready();

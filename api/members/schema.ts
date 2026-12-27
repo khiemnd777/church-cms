@@ -23,11 +23,9 @@ export const memberSchemas = {
       "membership",
       "participation",
       "familyId",
-      "householdRole",
       "assignment",
       "baptism",
       "visitor",
-      "consent",
       "version",
       "writeFence",
       "createdAt",
@@ -48,19 +46,15 @@ export const memberSchemas = {
       phone: nullableText,
       phoneKey: nullableText,
       type: { enum: ["believer", "visitor"] },
-      membership: { enum: ["preparatory", "member", "child", null] },
+      membership: { enum: ["not_baptized", "member", "excommunicated", null] },
       participation: { enum: ["active", "long_absent", "transferred", "deceased"] },
-      familyId: oid,
-      householdRole: { enum: ["head", "spouse", "child", "relative", "other"] },
-      convertedOn: day,
+      familyId: nullableId,
       assignment: {
         bsonType: "object",
         additionalProperties: false,
-        required: ["mode", "unitIds", "asOfDate"],
+        required: ["unitIds"],
         properties: {
-          mode: { enum: ["auto", "manual"] },
           unitIds: { bsonType: "array", maxItems: 50, uniqueItems: true, items: oid },
-          asOfDate: day,
         },
       },
       baptism: {
@@ -76,25 +70,12 @@ export const memberSchemas = {
       visitor: {
         bsonType: ["object", "null"],
         additionalProperties: false,
-        required: ["stage", "firstVisit", "believedOn", "referrer", "caregiverId"],
+        required: ["firstVisit", "believedOn", "referrer", "caregiverId"],
         properties: {
-          stage: { enum: ["new", "exploring", "believed"] },
           firstVisit: nullableDay,
           believedOn: nullableDay,
           referrer: nullableText,
           caregiverId: nullableId,
-        },
-      },
-      consent: {
-        bsonType: "object",
-        additionalProperties: false,
-        required: ["confirmed", "wordingVersion", "recordedAt", "actorId", "actorKind"],
-        properties: {
-          confirmed: { enum: [true] },
-          wordingVersion: { enum: ["member-consent-r1"] },
-          recordedAt: date,
-          actorId: oid,
-          actorKind: actor,
         },
       },
       version: { ...integer, minimum: 1 },
@@ -109,13 +90,11 @@ export const memberSchemas = {
         properties: {
           type: { enum: ["visitor"] },
           membership: { enum: [null] },
-          visitor: { bsonType: "object" },
         },
       },
       {
         properties: {
           type: { enum: ["believer"] },
-          membership: { enum: ["preparatory", "member", "child"] },
         },
       },
     ],
@@ -171,12 +150,6 @@ export const memberIndexes: Record<
       name: "members_rites_baptism_page",
     },
     { key: { churchId: 1, code: 1 }, name: "member_code_unique", unique: true },
-    {
-      key: { churchId: 1, familyId: 1, householdRole: 1 },
-      name: "family_head_unique",
-      unique: true,
-      partialFilterExpression: { householdRole: "head" },
-    },
     { key: { churchId: 1, nameKey: 1, _id: 1 }, name: "member_name" },
     {
       key: { churchId: 1, participation: 1, type: 1, nameKey: 1, _id: 1 },

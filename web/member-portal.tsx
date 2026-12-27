@@ -21,9 +21,9 @@ type Profile = Awaited<ReturnType<MemberPortal["profile"]>>;
 type Giving = Awaited<ReturnType<MemberPortal["contributions"]>>;
 type Rituals = Awaited<ReturnType<MemberPortal["rituals"]>>;
 const membership = {
-  member: "Tín hữu chính thức",
-  preparatory: "Tín hữu dự bị",
-  child: "Thiếu nhi",
+  member: "Thuộc viên",
+  not_baptized: "Chưa Báp-têm",
+  excommunicated: "Dứt phép thông công",
 };
 const gender = { male: "Nam", female: "Nữ", unknown: "Chưa rõ" };
 const baptism = { baptized: "Đã Báp-têm", not_baptized: "Chưa Báp-têm", unknown: "Chưa rõ" };

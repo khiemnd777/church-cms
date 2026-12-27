@@ -1,5 +1,27 @@
 # Hiện trạng Church CMS
 
+## Retro repo-local
+
+Đã triển khai và chờ Khiêm nghiệm thu. [Quy tắc Retro](../AGENTS.md#bài-học-triển-khai--retro) yêu cầu agent tra [mục lục](retro/README.md) đầu task, đưa note liên quan vào tiêu chí kiểm tra và báo kết quả ở bàn giao. Note đầu tiên là [RETRO-WORKBOOK-001](retro/workbook-inline-editor.md). Skill `retro` và bản mirror khớp nhau. Đã kiểm liên kết và rà ba tình huống từ mã nguồn hướng dẫn. Kiểm tra manifest còn hai hash lệch có sẵn ở `.gitignore` và `README.md`. Chưa xác minh discovery và hành vi tự nạp trong phiên Codex mới vì lần kiểm CLI bị giới hạn quyền chạy local.
+
+## Bảng tính Church CMS
+
+**Đã chốt cả ba gói G1-r3, G2 và G3 trong phạm vi local với dữ liệu tổng hợp.** Phát hành được quyết định riêng.
+
+**G1-r3** đã được Khiêm nghiệm thu ở phạm vi local với dữ liệu tổng hợp. G1-r3 đạt 506 bài hồi quy và 710 kiểm tra Firefox. Một bài P7.2 được bỏ qua theo điều kiện. Bước nâng hồ sơ cũ đã diễn tập trên DB tổng hợp. [Phạm vi và bằng chứng G1-r3](tasks/CHURCH-WORKBOOK.md#g1-r3--hai-sheet-hồ-sơ-và-nhập-liệu-linh-hoạt) · [Nghiệm thu](engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-2.json).
+
+**G2** đã được Khiêm nghiệm thu trong phạm vi local với dữ liệu tổng hợp. Bốn sheet đã triển khai gồm Chăm sóc, Lễ nghi, Hôn phối và Tang lễ. Hồi quy đạt 511 bài, 1 bài bỏ qua theo điều kiện. Firefox đạt 730 kiểm tra Bảng tính, 448 kiểm tra Thăm viếng và 888 kiểm tra Lễ nghi. Đã diễn tập bước nâng trên database tổng hợp. [Phạm vi và bằng chứng G2](tasks/CHURCH-WORKBOOK.md#g2--chăm-sóc-lễ-nghi-hôn-phối-và-tang-lễ) · [Nghiệm thu](engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-3.json).
+
+**G3 · Users** đã được Khiêm nghiệm thu trong phạm vi local với dữ liệu tổng hợp. Hồi quy đạt 514 bài, 1 bài bỏ qua theo điều kiện, 0 lỗi. Firefox đạt 756 kiểm tra Bảng tính và 499 kiểm tra màn Tài khoản. [Phạm vi và bằng chứng G3](tasks/CHURCH-WORKBOOK.md#g3--users) · [Nghiệm thu](engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-4.json).
+
+**Chữ dài trong ô** đã được Khiêm nghiệm thu cho cả bảy sheet trong phạm vi local với dữ liệu tổng hợp. Khi xem, ô trên một dòng và cắt đúng ranh giới trước `...`. Khi sửa, khung nhập tự xuống dòng và dùng toàn văn. Kiểm thử local đạt 11 bài và 766 kiểm tra Firefox. [Bằng chứng](tasks/CHURCH-WORKBOOK.md#chữ-dài-trong-ô) · [Nghiệm thu](engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-5.json).
+
+**Sửa riêng ô trên desktop** đã triển khai và chờ Khiêm nghiệm thu. Bấm một lần chỉ chọn ô. Nhấp đúp hoặc `Enter` mở khung sửa cho ô văn bản. Hàng giữ nguyên chiều cao. Kiểm thử local đạt 11 bài và 777 kiểm tra Firefox. [Phạm vi và bằng chứng](tasks/CHURCH-WORKBOOK.md#sửa-riêng-ô-trên-desktop).
+
+**Cột thao tác ghim và sửa ô có kiểu** đã triển khai và chờ Khiêm nghiệm thu. Cột đầu để trống tiêu đề và luôn ghim bên trái. DateTime và danh sách tìm chọn dùng khung sửa riêng ô và tự lưu khi rời khung. Kiểm thử local với dữ liệu tổng hợp đạt 11 bài và 803 kiểm tra Firefox. [Phạm vi và bằng chứng](tasks/CHURCH-WORKBOOK.md#ghim-cột-thao-tác-và-sửa-riêng-datetime-danh-sách-tìm-chọn) · [Chuẩn UI](ui-system.md#bảng-tính-church-cms--nhãn-và-bố-cục).
+
+**G1-r2** và lần bổ sung icon Nhập/Xuất là bằng chứng lịch sử của gói 1. [Bản sửa giao diện](tasks/CHURCH-WORKBOOK.md#g1-r2--thiết-kế-lại-giao-diện) · [Icon Nhập/Xuất](tasks/CHURCH-WORKBOOK.md#bổ-sung-icon-nhậpxuất).
+
 ## URL Hội Thánh và Glossary — 2026-11-20
 
 Đã triển khai local URL `/{churchCode}/login`, `/{churchCode}/portal` và các trang Hội Thánh cùng cấu trúc. Đăng nhập Owner dùng `/owner/login`. URL Hội Thánh cũ hợp lệ chuyển hướng HTTP 308 và giữ query string. Tạo tài khoản và đặt lại mật khẩu trả URL mới. [Glossary](glossary.md) ghi đối tượng sử dụng và các điểm vào.

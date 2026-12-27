@@ -155,12 +155,10 @@ describe("P4.3 real Mongo Redis HTTP", () => {
     for (const field of ["version", "visitor", "assignment", "participation"])
       expect(after?.[field]).toEqual(before?.[field]);
   });
-  test("one open case per exact target/category, different categories/target kinds allowed, new after cancellation", async () => {
+  test("multiple open cases for the same target and still separate family and member cases", async () => {
     const c = await fixture(),
       d = await made(c);
-    expect(
-      (await owner.call(`${root(c)}/cases/preview`, careCreate(c.target))).payload.error.code,
-    ).toBe("VISIT_CASE_EXISTS");
+    expect((await made(c)).id).not.toBe(d.id);
     expect((await made(c, careCreate(c.target, { reasonCode: "illness" }))).state).toBe("open");
     expect(
       (
@@ -173,53 +171,33 @@ describe("P4.3 real Mongo Redis HTTP", () => {
     await save(c, d, closing("cancel", "Đóng trùng nhu cầu"));
     expect((await made(c)).id).not.toBe(d.id);
   });
-  test("not_met/declined do not complete; visited explicit confirmation closes; closed case edits denied", async () => {
+  test("completion without entries uses explicit confirmation on the legacy surface; later notes remain editable", async () => {
     const c = await fixture();
     let d = await made(c);
-    for (const outcome of ["not_met", "declined"] as const)
-      d = await save(c, d, careRecord([c.target.id], { outcome }));
-    expect(d.entryCount).toBe(2);
-    expect(d.visitedCount).toBe(0);
-    expect(
-      (
-        await owner.call(`${root(c)}/cases/${d.id}/preview`, closing("complete"), {
-          version: d.version,
-        })
-      ).payload.error.code,
-    ).toBe("VISIT_NEEDS_VISITED_ENTRY");
-    d = await save(c, d, careRecord([c.target.id]));
-    expect(d.state).toBe("open");
     expect(
       (await careSave(owner, c, closing("complete", null, false), d.id, d.version)).payload.error
         .code,
     ).toBe("VISIT_CONFIRMATION_REQUIRED");
     d = await save(c, d, closing("complete"));
     expect(d.state).toBe("completed");
-    for (const b of [careUpdate(d), careRecord([c.target.id]), closing("cancel", "Không mở lại")])
-      expect(
-        (await owner.call(`${root(c)}/cases/${d.id}/preview`, b, { version: d.version })).payload
-          .error.code,
-      ).toBe("VISIT_CASE_CLOSED");
+    expect(d.entryCount).toBe(0);
+    d = await save(c, d, careRecord([], { outcome: null, visitedOn: null }));
+    d = await save(c, d, careUpdate(d, { description: "Bổ sung" }));
+    expect(d.entryCount).toBe(1);
+    expect(d.description).toBe("Bổ sung");
+    expect(d.state).toBe("completed");
   });
-  test("correction preserves before/after and entry count on closed case; cannot erase last visited", async () => {
+  test("correction preserves history and can revise the only visited outcome after completion", async () => {
     const c = await fixture();
     let d = await made(c);
     d = await save(c, d, careRecord([c.target.id]));
     const e = (await entries(c, d))[0];
     d = await save(c, d, closing("complete"));
-    d = await save(c, d, correction(e, { note: "Sửa ghi chú đã đóng" }));
+    d = await save(c, d, correction(e, { note: "Sửa ghi chú đã đóng", outcome: "not_met" }));
     expect(d.state).toBe("completed");
     expect(d.entryCount).toBe(1);
+    expect(d.visitedCount).toBe(0);
     expect((await entries(c, d))[0].version).toBe(2);
-    expect(
-      (
-        await owner.call(
-          `${root(c)}/cases/${d.id}/preview`,
-          correction((await entries(c, d))[0], { outcome: "not_met" }),
-          { version: d.version },
-        )
-      ).payload.error.code,
-    ).toBe("VISIT_COMPLETION_INVALID");
     const h = (await owner.call(`${root(c)}/cases/${d.id}/history`)).payload.data.items[0];
     expect(h.before.entry.note).toBe("Kết quả synthetic");
     expect(h.after.entry.note).toBe("Sửa ghi chú đã đóng");
@@ -236,31 +214,13 @@ describe("P4.3 real Mongo Redis HTTP", () => {
         .status,
     ).toBe(412);
   });
-  test("future denied, prior-to-case date needs reason; cancellation/correction need reason", async () => {
+  test("visit dates are independent of the case date and edits need no reason", async () => {
     const c = await fixture();
     let d = await made(c);
-    expect(
-      (
-        await owner.call(
-          `${root(c)}/cases/${d.id}/preview`,
-          careRecord([c.target.id], { visitedOn: shiftDay(businessDay(), 1) }),
-          { version: d.version },
-        )
-      ).payload.error.code,
-    ).toBe("VISIT_FUTURE_DATE");
-    const past = careRecord([c.target.id], { visitedOn: shiftDay(businessDay(), -1) });
-    expect(
-      (await owner.call(`${root(c)}/cases/${d.id}/preview`, past, { version: d.version })).payload
-        .error.code,
-    ).toBe("REASON_REQUIRED");
-    d = await save(c, d, { ...past, reason: "Bổ sung lần thăm trước khi lập hồ sơ" });
-    expect(
-      (
-        await owner.call(`${root(c)}/cases/${d.id}/preview`, closing("cancel"), {
-          version: d.version,
-        })
-      ).payload.error.code,
-    ).toBe("REASON_REQUIRED");
+    for (const visitedOn of [shiftDay(businessDay(), 1), shiftDay(businessDay(), -1)])
+      d = await save(c, d, careRecord([c.target.id], { visitedOn }));
+    expect(d.entryCount).toBe(2);
+    expect((await save(c, d, closing("cancel"))).state).toBe("cancelled");
   });
   test("foreign/missing/inactive targets, assignees, participants rejected; no subject relink", async () => {
     const c = await fixture(),
@@ -298,7 +258,7 @@ describe("P4.3 real Mongo Redis HTTP", () => {
     ).toBe(422);
     expect((await get(c, d.id)).target).toEqual(c.target);
   });
-  test("assignee loss warns and blocks entries; explicit unassign/reassign restores; no automatic replacement", async () => {
+  test("assignee loss is reported and entries preserve the assignment until staff changes it", async () => {
     const c = await fixture(),
       assignee = c.people[1]?._id.toHexString() as string;
     let d = await made(c, careCreate(c.target, { assigneeId: assignee }));
@@ -311,18 +271,13 @@ describe("P4.3 real Mongo Redis HTTP", () => {
     d = await get(c, d.id);
     expect(d.current.assigneeAvailable).toBe(false);
     expect(d.assignee.id).toBe(assignee);
-    expect(
-      (
-        await owner.call(`${root(c)}/cases/${d.id}/preview`, careRecord([c.target.id]), {
-          version: d.version,
-        })
-      ).payload.error.code,
-    ).toBe("VISIT_ASSIGNEE_UNAVAILABLE");
+    d = await save(c, d, careRecord([c.target.id]));
+    expect(d.assigneeId).toBe(assignee);
     d = await save(c, d, careUpdate(d, { assigneeId: null }));
     expect(d.assigneeId).toBeNull();
-    expect((await save(c, d, careRecord([c.target.id]))).entryCount).toBe(1);
+    expect((await save(c, d, careRecord([c.target.id]))).entryCount).toBe(2);
   });
-  test("family merge and member loss preserve snapshot, block new business, allow reasoned close/history correction", async () => {
+  test("family merge and member loss preserve snapshots and allow history corrections", async () => {
     const c = await fixture();
     let d = await made(c);
     d = await save(c, d, careRecord([c.target.id]));
@@ -338,23 +293,7 @@ describe("P4.3 real Mongo Redis HTTP", () => {
     d = await get(c, d.id);
     expect(d.targetSnapshot).toEqual(snapshot);
     expect(d.current.targetAvailable).toBe(false);
-    expect(
-      (
-        await owner.call(
-          `${root(c)}/cases/${d.id}/preview`,
-          careRecord([c.people[1]?._id.toHexString() as string]),
-          { version: d.version },
-        )
-      ).status,
-    ).toBe(422);
-    expect(
-      (
-        await owner.call(`${root(c)}/cases/${d.id}/preview`, closing("complete"), {
-          version: d.version,
-        })
-      ).payload.error.code,
-    ).toBe("REASON_REQUIRED");
-    d = await save(c, d, closing("complete", "Nguồn đã thay đổi, đóng hồ sơ đã có lần gặp"));
+    d = await save(c, d, closing("complete"));
     d = await save(c, d, correction(e, { note: "Đính chính sau khi nguồn đóng" }));
     expect((await entries(c, d))[0].participants[0].fullName).toBe(c.people[0]?.fullName);
     const f = await made(
@@ -473,15 +412,14 @@ describe("P4.3 real Mongo Redis HTTP", () => {
       await db.db.collection("visitation_history").countDocuments({ churchId: new ObjectId(c.id) }),
     ).toBe(1);
   });
-  test("concurrent duplicate creation one winner; correction vs completion serializes parent CAS", async () => {
+  test("simultaneous independent cases persist and two edits serialize via case CAS", async () => {
     const c = await fixture(),
       b = careCreate(c.target),
       p = await owner.call(`${root(c)}/cases/preview`, b);
     const results = await Promise.all(
       [1, 2].map(() => owner.call(`${root(c)}/cases`, { ...b, preview: p.payload.data.context })),
     );
-    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
-    expect(results.every((r) => [201, 409, 412].includes(r.status))).toBe(true);
+    expect(results.filter((r) => r.status === 201)).toHaveLength(2);
     let d = await get(c, results.find((r) => r.status === 201)?.payload.data.caseId);
     d = await save(c, d, careRecord([c.target.id]));
     const a = closing("complete"),
@@ -728,7 +666,7 @@ describe("P4.3 real Mongo Redis HTTP", () => {
     for (const n of ["prayer_requests", "care_alerts"])
       expect(await db.db.collection(n).countDocuments({ churchId: new ObjectId(c.id) })).toBe(0);
   });
-  test("database uniqueness and case immutable target are enforced on public path", async () => {
+  test("database code uniqueness and case target integrity", async () => {
     const c = await fixture(),
       d = await made(c),
       raw = await db.db.collection("visitation_cases").findOne({ _id: new ObjectId(d.id) });
@@ -736,7 +674,7 @@ describe("P4.3 real Mongo Redis HTTP", () => {
     await expect(
       db.db
         .collection("visitation_cases")
-        .insertOne({ ...raw, _id: new ObjectId(), code: "TV-SYNTHETIC-DUP" }),
+        .insertOne({ ...raw, _id: new ObjectId(), code: raw.code }),
     ).rejects.toThrow();
     expect(
       (

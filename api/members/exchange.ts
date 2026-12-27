@@ -8,7 +8,8 @@ import { type FamilyInput, familyCreate } from "../families/validation";
 import { objectId } from "../http-validation";
 import type { Database } from "../infrastructure/database";
 import type { Organization } from "../organization/service";
-import { type Baptism, type Member, phoneKey, searchName, type Visitor } from "./models";
+import { ageOn, businessDay } from "./dates";
+import { type Member, phoneKey, searchName } from "./models";
 import { MemberQueries } from "./queries";
 import { createMember } from "./validation";
 
@@ -27,7 +28,7 @@ export class ExchangeMembers {
     private families: Families,
     private organization: Organization,
     key: string,
-    now: () => Date,
+    private now: () => Date,
     private createRecord: (
       g: TenantGrant,
       body: unknown,
@@ -39,11 +40,6 @@ export class ExchangeMembers {
       safeResult: Record<string, unknown>;
       resourceRefs: { type: string; id: string }[];
     }>,
-    private validateDates: (m: {
-      birthDate: string | null;
-      baptism: Baptism;
-      visitor: Visitor | null;
-    }) => void,
     private reporting?: AttendanceReporting,
   ) {
     this.queries = new MemberQueries(key, now);
@@ -57,6 +53,9 @@ export class ExchangeMembers {
   familiesByCodes(g: TenantGrant, codes: string[], tx: ClientSession) {
     return this.families.byCodes(g.churchId, codes, tx);
   }
+  familiesByNames(g: TenantGrant, names: string[], tx: ClientSession) {
+    return this.families.activeByNames(g.churchId, names, tx);
+  }
   async byCodes(g: TenantGrant, codes: string[], tx: ClientSession) {
     return this.rows
       .find({ churchId: g.churchId, code: { $in: codes } }, { session: tx })
@@ -67,13 +66,13 @@ export class ExchangeMembers {
       .find({ churchId: g.churchId, _id: { $in: ids.map(objectId) } }, { session: tx })
       .toArray();
   }
-  async familyHeads(g: TenantGrant, familyIds: ObjectId[], tx: ClientSession) {
-    return this.rows
-      .find(
-        { churchId: g.churchId, familyId: { $in: familyIds }, householdRole: "head" },
-        { session: tx, projection: { _id: 1, familyId: 1, version: 1 } },
-      )
+  async peopleByNames(g: TenantGrant, names: string[], tx: ClientSession) {
+    const rows = await this.rows
+      .find({ churchId: g.churchId, nameKey: { $in: names.map(searchName) } }, { session: tx })
+      .limit(10001)
       .toArray();
+    requireCondition(rows.length <= 10000, 413, "FILE_LIMIT");
+    return rows;
   }
   async candidates(
     g: TenantGrant,
@@ -101,23 +100,7 @@ export class ExchangeMembers {
       return parsed.error.issues.map(
         (i) => `${i.path.join(".") || "Hồ sơ"}: Kiểm tra giá trị theo mẫu nhập.`,
       );
-    try {
-      this.validateDates({
-        birthDate: parsed.data.birthDate,
-        baptism: parsed.data.baptism,
-        visitor: parsed.data.visitor
-          ? {
-              ...parsed.data.visitor,
-              caregiverId: parsed.data.visitor.caregiverId
-                ? objectId(parsed.data.visitor.caregiverId)
-                : null,
-            }
-          : null,
-      });
-      return [];
-    } catch {
-      return ["Ngày phải hợp lệ, không ở tương lai hoặc trước ngày sinh."];
-    }
+    return [];
   }
   async create(
     g: TenantGrant,
@@ -173,11 +156,18 @@ export class ExchangeMembers {
       .toArray();
     requireCondition(rows.length <= limits.exportRows, 413, "FILE_LIMIT");
     const data: string[][] = [];
+    const asOf = businessDay(this.now());
     for (let i = 0; i < rows.length; i += 100) {
       const batch = rows.slice(i, i + 100),
         fs = await this.families.byIds(
           g.churchId,
-          [...new Map(batch.map((m) => [m.familyId.toHexString(), m.familyId])).values()],
+          [
+            ...new Map(
+              batch.flatMap((m) =>
+                m.familyId ? [[m.familyId.toHexString(), m.familyId] as const] : [],
+              ),
+            ).values(),
+          ],
           tx,
         ),
         ids = [
@@ -191,8 +181,28 @@ export class ExchangeMembers {
       const labels: Awaited<ReturnType<Organization["labels"]>> = [];
       for (let j = 0; j < ids.length; j += 500)
         labels.push(...(await this.organization.labels(g.churchId, ids.slice(j, j + 500), tx)));
+      const caregivers = await this.rows
+        .find(
+          {
+            churchId: g.churchId,
+            _id: {
+              $in: batch.flatMap((m) => (m.visitor?.caregiverId ? [m.visitor.caregiverId] : [])),
+            },
+          },
+          { session: tx, projection: { fullName: 1 } },
+        )
+        .toArray();
       for (const m of batch) {
         const f = fs.find((f) => f._id.equals(m.familyId));
+        const units = (kind: "age_ministry" | "service_ministry") =>
+          labels
+            .filter(
+              (u) =>
+                u.kind === kind && m.assignment.unitIds.some((id) => id.toHexString() === u.id),
+            )
+            .map((u) => u.name)
+            .sort((a, b) => a.localeCompare(b, "vi"))
+            .join("\n");
         const record: Record<ExportColumn, string> = {
           code: m.code,
           fullName: m.fullName,
@@ -201,13 +211,17 @@ export class ExchangeMembers {
           participation: m.participation,
           familyCode: f?.code ?? "",
           area: labels.find((u) => u.id === f?.areaId?.toHexString())?.name ?? "",
-          ministries: m.assignment.unitIds
-            .map((id) => labels.find((u) => u.id === id.toHexString())?.name ?? "")
-            .join("\n"),
+          familyName: f?.name ?? "",
+          ageMinistries: units("age_ministry"),
+          serviceMinistries: units("service_ministry"),
+          firstVisit: m.visitor?.firstVisit ?? "",
+          believedOn: m.type === "believer" ? (m.visitor?.believedOn ?? "") : "",
+          referrer: m.visitor?.referrer ?? "",
+          caregiver: caregivers.find((p) => p._id.equals(m.visitor?.caregiverId))?.fullName ?? "",
           gender: m.gender,
           birthDate: m.birthDate ?? "",
+          age: String(ageOn(m.birthDate, asOf) ?? ""),
           phone: m.phone ?? "",
-          householdRole: m.householdRole,
           baptismStatus: m.baptism.status,
           baptismDate: m.baptism.date ?? "",
           baptismPlace: m.baptism.place ?? "",

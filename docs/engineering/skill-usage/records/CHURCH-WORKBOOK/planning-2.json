@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g1-profiles/planning/2",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g1-profiles",
+  "recorded_at": "2026-12-22T08:22:15+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "planning",
+  "handoff_index": 2,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Sửa cách diễn giải wordless và thiết kế lại giao diện hai sheet trong gói 1.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt bản thiết kế G1-r2 sau bản phác chữ và ảnh desktop/mobile.",
+    "scope": "Thiết kế lại giao diện hai sheet hồ sơ và kiểm chứng local với dữ liệu tổng hợp."
+  },
+  "skills": [
+    {
+      "skill_id": "dashboard-saas-ui",
+      "contribution_summary": "Bố cục bảng và thứ tự ưu tiên thao tác.",
+      "contribution_percent_estimate": 35,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "plugin",
+        "path": "uiuxdesigner/dashboard-saas-ui",
+        "version": "1.1.0",
+        "sha256": "4e6265a27bb8ba249a1b80d5633cc0810e510cb0864022e61bc3c40ccb0e776d",
+        "fingerprint_basis": "SHA-256 của tệp đã dùng."
+      }
+    },
+    {
+      "skill_id": "ux-writing-microcopy",
+      "contribution_summary": "Chọn nhãn ngắn và trực tiếp.",
+      "contribution_percent_estimate": 25,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "plugin",
+        "path": "uiuxdesigner/ux-writing-microcopy",
+        "version": "1.1.0",
+        "sha256": "009b2cd6f8834d382337a16ecf45d6871d05c7703ac5521082e04389b9a2d49b",
+        "fingerprint_basis": "SHA-256 của tệp đã dùng."
+      }
+    },
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Đối chiếu bộ UI và các kiểm tra cần chạy.",
+      "contribution_percent_estimate": 25,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp đã dùng."
+      }
+    },
+    {
+      "skill_id": "imagegen",
+      "contribution_summary": "Dựng bản phác thị giác desktop và mobile.",
+      "contribution_percent_estimate": 15,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "host_skill",
+        "path": "system/imagegen",
+        "version": null,
+        "sha256": "681ddb4ad6d06a2acc78a3535b583f8d0c1ea800ecda3d56370d3310fd2cd4ba",
+        "fingerprint_basis": "SHA-256 của tệp đã dùng."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "SOURCE_AND_DESIGN_REVIEW",
+    "human_acceptance": "ACCEPTED",
+    "limitations": [
+      "Phê duyệt bản thiết kế. Nghiệm thu sản phẩm sau triển khai."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/ui-system.md"
+  ]
+}

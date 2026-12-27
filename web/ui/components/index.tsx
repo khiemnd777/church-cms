@@ -41,7 +41,15 @@ export function Button({
     />
   );
 }
-export function Tooltip({ label, children }: { label: string; children: ReactElement }) {
+export function Tooltip({
+  label,
+  children,
+  boundary,
+}: {
+  label: string;
+  children: ReactElement;
+  boundary?: RefObject<HTMLElement | null>;
+}) {
   const [open, setOpen] = useState(false),
     [position, setPosition] = useState({ left: 0, top: 0 }),
     anchor = useRef<HTMLSpanElement>(null),
@@ -54,25 +62,31 @@ export function Tooltip({ label, children }: { label: string; children: ReactEle
       const a = anchor.current?.getBoundingClientRect(),
         b = bubble.current?.getBoundingClientRect();
       if (!a || !b) return;
+      const bounds = boundary?.current?.getBoundingClientRect();
+      const above = bounds ? Math.min(bounds.top, a.top) : a.top;
+      const below = bounds ? Math.max(bounds.bottom, a.bottom) : a.bottom;
+      const preferredLeft = bounds ? a.right - b.width : a.left + (a.width - b.width) / 2;
       setPosition({
-        left: Math.max(16, Math.min(innerWidth - b.width - 16, a.left + (a.width - b.width) / 2)),
-        top:
-          a.bottom + b.height + 6 <= innerHeight ? a.bottom + 6 : Math.max(6, a.top - b.height - 6),
+        left: Math.max(16, Math.min(innerWidth - b.width - 16, preferredLeft)),
+        top: below + b.height + 6 <= innerHeight ? below + 6 : Math.max(6, above - b.height - 6),
       });
     };
     const dismiss = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
     };
     place();
+    const observer = boundary?.current ? new ResizeObserver(place) : undefined;
+    if (observer && boundary?.current) observer.observe(boundary.current);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     window.addEventListener("keydown", dismiss);
     return () => {
+      observer?.disconnect();
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("keydown", dismiss);
     };
-  }, [open, label]);
+  }, [open, label, boundary]);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: wrapper only observes child focus/hover; the child button owns interaction
     <span
@@ -125,7 +139,9 @@ export function IconButton({
     </Tooltip>
   );
 }
-export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
+export function TextInput(
+  props: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> },
+) {
   return <input {...props} className={cx("input", props.className)} />;
 }
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {

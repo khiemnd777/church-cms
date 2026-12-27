@@ -14,6 +14,7 @@ import { financeIndexes, financeSchemas } from "../finance/schema";
 import { transactionIndexes, transactionSchemas } from "../finance/transactions-schema";
 import type { AuditEvent, Credential, Owner, Session } from "../identity/models";
 import { memberIndexes, memberSchemas } from "../members/schema";
+import { upgradeWorkbookProfiles, workbookUpgradeNeeded } from "../members/workbook-upgrade";
 import { organizationSchemas } from "../organization/schema";
 import { prayerIndexes, prayerSchemas } from "../prayers/schema";
 import { classIndexes, classSchemas } from "../prep-classes/schema";
@@ -22,6 +23,7 @@ import { reportIndexes, reportSchemas } from "../reporting/schema";
 import { riteIndexes, riteSchemas } from "../rites/schema";
 import { scheduleIndexes, scheduleSchemas } from "../scheduling/schema";
 import { visitationIndexes, visitationSchemas } from "../visitation/schema";
+import { upgradeWorkbookCare, workbookCareUpgradeNeeded } from "../workbook/upgrade";
 export class Database {
   readonly client: MongoClient;
   readonly db: Db;
@@ -613,7 +615,12 @@ const indexes: Record<
 };
 export async function initialize(
   db: Db,
-  options: { upgradeOperationsV2?: boolean; upgradeFamiliesP23?: boolean } = {},
+  options: {
+    upgradeOperationsV2?: boolean;
+    upgradeFamiliesP23?: boolean;
+    upgradeWorkbookProfiles?: boolean;
+    upgradeWorkbookCare?: boolean;
+  } = {},
 ) {
   const exists = await db.listCollections({ name: "idempotency_operations" }).hasNext();
   const legacy = exists
@@ -624,6 +631,16 @@ export async function initialize(
   if (legacy && !legacy.partialFilterExpression && !options.upgradeOperationsV2)
     throw new Error(
       "Stop local HTTP writers; rerun db:init --upgrade-operations-v2 after reviewing the local runbook",
+    );
+  const workbookLegacy = await workbookUpgradeNeeded(db);
+  if (workbookLegacy && !options.upgradeWorkbookProfiles)
+    throw new Error(
+      "Stop local writers; review the runbook and use db:init --upgrade-workbook-profiles",
+    );
+  const careLegacy = await workbookCareUpgradeNeeded(db);
+  if (careLegacy && !options.upgradeWorkbookCare)
+    throw new Error(
+      "Stop local writers; review the runbook and use db:init --upgrade-workbook-care",
     );
   const familyExists = await db.listCollections({ name: "families" }).hasNext();
   const legacyFamilies =
@@ -902,6 +919,8 @@ export async function initialize(
         validationAction: "error",
       });
   }
+  if (workbookLegacy) await upgradeWorkbookProfiles(db);
+  if (careLegacy) await upgradeWorkbookCare(db);
   if (legacy && !legacy.partialFilterExpression) {
     // Explicit maintenance upgrade only: retain all v1 rows and TTL; writers must be stopped.
     const v2 = indexes.idempotency_operations?.find((i) => i.name === "operation_v2_unique");

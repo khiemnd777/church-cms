@@ -17,25 +17,21 @@ export interface MemberMutation {
   operationId?: string;
 }
 export const memberTypeLabels = { believer: "Tín hữu", visitor: "Thân hữu" };
-export const membershipLabels = { preparatory: "Dự bị", member: "Thành viên", child: "Thiếu nhi" };
+export const membershipLabels = {
+  not_baptized: "Chưa Báp-têm",
+  member: "Thuộc viên",
+  excommunicated: "Dứt phép thông công",
+};
 export const participationLabels = {
   active: "Đang sinh hoạt",
   long_absent: "Vắng lâu",
   transferred: "Chuyển đi",
   deceased: "Qua đời",
 };
-export const stageLabels = { new: "Mới đến", exploring: "Đang tìm hiểu", believed: "Đã tin Chúa" };
 export const baptismLabels = {
   unknown: "Chưa rõ",
   not_baptized: "Chưa Báp-têm",
   baptized: "Đã Báp-têm",
-};
-export const householdLabels = {
-  head: "Chủ hộ",
-  spouse: "Vợ/chồng",
-  child: "Con",
-  relative: "Người thân",
-  other: "Thành viên khác",
 };
 export const genderLabels = { male: "Nam", female: "Nữ", unknown: "Chưa rõ" };
 export const dayLabel = (day: string | null | undefined) =>

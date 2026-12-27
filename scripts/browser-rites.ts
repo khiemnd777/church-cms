@@ -400,13 +400,15 @@ try {
     "explicit-parent-snapshot",
   );
   await start("Thành hôn");
+  await page.getByLabel("Chú rể · nguồn", { exact: true }).selectOption("member");
   await choose("Chú rể");
+  await page.getByLabel("Cô dâu · nguồn", { exact: true }).selectOption("external");
   await page
     .getByLabel("Cô dâu · họ tên", { exact: true })
     .fill("Người phối ngẫu ngoài HT synthetic");
-  await page.getByRole("button", { name: "Thêm lần rao", exact: true }).click();
-  await page.getByLabel("Trạng thái rao 1", { exact: true }).selectOption("announced");
-  await page.getByLabel("Ghi chú rao 1", { exact: true }).fill("Đã rao synthetic");
+  await page.getByRole("button", { name: "Thêm thông báo", exact: true }).click();
+  await page.getByLabel("Tình trạng thông báo 1", { exact: true }).selectOption("announced");
+  await page.getByLabel("Ghi chú thông báo 1", { exact: true }).fill("Đã rao synthetic");
   await page.getByRole("dialog").getByLabel("Trạng thái", { exact: true }).selectOption("planned");
   await capture("marriage-form");
   await page.getByRole("button", { name: "Lưu", exact: true }).click();

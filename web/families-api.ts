@@ -1,6 +1,6 @@
 import type { FamilyApplication } from "../api/families/application";
-import type { FamilyCommand, FamilyInput, RoleChange } from "../api/families/validation";
-export type { FamilyCommand, FamilyInput, RoleChange };
+import type { FamilyCommand, FamilyInput } from "../api/families/validation";
+export type { FamilyCommand, FamilyInput };
 export type FamilyDto = Awaited<ReturnType<FamilyApplication["get"]>>;
 export type FamilyCards = Awaited<ReturnType<FamilyApplication["list"]>>;
 export type FamilyPeople = Awaited<ReturnType<FamilyApplication["members"]>>;
@@ -19,6 +19,7 @@ export const familyEventLabels: Record<string, string> = {
   area_changed: "Đổi khu vực",
   roles_changed: "Đổi vai trò",
   member_joined: "Thêm thành viên",
+  member_left: "Chuyển thành viên",
   roles: "Đổi vai trò",
   transfer: "Chuyển người",
   transfer_received: "Nhận thành viên",

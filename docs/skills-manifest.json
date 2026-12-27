@@ -80,6 +80,12 @@
       "source": "addyosmani/agent-skills"
     },
     {
+      "name": "retro",
+      "canonical": ".agents/skills/retro/SKILL.md",
+      "mirror": ".claude/skills/retro/SKILL.md",
+      "source": "Church CMS"
+    },
+    {
       "name": "security-and-hardening",
       "canonical": ".agents/skills/security-and-hardening/SKILL.md",
       "mirror": ".claude/skills/security-and-hardening/SKILL.md",
@@ -291,6 +297,11 @@
       "canonical": ".agents/skills/source-driven-development/references/detailed-guide.md",
       "mirror": ".claude/skills/source-driven-development/references/detailed-guide.md",
       "sha256": "718e343ff4df9c91e9e6f97109a06ef1b6b7d7371208cba8f389f43aa0d86ff0"
+    },
+    {
+      "canonical": ".agents/skills/retro/SKILL.md",
+      "mirror": ".claude/skills/retro/SKILL.md",
+      "sha256": "baeee658343c0737e31be95b5b027e794c8a5e5f9596c4d42a1453d4fcc99da4"
     }
   ],
   "native_agents": [
@@ -1157,7 +1168,7 @@
     },
     {
       "path": "AGENTS.md",
-      "sha256": "719ff9c00d8fb74325d50897c62373b875d17d9af12717b59be0aeb5acc93d0e",
+      "sha256": "dd723134bb60de42a367a6a1f58c3e759febb95d52404cc20d6b208f6366f623",
       "origin": {
         "license": "MIT",
         "source": "agent-kit contributors"
@@ -1253,7 +1264,7 @@
     },
     {
       "path": "docs/skills-catalog.md",
-      "sha256": "faa37bb54571d47276587e022294d6fe69e617320b391d927f4577c41442f9c8",
+      "sha256": "a698a40c85e18dde32025f5271ba12d7f71d02ce179c36a3ea21339b19cf4063",
       "origin": {
         "license": "MIT",
         "source": "agent-kit contributors"
@@ -1293,7 +1304,7 @@
     },
     {
       "path": "docs/verification-guide.md",
-      "sha256": "a61d6981892501781517005f3d7b1fdae5f3f3e2075ec543d8b869f48957fe06",
+      "sha256": "659b70c9ad20a7f8e3d597eba40a3ffb74f235b235b3229b2848dd6359bb49b9",
       "origin": {
         "license": "MIT",
         "source": "agent-kit contributors"
@@ -1603,6 +1614,20 @@
       "origin": {
         "source": "Church CMS local handoff convention; approved in chat 2026-11-10"
       }
+    },
+    {
+      "path": ".agents/skills/retro/SKILL.md",
+      "sha256": "baeee658343c0737e31be95b5b027e794c8a5e5f9596c4d42a1453d4fcc99da4",
+      "origin": {
+        "source": "Church CMS"
+      }
+    },
+    {
+      "path": ".claude/skills/retro/SKILL.md",
+      "sha256": "baeee658343c0737e31be95b5b027e794c8a5e5f9596c4d42a1453d4fcc99da4",
+      "origin": {
+        "source": "Church CMS"
+      }
     }
   ],
   "excluded_mutable_paths": [
@@ -1613,7 +1638,8 @@
     "docs/tasks/README.md",
     "docs/verification-results.md",
     "docs/tasks/TASK-008.md",
-    "docs/engineering/skill-usage/records/"
+    "docs/engineering/skill-usage/records/",
+    "docs/retro/"
   ],
   "integrity_note": "SHA-256 checks detect differences; hashes and parsed fields do not prove runtime behavior."
 }

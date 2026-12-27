@@ -23,10 +23,8 @@ export interface LinkChange {
   fromCode?: string;
   toCode?: string;
   id: string;
-  fromFamilyId: string;
-  toFamilyId: string;
-  fromRole: string;
-  toRole: string;
+  fromFamilyId: string | null;
+  toFamilyId: string | null;
 }
 export interface FamilyHistory {
   _id: ObjectId;

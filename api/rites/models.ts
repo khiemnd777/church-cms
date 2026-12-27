@@ -44,7 +44,7 @@ export interface RiteHistory {
 export const riteDto = (r: RiteRecord) => ({
   id: r._id.toHexString(),
   kind: r.kind,
-  record: r.input,
+  record: { payload: r.input.payload, date: r.input.date, note: r.input.note },
   people: r.people,
   state: r.state,
   version: r.version,
@@ -58,7 +58,7 @@ export function participants(input: RecordInput): PersonInput[] {
     case "dedication":
       return [p.child, ...p.parents.map((p) => p.person), ...(p.officiant ? [p.officiant] : [])];
     case "marriage":
-      return [p.groom, p.bride, ...(p.officiant ? [p.officiant] : [])];
+      return [p.groom, p.bride, p.officiant].filter((person): person is PersonInput => !!person);
     case "funeral":
       return [p.person];
     case "communion":
