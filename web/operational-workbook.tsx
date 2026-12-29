@@ -11,6 +11,7 @@ import {
   type WorkbookTable,
   workbookColumns,
   workbookLabels,
+  workbookPermission,
 } from "../api/workbook/columns";
 import { ApiError } from "./api";
 import {
@@ -34,24 +35,19 @@ import {
   Stack,
   Tabs,
   TextArea,
+  useActionFeedback,
 } from "./ui/components";
 import { WorkbookCellText } from "./ui/components/workbook-cell-text";
 import { WorkbookGrid } from "./ui/components/workbook-grid";
-import { Icon } from "./ui/icons";
 import {
   type WorkbookCellIssues,
   workbookCellError,
   workbookCellKey,
 } from "./workbook-cell-issues";
 import { WorkbookField, WorkbookValue } from "./workbook-fields";
+import { WorkbookHeader } from "./workbook-header";
 import { WorkbookTransfer } from "./workbook-transfer";
 
-export const workbookPermission = (table: WorkbookTable) =>
-  table === "cases" || table === "entries"
-    ? "visitation"
-    : table === "needs" || table === "suggestions"
-      ? "care"
-      : "rites";
 const defaults: Partial<Record<WorkbookTable, SheetCells>> = {
   cases: { priority: "normal", state: "open" },
   needs: { state: "open" },
@@ -105,7 +101,9 @@ export function OperationalWorkbook({
   onPending,
   onAuthError,
   onBack,
+  onOpenFamily,
   search,
+  workspace,
   searchResults,
   footer,
   tabsId,
@@ -127,7 +125,9 @@ export function OperationalWorkbook({
   onPending: (intent: TenantIntent | null) => void;
   onAuthError: (error: unknown) => void;
   onBack: () => void;
+  onOpenFamily: (id?: string) => void;
   search: (disabled: boolean) => ReactNode;
+  workspace?: (locked: boolean) => ReactNode;
   searchResults: ReactNode;
   footer: (locked: boolean) => ReactNode;
   tabsId: string;
@@ -137,7 +137,9 @@ export function OperationalWorkbook({
   cellIssues: WorkbookCellIssues<SheetValue>;
 }) {
   const path = `${base}/workbook/${table}`;
+  const family = table === "families";
   const label = careTables.includes(table) ? "Chăm sóc" : workbookLabels[table];
+  const publish = useActionFeedback();
   const [page, setPage] = useState<SheetPage | null>(null);
   const [loadError, setLoadError] = useState("");
   const [version, setVersion] = useState(0);
@@ -313,7 +315,6 @@ export function OperationalWorkbook({
   }
 
   function clear() {
-    mutation.setNotice("");
     mutation.setError("");
     setExistingBaptism("");
   }
@@ -390,13 +391,18 @@ export function OperationalWorkbook({
       return;
     }
     const writePath = row ? `${path}/${row.id}` : path;
+    const payload = family
+      ? field
+        ? { [field]: cells[field] ?? null }
+        : Object.fromEntries(Object.entries(cells).filter(([id]) => id !== "members"))
+      : cells;
     void mutation.execute({
       realm,
       churchId,
       principalKey,
       path: writePath,
       method: row ? "PATCH" : "POST",
-      body: { cells },
+      body: { cells: payload },
       key: crypto.randomUUID(),
       createdAt: Date.now(),
       ...(row ? { version: row.version } : {}),
@@ -444,9 +450,9 @@ export function OperationalWorkbook({
         );
         cursor = reply.data.nextCursor;
       } while (cursor);
-      mutation.setNotice("Đã cập nhật gợi ý.");
+      publish("success", "Đã cập nhật gợi ý.");
     } catch (e) {
-      mutation.setError(errorText(e));
+      mutation.fail(e, {});
     } finally {
       refresh();
       setEvaluating(false);
@@ -479,6 +485,7 @@ export function OperationalWorkbook({
   ) {
     return (
       canWrite &&
+      !row?.readOnly &&
       table !== "suggestions" &&
       column.locked !== "always" &&
       (!row || column.locked !== "existing") &&
@@ -544,6 +551,25 @@ export function OperationalWorkbook({
           </Button>
         </div>
       );
+    if (family && row)
+      return (
+        <div className="profile-workbook-row-actions">
+          {canWrite && !row.readOnly && (
+            <IconButton
+              icon="pencil"
+              label={`Sửa dòng ${row.label}`}
+              disabled={navigationLocked}
+              onClick={() => begin(row)}
+            />
+          )}
+          <IconButton
+            icon="file"
+            label={`Mở gia đình ${row.label}`}
+            disabled={navigationLocked}
+            onClick={() => onOpenFamily(row.id)}
+          />
+        </div>
+      );
     return row && table !== "suggestions" && canWrite ? (
       <IconButton
         icon="pencil"
@@ -557,34 +583,6 @@ export function OperationalWorkbook({
   }
 
   const displayed = draft && !draft.row ? [...rows, undefined] : rows;
-  const headerActions = (
-    <>
-      {canImport && (
-        <Button
-          className="workbook-labeled-action"
-          disabled={navigationLocked}
-          onClick={() => setTransfer("import")}
-        >
-          <Icon name="upload" /> Nhập
-        </Button>
-      )}
-      {canExport && (
-        <Button
-          className="workbook-labeled-action"
-          disabled={navigationLocked}
-          onClick={() => setTransfer("export")}
-        >
-          <Icon name="download" /> Xuất
-        </Button>
-      )}
-      <IconButton
-        icon="gear"
-        label="Sắp xếp và ghim bảng"
-        disabled={navigationLocked}
-        onClick={() => setSettings(true)}
-      />
-    </>
-  );
   const care = careTables.includes(table);
   return (
     <main
@@ -592,24 +590,27 @@ export function OperationalWorkbook({
       aria-labelledby="profile-workbook-heading"
       ref={root}
     >
-      <header className="profile-workbook-header">
-        <div className="profile-workbook-heading">
-          <IconButton
-            icon="back"
-            className="workbook-quiet-action"
-            label="Về danh sách thuộc viên"
-            disabled={navigationLocked}
-            onClick={onBack}
-          />
-          <h1 className="workbook-title" id="profile-workbook-heading">
-            {label}
-          </h1>
-        </div>
-        {search(navigationLocked)}
-        <div className="profile-workbook-header-actions workbook-operational-tools">
-          {headerActions}
-        </div>
-      </header>
+      <WorkbookHeader
+        workspace={workspace}
+        title={label}
+        backLabel={family ? "Về danh sách gia đình" : "Về danh sách thuộc viên"}
+        onBack={family ? () => onOpenFamily() : onBack}
+        locked={navigationLocked}
+        search={search(navigationLocked)}
+        actions={{
+          add:
+            canWrite && table !== "suggestions"
+              ? { run: () => begin(), disabled: navigationLocked || !page }
+              : undefined,
+          importFile: canImport
+            ? { run: () => setTransfer("import"), disabled: navigationLocked }
+            : undefined,
+          exportFile: canExport
+            ? { run: () => setTransfer("export"), disabled: navigationLocked }
+            : undefined,
+          settings: { run: () => setSettings(true), disabled: navigationLocked },
+        }}
+      />
       <Stack
         className="profile-workbook-body"
         role="tabpanel"
@@ -657,15 +658,14 @@ export function OperationalWorkbook({
               />
             </div>
           )}
-          {(loadError || mutation.error) && (
-            <Feedback tone="error">{loadError || mutation.error}</Feedback>
+          {(loadError || mutation.inlineError) && (
+            <Feedback tone="error">{loadError || mutation.inlineError}</Feedback>
           )}
           {existingBaptism && (
             <Button onClick={() => openExistingBaptism(existingBaptism)}>
               Mở dòng Báp-têm đã ghi nhận
             </Button>
           )}
-          {mutation.notice && <Feedback>{mutation.notice}</Feedback>}
           {pendingHere && (
             <Button
               disabled={mutation.busy}
@@ -735,6 +735,7 @@ export function OperationalWorkbook({
                           onSave: (error) => {
                             if (error) rejectCell(error);
                             else save();
+                            return undefined;
                           },
                         }
                       : undefined
@@ -766,15 +767,6 @@ export function OperationalWorkbook({
                   })}
                 </Stack>
               </div>
-              {canWrite && table !== "suggestions" && (
-                <Button
-                  className="workbook-labeled-action"
-                  disabled={navigationLocked}
-                  onClick={() => begin()}
-                >
-                  <Icon name="plus" /> Thêm dòng
-                </Button>
-              )}
               {page.nextCursor && (
                 <PaginationControl loading={more} onMore={() => void loadMore()} />
               )}
@@ -894,7 +886,7 @@ export function OperationalWorkbook({
                 }
               />
             )}
-            {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+            {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
             {pendingHere && (
               <Button
                 disabled={mutation.busy}

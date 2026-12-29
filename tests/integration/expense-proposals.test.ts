@@ -614,7 +614,7 @@ describe("P53 real financial proposal transactions", () => {
     }
     for (const suffix of ["pay", "withdraw", "reopen"])
       expect((await p.call(`${root()}/${a.id}/${suffix}`, {})).status).toBe(404);
-    expect((await p.call(`${financeRoot(c)}/payments`, {})).status).toBe(404);
+    expect((await p.call(`${financeRoot(c)}/payments`, {})).status).toBe(405);
   });
   test("bounded lists/KPI are scope-safe and cursors bind actor/filter; paid KPI is measured after P54 activation", async () => {
     const a = await s.call(`${root()}?limit=2`);

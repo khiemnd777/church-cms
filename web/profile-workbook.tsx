@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { MemberSheetSort } from "../api/members/sheet-sort";
 import type { AccountSheetPage } from "../api/workbook/account-columns";
 import {
@@ -7,20 +7,21 @@ import {
   type SheetValue,
   type WorkbookTable,
   workbookLabels,
+  workbookPermission,
   workbookTables,
 } from "../api/workbook/columns";
-import type { ChurchRef } from "./access-context";
 import { type AccountFilter, AccountWorkbook, accountWorkbookDefault } from "./account-workbook";
 import type { ResumeReset } from "./accounts-api";
 import { ApiError } from "./api";
+import type { SettingsContext } from "./church-settings";
 import { DataExchangePanel } from "./data-exchange";
+import type { ExpenseContext } from "./expenses-api";
+import { canReadFinance, FinanceWorkbook } from "./finance-workbook";
 import type { FamilyPage, MemberMutation, MemberPage } from "./members-api";
-import {
-  type OperationalView,
-  OperationalWorkbook,
-  workbookPermission,
-} from "./operational-workbook";
+import { type OperationalView, OperationalWorkbook } from "./operational-workbook";
 import type { UnitDto, UnitPage } from "./organization-api";
+import { PrayersView } from "./prayers";
+import type { PrayerWorkbookPage } from "./prayers-api";
 import {
   type ColumnOrder,
   cellLabel,
@@ -37,6 +38,10 @@ import {
   type RowValues,
   rowValues,
 } from "./profile-sheet-fields";
+import { ProgramsView } from "./programs";
+import type { ProgramPage } from "./programs-api";
+import { SchedulingView } from "./scheduling";
+import { type SchedulePage, scheduleDate } from "./scheduling-api";
 import {
   authErrorCodes,
   type TenantIntent,
@@ -58,17 +63,27 @@ import {
   Stack,
   Tabs,
   TextInput,
+  useActionFeedback,
 } from "./ui/components";
 import { WorkbookCellText } from "./ui/components/workbook-cell-text";
 import { WorkbookGrid } from "./ui/components/workbook-grid";
 import { Icon } from "./ui/icons";
 import { useWorkbookCellIssues, workbookCellError, workbookCellKey } from "./workbook-cell-issues";
+import { WorkbookHeader, type WorkbookHeaderActions } from "./workbook-header";
+import { type WorshipSheet, worshipLabels } from "./worship-workbook";
 import "./profile-workbook.css";
 
-interface Context {
-  church: ChurchRef;
-  capabilities: string[];
-  principal: { principalKind: string; employeeId?: string; accountId?: string };
+type LinkedSheet = WorshipSheet | "prayers" | "finance";
+const linkedLabels = { ...worshipLabels, prayers: "Cầu thay", finance: "Tài chính" };
+const linkedSheets = ["schedule", "programs", "prayers", "finance"] as const;
+
+interface Context extends SettingsContext {
+  expense?: ExpenseContext;
+}
+function canReadLinked(context: Context, sheet: LinkedSheet) {
+  return sheet === "finance"
+    ? canReadFinance(context)
+    : context.capabilities.includes(`${sheet}:read`);
 }
 interface Props {
   realm: TenantRealm;
@@ -76,8 +91,16 @@ interface Props {
   pending: TenantIntent | null;
   onPending: (intent: TenantIntent | null) => void;
   onAuthError: (error: unknown) => void;
+  workspace?: (churchName: string | undefined, locked: boolean) => ReactNode;
   onBack: () => void;
   onMember: (id: string) => void;
+  onFamily: (id?: string) => void;
+  initialFamilies?: boolean;
+  initialLinkedSheet?: string | null;
+  initialFinanceSheet?: string | null;
+  onFinance?: (sheet: string) => void;
+  onWorship: () => void;
+  onPrayers: () => void;
   initialUsers?: boolean;
   onAccounts?: () => void;
   onRecentAuth?: (request: ResumeReset) => void;
@@ -172,8 +195,16 @@ export function ProfileWorkbook({
   pending,
   onPending,
   onAuthError,
+  workspace,
   onBack,
   onMember,
+  onFamily,
+  initialFamilies,
+  initialLinkedSheet,
+  initialFinanceSheet,
+  onFinance,
+  onWorship,
+  onPrayers,
   initialUsers,
   onAccounts,
   onRecentAuth,
@@ -182,6 +213,7 @@ export function ProfileWorkbook({
 }: Props) {
   const base = `${realm === "owner" ? "owner/" : ""}churches/${churchId}`,
     path = `${base}/members`;
+  const publish = useActionFeedback();
   const [ctx, setCtx] = useState<Context | null>(null);
   const [contextError, setContextError] = useState("");
   const [page, setPage] = useState<MemberPage | null>(null);
@@ -191,9 +223,23 @@ export function ProfileWorkbook({
   const [sheet, setSheet] = useState<ProfileSheet>("believer");
   const [operational, setOperational] = useState<WorkbookTable | null>(
     () =>
-      workbookTables.find((table) => pending?.path.startsWith(`${base}/workbook/${table}`)) ?? null,
+      workbookTables.find((table) => pending?.path.startsWith(`${base}/workbook/${table}`)) ??
+      (initialFamilies ? "families" : null),
   );
   const accountPath = `${base}/account-workbook`;
+  const [linkedSheet, setLinkedSheet] = useState<LinkedSheet | null>(() => {
+    if (pending?.resource?.kind === "prayer_request" && pending.churchId === churchId)
+      return "prayers";
+    if (pending?.path.startsWith(`${base}/programs/`)) return "programs";
+    if (pending?.path.startsWith(`${base}/scheduling/`)) return "schedule";
+    if (realm === "church" && pending?.path.startsWith(`${base}/finance/`)) return "finance";
+    return linkedSheets.find((sheet) => sheet === initialLinkedSheet) ?? null;
+  });
+  const [linkedFilter, setLinkedFilter] = useState<{
+    id?: string;
+    q?: string;
+    label: string;
+  } | null>(null);
   const [users, setUsers] = useState(
     () =>
       realm === "owner" &&
@@ -225,6 +271,9 @@ export function ProfileWorkbook({
     pages?: Record<ProfileSheet, MemberPage>;
     operational: Partial<Record<WorkbookTable, SheetPage>>;
     accounts?: AccountSheetPage;
+    schedule?: SchedulePage;
+    programs?: ProgramPage;
+    prayers?: PrayerWorkbookPage;
   }>(null);
   const [searchError, setSearchError] = useState("");
   const [sheetFilter, setSheetFilter] = useState<{ query: string; label: string } | null>(null);
@@ -239,7 +288,6 @@ export function ProfileWorkbook({
   const retainPageOnRefresh = useRef(false);
   const [localError, setLocalError] = useState("");
   const [settings, setSettings] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [reconcile, setReconcile] = useState(false);
   const [exchange, setExchange] = useState<"import" | "export" | null>(null);
   const paging = useRef<AbortController>(null);
@@ -357,9 +405,22 @@ export function ProfileWorkbook({
           r.data.capabilities.includes(`${workbookPermission(table)}:read`),
         );
         const hasAccounts = realm === "owner" && r.data.capabilities.includes("accounts:manage");
-        if (!hasMembers && first) setOperational(first);
+        const firstLinkedSheet = linkedSheets.find((item) => canReadLinked(r.data, item));
+        setLinkedSheet((selected) =>
+          selected && canReadLinked(r.data, selected)
+            ? selected
+            : !hasMembers && !first && !hasAccounts
+              ? (firstLinkedSheet ?? null)
+              : null,
+        );
+        if (!hasMembers && first)
+          setOperational((selected) =>
+            selected && r.data.capabilities.includes(`${workbookPermission(selected)}:read`)
+              ? selected
+              : first,
+          );
         if (!hasMembers && !first && hasAccounts) setUsers(true);
-        if (!hasMembers && !first && !hasAccounts)
+        if (!hasMembers && !first && !hasAccounts && !firstLinkedSheet)
           setContextError("Bạn không có quyền xem các bảng Hội Thánh.");
       })
       .catch((error) => {
@@ -390,10 +451,12 @@ export function ProfileWorkbook({
     };
   }, [canRead, realm, path, query, refresh, operational, users]);
 
+  const prayerSheetOpen = linkedSheet === "prayers";
+  const financeSheetOpen = linkedSheet === "finance";
   useEffect(() => {
     setSearchError("");
     setResults(null);
-    if (!searchTerm || !ctx) return;
+    if (!searchTerm || !ctx || prayerSheetOpen || financeSheetOpen) return;
     const abort = new AbortController();
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({ q: searchTerm, limit: "8" });
@@ -431,14 +494,34 @@ export function ProfileWorkbook({
             signal: abort.signal,
           }).then((r) => r.data)
         : Promise.resolve(undefined);
-      void Promise.all([profiles, sheets, accounts])
-        .then(([[believer, visitor], pages, accounts]) => {
+      const schedule = ctx.capabilities.includes("schedule:read")
+        ? tenantRequest<SchedulePage>(realm, `${base}/scheduling/occurrences?${params}`, {
+            signal: abort.signal,
+          }).then((r) => r.data)
+        : Promise.resolve(undefined);
+      const programs = ctx.capabilities.includes("programs:read")
+        ? tenantRequest<ProgramPage>(realm, `${base}/programs/drafts?${params}`, {
+            signal: abort.signal,
+          }).then((r) => r.data)
+        : Promise.resolve(undefined);
+      const prayers = ctx.capabilities.includes("prayers:read")
+        ? tenantRequest<PrayerWorkbookPage>(realm, `${base}/care/prayers/workbook`, {
+            method: "POST",
+            body: { view: "shared-search", q: searchTerm, limit: 8 },
+            signal: abort.signal,
+          }).then((r) => r.data)
+        : Promise.resolve(undefined);
+      void Promise.all([profiles, sheets, accounts, schedule, programs, prayers])
+        .then(([[believer, visitor], pages, accounts, schedule, programs, prayers]) => {
           if (!abort.signal.aborted)
             setResults({
               term: searchTerm,
               pages: believer && visitor ? { believer, visitor } : undefined,
               operational: Object.fromEntries(pages),
               accounts,
+              schedule,
+              programs,
+              prayers,
             });
         })
         .catch((error) => {
@@ -449,7 +532,19 @@ export function ProfileWorkbook({
       clearTimeout(timer);
       abort.abort();
     };
-  }, [canRead, canReadAccounts, ctx, realm, base, path, accountPath, searchTerm, refresh]);
+  }, [
+    canRead,
+    canReadAccounts,
+    ctx,
+    realm,
+    base,
+    path,
+    accountPath,
+    searchTerm,
+    refresh,
+    prayerSheetOpen,
+    financeSheetOpen,
+  ]);
 
   useEffect(() => {
     if (!activeDraft || !focusEditor.current) return;
@@ -499,7 +594,6 @@ export function ProfileWorkbook({
     setLocalError("");
     mutation.setError("");
     mutation.setFields({});
-    mutation.setNotice("");
   }
 
   function begin(row?: ProfileRow, field: MemberSheetSort = "fullName", inline = false) {
@@ -560,13 +654,13 @@ export function ProfileWorkbook({
   function chooseSheet(next: ProfileSheet, filter = "", label = filter) {
     if (navigationLocked) return;
     setUsers(false);
+    leaveLinkedSheet();
     setOperational(null);
     setSheet(next);
     setSort("fullName");
     setDirection("asc");
     setSheetFilter(filter ? { query: filter, label } : null);
     setLookup("");
-    mutation.setNotice("");
   }
 
   function changeSort(column: MemberSheetSort) {
@@ -853,17 +947,19 @@ export function ProfileWorkbook({
   );
 
   const activeTab =
-    users && canReadAccounts
+    linkedSheet ??
+    (users && canReadAccounts
       ? "users"
       : operational
         ? careTables.includes(operational)
           ? "care"
           : operational
-        : sheet;
+        : sheet);
   const capabilities = ctx?.capabilities ?? [];
   const firstCare = careTables.find((type) =>
     capabilities.includes(`${workbookPermission(type)}:read`),
   );
+  const workspaceHeader = workspace && ((locked: boolean) => workspace(ctx?.church.name, locked));
   const tabItems = [
     ...sheetTypes
       .filter(() => canRead || !ctx)
@@ -873,18 +969,51 @@ export function ProfileWorkbook({
       .filter((table) => capabilities.includes(`${workbookPermission(table)}:read`))
       .map((table) => ({ id: table, label: workbookLabels[table] })),
     ...(canReadAccounts ? [{ id: "users", label: "Users" }] : []),
+    ...(capabilities.includes("families:read") ? [{ id: "families", label: "Gia đình" }] : []),
+    ...linkedSheets
+      .filter((item) => ctx && canReadLinked(ctx, item))
+      .map((item) => ({ id: item, label: linkedLabels[item] })),
   ];
   function chooseUsers(filter: AccountFilter | null = null) {
     setUsers(true);
+    leaveLinkedSheet();
     setOperational(null);
     setAccountFilter(filter);
     setLookup("");
   }
   function chooseOperational(table: WorkbookTable, filter: typeof operationFilter = null) {
     setUsers(false);
+    leaveLinkedSheet();
     setOperational(table);
     setOperationFilter(filter);
     setLookup("");
+  }
+  function leaveLinkedSheet() {
+    if (!linkedSheet) return;
+    setLinkedSheet(null);
+    setLinkedFilter(null);
+    const url = new URL(location.href);
+    url.searchParams.delete("sheet");
+    history.replaceState(null, "", url);
+  }
+  function chooseLinkedSheet(sheet: LinkedSheet, filter: typeof linkedFilter = null) {
+    setUsers(false);
+    setOperational(null);
+    setLinkedSheet(sheet);
+    setLinkedFilter(filter);
+    setLookup("");
+    const url = new URL(location.href);
+    for (const key of [
+      "occurrenceId",
+      "view",
+      "programId",
+      "programUnit",
+      "programOccurrence",
+      "programRevision",
+    ])
+      url.searchParams.delete(key);
+    url.searchParams.set("sheet", sheet);
+    history.replaceState(null, "", url);
   }
   const footer = (disabled: boolean) => (
     <nav className="profile-workbook-footer workbook-footer" aria-label="Các sheet">
@@ -895,6 +1024,8 @@ export function ProfileWorkbook({
         onChange={(id) => {
           if (id === "believer" || id === "visitor") chooseSheet(id);
           else if (id === "users") chooseUsers();
+          else if (id === "schedule" || id === "programs" || id === "prayers" || id === "finance")
+            chooseLinkedSheet(id);
           else if (id === "care") {
             if (firstCare) chooseOperational(firstCare);
           } else chooseOperational(id as WorkbookTable);
@@ -909,7 +1040,13 @@ export function ProfileWorkbook({
         type="search"
         maxLength={100}
         aria-label="Tìm trong các sheet"
-        placeholder={canReadAccounts ? "Tìm tên, số điện thoại, email…" : "Tìm tên, số điện thoại…"}
+        placeholder={
+          linkedSheet
+            ? "Tìm trong các sheet…"
+            : canReadAccounts
+              ? "Tìm tên, số điện thoại, email…"
+              : "Tìm tên, số điện thoại…"
+        }
         value={lookup}
         disabled={disabled || !ctx}
         onChange={(event) => setLookup(event.target.value)}
@@ -995,14 +1132,159 @@ export function ProfileWorkbook({
             )}
           </Card>
         )}
+        {(["schedule", "programs"] as const).map((item) => {
+          const page = hits[item];
+          const rows =
+            item === "schedule"
+              ? hits.schedule?.items.map((row) => ({
+                  id: row.id,
+                  label: `${row.input.label} · ${scheduleDate(row.startAt)}`,
+                }))
+              : hits.programs?.items.map((row) => ({
+                  id: row.id,
+                  label: `${row.snapshot.unitName} · ${row.snapshot.label}`,
+                }));
+          return rows?.length ? (
+            <Card key={item} spacing="compact" aria-label={worshipLabels[item]}>
+              <strong>{worshipLabels[item]}</strong>
+              {rows.map((row) => (
+                <Button key={row.id} variant="link" onClick={() => chooseLinkedSheet(item, row)}>
+                  {row.label}
+                </Button>
+              ))}
+              {page?.nextCursor && (
+                <Button
+                  onClick={() => chooseLinkedSheet(item, { q: searchTerm, label: searchTerm })}
+                >
+                  Xem tất cả kết quả
+                </Button>
+              )}
+            </Card>
+          ) : null;
+        })}
+        {!!hits.prayers?.items.length && (
+          <Card spacing="compact" aria-label="Cầu thay">
+            <strong>Cầu thay</strong>
+            {hits.prayers.items.map((row) => (
+              <Button
+                key={row.id}
+                variant="link"
+                onClick={() => chooseLinkedSheet("prayers", { id: row.id, label: "" })}
+              >
+                <WorkbookCellText value={row.content} />
+              </Button>
+            ))}
+            {hits.prayers.nextCursor && (
+              <Button
+                onClick={() => chooseLinkedSheet("prayers", { q: searchTerm, label: searchTerm })}
+              >
+                Xem tất cả kết quả
+              </Button>
+            )}
+          </Card>
+        )}
         {!Object.values(hits.pages ?? {}).some((page) => page.items.length) &&
           !Object.values(hits.operational).some((page) => page?.items.length) &&
-          !hits.accounts?.items.length && <EmptyState message="Không tìm thấy kết quả." />}
+          !hits.accounts?.items.length &&
+          !hits.schedule?.items.length &&
+          !hits.programs?.items.length &&
+          !hits.prayers?.items.length && <EmptyState message="Không tìm thấy kết quả." />}
       </div>
     ));
+  if (linkedSheet && ctx && canReadLinked(ctx, linkedSheet)) {
+    const label = linkedLabels[linkedSheet];
+    const render = (
+      locked: boolean,
+      actions: WorkbookHeaderActions | null,
+      content: ReactNode,
+      search: ReactNode = searchInput(locked),
+    ) => (
+      <main
+        className="profile-workbook workbook-operational"
+        aria-labelledby="profile-workbook-heading"
+      >
+        <WorkbookHeader
+          workspace={workspaceHeader}
+          title={label}
+          backLabel={
+            financeSheetOpen
+              ? "Về Tài chính"
+              : prayerSheetOpen
+                ? "Về Chăm sóc và Cầu thay"
+                : "Về Thờ phượng và Lịch giảng"
+          }
+          onBack={
+            financeSheetOpen
+              ? () => onFinance?.(initialFinanceSheet ?? "")
+              : prayerSheetOpen
+                ? onPrayers
+                : onWorship
+          }
+          locked={locked}
+          search={search}
+          actions={actions ?? undefined}
+        />
+        <Stack
+          className="profile-workbook-body"
+          role="tabpanel"
+          id={`${tabsId}-panel-${linkedSheet}`}
+          aria-labelledby={`${tabsId}-tab-${linkedSheet}`}
+        >
+          {!locked && !prayerSheetOpen && !financeSheetOpen && resultView}
+          {content}
+        </Stack>
+        {footer(locked)}
+      </main>
+    );
+    const props = {
+      realm,
+      churchId,
+      pending,
+      onPending,
+      onAuthError,
+      workbook: {
+        capabilities,
+        render,
+        selected: linkedFilter,
+        clearSelection: () => setLinkedFilter(null),
+      },
+    };
+    if (linkedSheet === "finance")
+      return (
+        <FinanceWorkbook
+          context={ctx}
+          churchId={churchId}
+          initial={initialFinanceSheet}
+          pending={pending}
+          onPending={onPending}
+          onAuthError={onAuthError}
+          render={render}
+        />
+      );
+    if (linkedSheet === "prayers")
+      return (
+        <PrayersView
+          realm={realm}
+          churchId={churchId}
+          pending={pending}
+          onPending={onPending}
+          onAuthError={onAuthError}
+          workbook={{
+            initial: linkedFilter,
+            render: (locked, actions, search, content) => render(locked, actions, content, search),
+          }}
+        />
+      );
+    return linkedSheet === "schedule" ? (
+      <SchedulingView {...props} onTitle={() => {}} />
+    ) : (
+      <ProgramsView {...props} />
+    );
+  }
   if (users && canReadAccounts && ctx && onAccounts && onRecentAuth && onResumeHandled)
     return (
       <AccountWorkbook
+        workspace={workspaceHeader}
         church={ctx.church}
         principalKey={principalKey}
         filter={accountFilter}
@@ -1028,6 +1310,7 @@ export function ProfileWorkbook({
   if (operational && ctx)
     return (
       <OperationalWorkbook
+        workspace={workspaceHeader}
         key={operational}
         table={operational}
         realm={realm}
@@ -1041,6 +1324,7 @@ export function ProfileWorkbook({
         pending={pending}
         onPending={onPending}
         onBack={onBack}
+        onOpenFamily={onFamily}
         onAuthError={onAuthError}
         search={searchInput}
         searchResults={resultView}
@@ -1056,67 +1340,24 @@ export function ProfileWorkbook({
   const displayedRows = draft && !draft.row ? [...rows, undefined] : rows;
   return (
     <main className="profile-workbook" aria-labelledby="profile-workbook-heading" ref={editorRoot}>
-      <header className="profile-workbook-header">
-        <div className="profile-workbook-heading">
-          <IconButton
-            className="workbook-quiet-action"
-            icon="back"
-            label="Về danh sách thuộc viên"
-            disabled={navigationLocked}
-            onClick={onBack}
-          />
-          <h1 className="workbook-title" id="profile-workbook-heading">
-            {profileSheetLabels[sheet]}
-          </h1>
-        </div>
-        {searchInput(navigationLocked)}
-        <div className="profile-workbook-header-actions">
-          <div className="profile-workbook-desktop profile-workbook-tools">
-            {canImport && (
-              <Button
-                className="workbook-labeled-action"
-                disabled={navigationLocked}
-                onClick={() => setExchange("import")}
-              >
-                <Icon name="upload" /> Nhập
-              </Button>
-            )}
-            {canExport && (
-              <Button
-                className="workbook-labeled-action"
-                disabled={navigationLocked}
-                onClick={() => setExchange("export")}
-              >
-                <Icon name="download" /> Xuất
-              </Button>
-            )}
-            <IconButton
-              icon="gear"
-              label="Sắp xếp và ghim bảng"
-              disabled={navigationLocked || !canRead}
-              onClick={() => setSettings(true)}
-            />
-          </div>
-          {canWrite && (
-            <Button
-              className="workbook-labeled-action"
-              variant="primary"
-              disabled={navigationLocked || !page}
-              onClick={() => begin()}
-            >
-              <Icon name="plus" /> Thêm dòng
-            </Button>
-          )}
-          <div className="profile-workbook-mobile profile-workbook-more">
-            <IconButton
-              icon="more"
-              label="Thao tác bảng"
-              disabled={navigationLocked || !canRead}
-              onClick={() => setToolsOpen(true)}
-            />
-          </div>
-        </div>
-      </header>
+      <WorkbookHeader
+        workspace={workspaceHeader}
+        title={profileSheetLabels[sheet]}
+        backLabel="Về danh sách thuộc viên"
+        onBack={onBack}
+        locked={navigationLocked}
+        search={searchInput(navigationLocked)}
+        actions={{
+          add: canWrite ? { run: () => begin(), disabled: navigationLocked || !page } : undefined,
+          importFile: canImport
+            ? { run: () => setExchange("import"), disabled: navigationLocked }
+            : undefined,
+          exportFile: canExport
+            ? { run: () => setExchange("export"), disabled: navigationLocked }
+            : undefined,
+          settings: { run: () => setSettings(true), disabled: navigationLocked || !canRead },
+        }}
+      />
       <Stack
         className="profile-workbook-body"
         role="tabpanel"
@@ -1125,12 +1366,11 @@ export function ProfileWorkbook({
       >
         {contextError && <Feedback tone="error">{contextError}</Feedback>}
         {!ctx && !contextError && <Loading />}
-        {[localError || mutation.error, loadError].filter(Boolean).map((error) => (
+        {[localError || mutation.inlineError, loadError].filter(Boolean).map((error) => (
           <Feedback key={error} tone="error">
             {error}
           </Feedback>
         ))}
-        {mutation.notice && <Feedback>{mutation.notice}</Feedback>}
         {pendingRow && (
           <Stack space="compact">
             <Feedback tone="warning">
@@ -1203,6 +1443,7 @@ export function ProfileWorkbook({
                           onSave: (error) => {
                             if (error) rejectCell(error);
                             else save();
+                            return undefined;
                           },
                         }
                       : undefined
@@ -1301,7 +1542,7 @@ export function ProfileWorkbook({
                 </div>
               </div>
             )}
-            {draft && !locked && (localError || mutation.error) && (
+            {draft && !locked && (localError || mutation.inlineError) && (
               <Button
                 onClick={() => {
                   cancel();
@@ -1319,40 +1560,6 @@ export function ProfileWorkbook({
         )}
       </Stack>
       {footer(navigationLocked)}
-      <Modal open={toolsOpen} title="Thao tác bảng" onClose={() => setToolsOpen(false)}>
-        <Stack space="compact">
-          {canImport && (
-            <Button
-              className="workbook-labeled-action"
-              onClick={() => {
-                setToolsOpen(false);
-                setExchange("import");
-              }}
-            >
-              <Icon name="upload" /> Nhập
-            </Button>
-          )}
-          {canExport && (
-            <Button
-              className="workbook-labeled-action"
-              onClick={() => {
-                setToolsOpen(false);
-                setExchange("export");
-              }}
-            >
-              <Icon name="download" /> Xuất
-            </Button>
-          )}
-          <Button
-            onClick={() => {
-              setToolsOpen(false);
-              setSettings(true);
-            }}
-          >
-            Sắp xếp
-          </Button>
-        </Stack>
-      </Modal>
       <Modal open={settings} title="Sắp xếp và ghim bảng" onClose={() => setSettings(false)}>
         <Stack space="content">
           <Field label="Cột sắp xếp">
@@ -1424,7 +1631,7 @@ export function ProfileWorkbook({
               setDraft(null);
               setRefresh((n) => n + 1);
               mutation.setError("");
-              mutation.setNotice("Đối soát hồ sơ trong bảng trước khi tạo thao tác mới.");
+              publish("warning", "Đối soát hồ sơ trong bảng trước khi tạo thao tác mới.");
             }}
           >
             Về bảng để đối soát

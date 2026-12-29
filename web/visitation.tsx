@@ -52,6 +52,7 @@ type Props = {
   onAuthError: (e: unknown) => void;
   onTitle: (s: string, c?: string) => void;
   onChurch?: (c: ChurchRef) => void;
+  onPrayerWorkbook?: () => void;
 };
 const date = (d: string | null) =>
   d
@@ -361,8 +362,7 @@ export function VisitationView(props: Props) {
             </Button>
           </SectionHeader>
           <p className="muted">Hồ sơ thăm viếng thủ công</p>
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
-          {mutation.notice && <Feedback tone="success">{mutation.notice}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           {reconcile}
           <Toolbar>
             <Field label="Trạng thái hồ sơ">
@@ -702,6 +702,7 @@ export function VisitationView(props: Props) {
       )}
       <PrayersView
         {...props}
+        onWorkbook={props.onPrayerWorkbook}
         otherDialog={!!edit || !!preview || filterPicker || careDialog}
         onDialog={setPrayerDialog}
       />
@@ -723,7 +724,7 @@ export function VisitationView(props: Props) {
           }
         }}
       >
-        {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+        {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
         {reconcile}
         {edit && (
           <div hidden={!!preview}>

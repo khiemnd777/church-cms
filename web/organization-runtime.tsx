@@ -343,7 +343,6 @@ export function OrganizationRuntimeView({
   return (
     <div className="organization-runtime">
       {error && <Feedback tone="error">{error}</Feedback>}
-      {mutation.notice && <Feedback>{mutation.notice}</Feedback>}
       {loading && <Loading />}
       {pending && !dialog && (
         <Feedback tone="warning">
@@ -655,7 +654,7 @@ export function OrganizationRuntimeView({
               base={base}
               today={businessDay(new Date())}
               locked={locked}
-              error={mutation.error}
+              error={mutation.inlineError}
               onSubmit={submit}
               onClose={() => setDialog(null)}
             />
@@ -670,7 +669,7 @@ export function OrganizationRuntimeView({
               realm={realm}
               today={businessDay(new Date())}
               locked={locked}
-              error={mutation.error}
+              error={mutation.inlineError}
               onClose={() => setDialog(null)}
               onSubmit={submit}
             />

@@ -6,6 +6,7 @@ export const workbookTables = [
   "rites",
   "marriage",
   "funeral",
+  "families",
 ] as const;
 export type WorkbookTable = (typeof workbookTables)[number];
 export const workbookLabels: Record<WorkbookTable, string> = {
@@ -16,7 +17,22 @@ export const workbookLabels: Record<WorkbookTable, string> = {
   rites: "Lễ nghi",
   marriage: "Hôn phối",
   funeral: "Tang lễ",
+  families: "Gia đình",
 };
+export function workbookPermission(table: WorkbookTable) {
+  switch (table) {
+    case "families":
+      return "families";
+    case "cases":
+    case "entries":
+      return "visitation";
+    case "needs":
+    case "suggestions":
+      return "care";
+    default:
+      return "rites";
+  }
+}
 export const careTables: readonly WorkbookTable[] = ["cases", "entries", "needs", "suggestions"];
 export const riteKinds = { baptism: "Báp-têm", dedication: "Dâng con", communion: "Tiệc Thánh" };
 export const riteStates = {
@@ -61,6 +77,7 @@ export type CellKind =
   | "select"
   | "target"
   | "case"
+  | "area"
   | "member"
   | "members"
   | "person"
@@ -70,6 +87,7 @@ export interface SheetColumn {
   id: string;
   label: string;
   kind: CellKind;
+  sortable?: boolean;
   options?: Record<string, string>;
   locked?: "existing" | "always";
   rites?: readonly string[];
@@ -155,6 +173,14 @@ export const workbookColumns: Record<WorkbookTable, SheetColumn[]> = {
     riteState,
     note,
   ],
+  families: [
+    field("name", "Tên gia đình"),
+    field("area", "Khu vực", "area"),
+    readonly(field("members", "Thành viên")),
+    field("sinceYear", "Sinh hoạt từ năm", "number"),
+    field("address", "Địa chỉ"),
+    field("notes", "Ghi chú"),
+  ],
 };
 
 export interface SheetRef {
@@ -180,6 +206,7 @@ export interface SheetRow {
   caseVersion?: number;
   availability?: "eligible" | "unknown" | "ineligible";
   keepsBaptismSubject?: boolean;
+  readOnly?: boolean;
 }
 export interface SheetPage {
   items: SheetRow[];

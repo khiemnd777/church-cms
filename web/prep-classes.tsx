@@ -286,7 +286,7 @@ export function PrepClassesView({
   }
   const feedback = (
     <>
-      {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
       {pending && (
         <Feedback tone="warning">
           <p>Thao tác lớp đang chờ đối soát. Chưa tạo thao tác mới.</p>
@@ -344,7 +344,6 @@ export function PrepClassesView({
         className="prep-section"
       >
         {error && <Feedback tone="error">{error}</Feedback>}
-        {mutation.notice && <Feedback>{mutation.notice}</Feedback>}
         {!dialog && feedback}
         <Toolbar>
           <Field label="Tìm khóa">

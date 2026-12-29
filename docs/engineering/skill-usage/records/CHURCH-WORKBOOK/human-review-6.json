@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g4-families/human-review/6",
+  "event_type": "evaluation",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g4-families",
+  "recorded_at": "2026-12-28T01:54:44+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "CHURCH-WORKBOOK/g4-families/implementation/13",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "findings": [],
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "output/workbook/g4/browser/browser-results.json",
+    "output/workbook/g4/regression.log"
+  ]
+}

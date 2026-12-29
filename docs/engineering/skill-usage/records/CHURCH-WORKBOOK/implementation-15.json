@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g5-add-header/implementation/15",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g5-add-header",
+  "recorded_at": "2026-12-28T02:20:09+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 15,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Tái sử dụng một thanh đầu cho các sheet và kiểm hành vi thêm khi danh sách đang cuộn.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt một thanh đầu dùng chung, kiểm desktop và mobile, nghiệm thu trước G6.",
+    "scope": "Thao tác Thêm dòng trong Bảng tính hiện có và kiểm tra local với dữ liệu tổng hợp."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Tái sử dụng thanh đầu và trình sửa dòng, nối quyền của từng sheet và kiểm Playwright desktop/mobile khi cuộn.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill áp dụng cho sửa vị trí nút Thêm dòng."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_PLAYWRIGHT_DESKTOP_MOBILE",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Mobile giả lập kích thước.",
+      "Lint còn 10 cảnh báo CSS có sẵn.",
+      "Chưa kiểm Safari, thiết bị thật, UAT hoặc production."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "reasoning_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/retro/workbook-inline-editor.md",
+    "docs/retro/workbook-columns-church-language.md",
+    "output/workbook/g5-add/hoi-quy/browser-results.json",
+    "output/workbook/g5-add/lich/browser-results.json",
+    "output/workbook/g5-add/chuong-trinh/browser-results.json"
+  ]
+}

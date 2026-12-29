@@ -2,6 +2,8 @@ import type { Prayers } from "../api/prayers/service";
 import type { PrayerFields } from "../api/prayers/validation";
 export type PrayerRow = Awaited<ReturnType<Prayers["list"]>>["items"][number];
 export type PrayerPage = Awaited<ReturnType<Prayers["list"]>>;
+export type PrayerWorkbookPage = Awaited<ReturnType<Prayers["workbook"]>>;
+export type PrayerWorkbookRow = PrayerWorkbookPage["items"][number];
 export type PrayerDetail = Awaited<ReturnType<Prayers["get"]>>;
 export type PrayerPreview = Awaited<ReturnType<Prayers["preview"]>>;
 export type PrayerHistoryPage = Awaited<ReturnType<Prayers["history"]>>;

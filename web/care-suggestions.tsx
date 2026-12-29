@@ -374,8 +374,7 @@ export function CareSuggestions(props: Props) {
               Ghi nhận nhu cầu
             </Button>
           </SectionHeader>
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
-          {mutation.notice && <Feedback tone="success">{mutation.notice}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           {reconcile}
           <p>
             Đánh giá lần cuối:{" "}
@@ -690,7 +689,7 @@ export function CareSuggestions(props: Props) {
           }
         }}
       >
-        {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+        {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
         {reconcile}
         {edit && (
           <div hidden={!!preview}>

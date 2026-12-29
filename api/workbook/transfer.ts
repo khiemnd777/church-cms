@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { type FileFormat, limits } from "../data-exchange/contracts";
 import { csvRows, fileDigest, makeFile, parseFile } from "../data-exchange/files";
 import { requireCondition } from "../errors";
+import type { FamilyApplication } from "../families/application";
+import { familyFields } from "../families/validation";
 import { validDay } from "../members/dates";
 import { searchName } from "../members/models";
 import {
@@ -66,7 +68,11 @@ function serialize(value: SheetValue | undefined, column: SheetColumn) {
   return valueText(value, column);
 }
 
-export function importKey(digest: string, table: WorkbookTable | "users", line: number) {
+export function importKey(
+  digest: string,
+  table: WorkbookTable | "users" | "schedule",
+  line: number,
+) {
   const key = createHash("sha256")
     .update(JSON.stringify([digest, table, line]))
     .digest("hex");
@@ -74,7 +80,10 @@ export function importKey(digest: string, table: WorkbookTable | "users", line: 
 }
 
 export class WorkbookTransfer {
-  constructor(private read: WorkbookRead) {}
+  constructor(
+    private read: WorkbookRead,
+    private families: FamilyApplication,
+  ) {}
   async file(
     g: WorkbookGrant,
     table: WorkbookTable,
@@ -144,7 +153,9 @@ export class WorkbookTransfer {
               };
             });
           } else if (
-            ["person", "people", "member", "members", "target", "case"].includes(column.kind)
+            ["person", "people", "member", "members", "target", "case", "area"].includes(
+              column.kind,
+            )
           ) {
             const multiple = column.kind === "people" || column.kind === "members";
             const allowExternal = column.kind === "people" || column.kind === "person";
@@ -165,7 +176,7 @@ export class WorkbookTransfer {
               else if (refs.length === 0 && allowExternal) values.push({ id: "", label: name });
               else {
                 item.issues[id] = refs.length
-                  ? "Có nhiều kết quả. Chọn đúng người hoặc ca."
+                  ? "Có nhiều kết quả. Chọn kết quả phù hợp."
                   : "Chọn kết quả phù hợp trong Hội Thánh.";
                 item.choices[id] = [...(item.choices[id] ?? []), ...refs];
               }
@@ -186,6 +197,27 @@ export class WorkbookTransfer {
             throw e;
           item.issues[id] = "Kiểm tra lại giá trị trong cột này.";
         }
+      }
+      if (table === "families") {
+        for (const field of ["name", "address", "notes", "sinceYear"] as const) {
+          const value = item.cells[field];
+          if (value == null) continue;
+          if (!familyFields[field].safeParse(value).success) {
+            item.issues[field] = "Kiểm tra lại giá trị trong cột này.";
+          } else if (field === "sinceYear" && typeof value === "number") {
+            try {
+              this.families.checkWorkbookYear(value);
+            } catch (error) {
+              if (!(error instanceof Error) || error.message !== "VALIDATION_FAILED") throw error;
+              item.issues[field] = "Năm sinh hoạt không thể sau năm hiện tại.";
+            }
+          }
+        }
+        if (
+          !Object.values(item.cells).some((value) => value != null) &&
+          !Object.keys(item.issues).length
+        )
+          item.issues.name = "Nhập ít nhất một thông tin của gia đình.";
       }
       rows.push(item);
     }

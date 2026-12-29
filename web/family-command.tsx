@@ -22,8 +22,8 @@ type Person = {
 export type FamilyAction = "transfer" | "split" | "merge";
 export const familyActionLabels = {
   transfer: "Chuyển người",
-  split: "Tách hộ",
-  merge: "Gộp hộ",
+  split: "Tách gia đình",
+  merge: "Gộp gia đình",
 };
 export function FamilyCommandForm({
   source,
@@ -139,7 +139,7 @@ export function FamilyCommandForm({
       </p>
       {tooLarge && (
         <Feedback tone="error">
-          Hộ có hơn100 hồ sơ. Không gộp một phần; đối soát trước khi tiếp tục.
+          Gia đình có hơn 100 hồ sơ. Kiểm tra danh sách thành viên trước khi tiếp tục.
         </Feedback>
       )}
       {kind === "split" ? (

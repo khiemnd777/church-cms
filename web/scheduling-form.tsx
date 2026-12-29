@@ -25,6 +25,7 @@ export function SchedulePicker({
   prefix,
   kind,
   onFail,
+  workbook,
 }: {
   label: string;
   value: string | null;
@@ -34,6 +35,7 @@ export function SchedulePicker({
   prefix: string;
   kind: "people" | "units" | "choir";
   onFail: (e: unknown) => void;
+  workbook?: boolean;
 }) {
   const [q, setQ] = useState(""),
     [cursor, setCursor] = useState<string | null>(null),
@@ -84,7 +86,7 @@ export function SchedulePicker({
           {items.map((i) => (
             <option key={i.id} value={i.id}>
               {i.fullName ?? i.name}
-              {i.code ? ` · ${i.code}` : ""}
+              {!workbook && i.code ? ` · ${i.code}` : ""}
             </option>
           ))}
         </Select>
@@ -144,6 +146,7 @@ export function ScheduleForm({
   prefix,
   onFail,
   onPreview,
+  workbook,
 }: {
   initial: ScheduleCommand;
   row: ScheduleRow | null;
@@ -152,6 +155,7 @@ export function ScheduleForm({
   prefix: string;
   onFail: (e: unknown) => void;
   onPreview: (b: ScheduleCommand) => void;
+  workbook?: boolean;
 }) {
   const [b, setB] = useState(initial),
     i = b.input;
@@ -177,7 +181,7 @@ export function ScheduleForm({
     >
       <fieldset disabled={locked} className="schedule-section">
         <div className="schedule-grid">
-          {field("label", "Tên lịch", 200)}
+          {field("label", workbook ? "Buổi" : "Tên lịch", 200)}
           <Field label="Loại">
             <Select
               value={i.kind}
@@ -198,12 +202,12 @@ export function ScheduleForm({
               }
             >
               <option value="church">Hội Thánh</option>
-              <option value="unit">Đơn vị</option>
+              <option value="unit">{workbook ? "Ban hoặc khu vực" : "Đơn vị"}</option>
             </Select>
           </Field>
           {i.scope === "unit" && (
             <SchedulePicker
-              label="Đơn vị"
+              label={workbook ? "Ban hoặc khu vực" : "Đơn vị"}
               kind="units"
               value={i.unitId}
               chosen={row?.unitName ?? null}
@@ -211,6 +215,7 @@ export function ScheduleForm({
               realm={realm}
               prefix={prefix}
               onFail={onFail}
+              workbook={workbook}
             />
           )}
           <Field label="Ngày bắt đầu">
@@ -297,6 +302,7 @@ export function ScheduleForm({
             realm={realm}
             prefix={prefix}
             onFail={onFail}
+            workbook={workbook}
           />
         )}
         <div className="schedule-grid">
@@ -309,6 +315,7 @@ export function ScheduleForm({
             realm={realm}
             prefix={prefix}
             onFail={onFail}
+            workbook={workbook}
           />
           <SchedulePicker
             label="Ban hát"
@@ -319,6 +326,7 @@ export function ScheduleForm({
             realm={realm}
             prefix={prefix}
             onFail={onFail}
+            workbook={workbook}
           />
         </div>
         <Choice
@@ -334,8 +342,10 @@ export function ScheduleForm({
                 setB((old) => ({ ...old, range: e.target.value as "one" | "future" }))
               }
             >
-              <option value="one">Chỉ lần này</option>
-              <option value="future">Từ lần này trở đi (theo thứ tự lịch gốc)</option>
+              <option value="one">{workbook ? "Chỉ buổi này" : "Chỉ lần này"}</option>
+              <option value="future">
+                {workbook ? "Từ buổi này trở đi" : "Từ lần này trở đi (theo thứ tự lịch gốc)"}
+              </option>
             </Select>
           </Field>
         )}
@@ -473,7 +483,7 @@ export function ScheduleForm({
             )}
           </>
         )}
-        <Field label="Trạng thái">
+        <Field label={workbook ? "Tình trạng" : "Trạng thái"}>
           <Select
             value={b.state}
             onChange={(e) =>

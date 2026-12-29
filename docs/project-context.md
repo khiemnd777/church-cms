@@ -4,6 +4,14 @@
 
 Bảng tính là góc nhìn một cột trên các module nghiệp vụ trong một Hội Thánh. Tìm kiếm đi qua quyền đọc của từng module. Gói 1 dùng chung hồ sơ Members, tách hai sheet theo loại Tín hữu và Thân hữu. Phiên bản, lịch sử, phân quyền và nhập/xuất của hồ sơ vẫn do module hiện hành xử lý. Users, Chăm sóc và Lễ nghi có điểm nghiệm thu riêng theo [kế hoạch](project-plan.md#roadmap-bảng-tính-church-cms).
 
+Sheet Gia đình dùng lưới và luồng tệp của Bảng tính. Families vẫn sở hữu thông tin gia đình, phiên bản và lịch sử. Bảng hiển thị tên gia đình và tên thành viên. Mã nội bộ phục vụ liên kết dữ liệu. [G4 · Gia đình](tasks/CHURCH-WORKBOOK.md#g4--gia-đình).
+
+Hai sheet Lịch giảng và sinh hoạt, Chương trình ban dùng cùng lưới và tìm kiếm của Bảng tính. Scheduling sở hữu lịch, chuỗi lặp và lịch sử. Programs sở hữu bản nháp, danh sách người phụ trách và các bản đã chốt. [G5 · Lịch giảng và sinh hoạt, Chương trình ban](tasks/CHURCH-WORKBOOK.md#g5--lịch-giảng-và-sinh-hoạt-chương-trình-ban).
+
+Sheet Cầu thay dùng quyền của Prayers theo Hội Thánh và phạm vi xem. Tìm chung ngoài sheet chỉ đọc lời **Chung nội bộ**. Mục sư tìm lời riêng trong sheet **Cầu thay**. Thêm, sửa và xử lý đi qua xem trước, xác nhận và lịch sử của Prayers. [G6 · Cầu thay](tasks/CHURCH-WORKBOOK.md#g6--cầu-thay).
+
+Sheet Tài chính trình bày Quỹ, Thu và dâng hiến, Đề xuất chi, Phiếu chi, Sổ thu chi và Kỳ sổ theo quyền hiện hành. Các lệnh ghi dùng luồng xác nhận của Tài chính. Ô VNĐ dùng chung `CurrencyField` và gửi chuỗi nguyên đồng. [G7 · Tài chính](tasks/CHURCH-WORKBOOK.md#g7--tài-chính).
+
 ## P7.3 — Cấp duyệt theo hạn mức
 
 Finance giữ quy tắc hạn mức có phiên bản. Đề xuất theo hạn mức giữ cấp duyệt đã áp lúc gửi. Quyền theo đề xuất kiểm vai trò hiện hành trước khi đọc, tải ảnh hoặc xử lý quyết định. Đề xuất cũ và cấu hình tắt dùng quy tắc P5. [C73 và hợp đồng](tasks/CHURCH-P7.3.md).

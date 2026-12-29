@@ -398,8 +398,8 @@ describe("P5.1 real Mongo/Redis financial configuration contracts", () => {
         )
       ).status,
     ).toBe(403);
-    for (const suffix of ["proposals", "payments"])
-      expect((await pastor.call(`${root()}/${suffix}`, {})).status).toBe(404);
+    expect((await pastor.call(`${root()}/proposals`, {})).status).toBe(404);
+    expect((await pastor.call(`${root()}/payments`, {})).status).toBe(405);
     expect((await pastor.call(`${root()}/periods/2026-11/close`, {})).status).toBe(403);
     const f = await create("Quỹ nội dung không vào audit"),
       reason = "Lý do riêng không vào audit";

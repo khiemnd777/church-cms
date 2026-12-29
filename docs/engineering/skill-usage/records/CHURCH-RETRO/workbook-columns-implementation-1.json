@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-RETRO/workbook-columns-church-language/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-RETRO",
+  "scope_id": "workbook-columns-church-language",
+  "recorded_at": "2026-12-27T13:35:38+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "complexity": "Ghi và kiểm một bài học của Bảng tính.",
+    "ui": false
+  },
+  "authority": {
+    "approval": "Khiêm trực tiếp yêu cầu retro và áp dụng hai điều chỉnh cho các bản phác sau.",
+    "scope": "Ghi bài học Church CMS và cập nhật tài liệu tra cứu trong repo."
+  },
+  "skills": [
+    {
+      "skill_id": "retro",
+      "contribution_summary": "Đối chiếu bản phác với Bảng tính hiện có, ghi nguyên nhân và phép rà cột, nhãn.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/retro/SKILL.md",
+        "version": null,
+        "sha256": "baeee658343c0737e31be95b5b027e794c8a5e5f9596c4d42a1453d4fcc99da4",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc trong lượt retro."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_STRUCTURAL_CHECKS_AND_SOURCE_REVIEW",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Phép rà bản phác và bản render sẽ áp dụng khi tiếp tục mở rộng Bảng tính."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo riêng cho lượt ghi bài học."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo riêng cho lượt ghi bài học."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo riêng cho lượt ghi bài học."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo riêng cho lượt ghi bài học."
+    },
+    "reasoning_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo riêng cho lượt ghi bài học."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo riêng cho lượt ghi bài học."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo riêng cho lượt ghi bài học."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo riêng cho lượt ghi bài học."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo riêng cho lượt ghi bài học."
+    }
+  },
+  "evidence_refs": [
+    "docs/retro/workbook-columns-church-language.md",
+    "docs/retro/README.md",
+    "docs/project-state.md",
+    "web/profile-sheet-fields.tsx",
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/glossary.md"
+  ]
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { roleLabels } from "./accounts-api";
 import { ApiError, churchRequest } from "./api";
 import type { SettingsContext } from "./church-settings";
@@ -10,6 +10,7 @@ import {
   historyLabels,
   type SettingsReply,
 } from "./finance-api";
+import { CurrencyField } from "./finance-currency-field";
 import { vnd } from "./finance-income-api";
 import { authErrorCodes, type TenantIntent, useTenantMutation } from "./tenant-mutation";
 import {
@@ -48,12 +49,21 @@ export function FinanceConfiguration({
   pending,
   onPending,
   onAuthError,
+  workbook,
 }: {
   churchId: string;
   context: SettingsContext;
   pending: TenantIntent | null;
   onPending: (i: TenantIntent | null) => void;
   onAuthError: (e: unknown) => void;
+  workbook?: (controls: {
+    add?: () => void;
+    open?: (fund: FundDto, status: boolean) => void;
+    locked: boolean;
+    readLocked: boolean;
+    enabled: boolean;
+    refresh: number;
+  }) => ReactNode;
 }) {
   const base = `churches/${churchId}/finance`,
     canWrite = context.capabilities.includes("finance:settings:manage"),
@@ -64,6 +74,7 @@ export function FinanceConfiguration({
       proposerRoles: FinanceSettingsBody["proposerRoles"];
       approverRole: FinanceSettingsBody["approverRole"] | "";
     }>({ proposerRoles: [], approverRole: "" }),
+    thresholdAmount = useRef(""),
     [threshold, setThreshold] = useState<typeof emptyThreshold | null>(null),
     [settingsPreview, setSettingsPreview] = useState<FinanceSettingsBody | null>(null),
     [q, setQ] = useState(""),
@@ -132,6 +143,7 @@ export function FinanceConfiguration({
   });
   const locked = loading || mutation.busy || !!pending || accessLost;
   useEffect(() => {
+    if (workbook) return;
     const abort = new AbortController();
     setSettings(null);
     setError("");
@@ -139,6 +151,7 @@ export function FinanceConfiguration({
       .then((r) => {
         if (abort.signal.aborted || accessLostRef.current) return;
         setSettings(r.data);
+        thresholdAmount.current = r.data.settings?.approvalThreshold?.amount ?? "";
         setThreshold(r.data.settings?.approvalThreshold ?? null);
         setBody(
           r.data.settings
@@ -155,6 +168,7 @@ export function FinanceConfiguration({
     return () => abort.abort();
   }, [base, refresh]);
   useEffect(() => {
+    if (workbook) return;
     const abort = new AbortController(),
       params = new URLSearchParams({ q: search, status });
     const cursor = cursors.at(-1);
@@ -187,6 +201,13 @@ export function FinanceConfiguration({
       });
     return () => abort.abort();
   }, [historyTarget, historyCursors, refresh]);
+  function startFund() {
+    setDialog({});
+    setName("");
+    setReason("");
+    mutation.setFields({});
+    mutation.setError("");
+  }
   async function edit(f: FundDto, changeStatus = false) {
     setLoading(true);
     setError("");
@@ -237,9 +258,10 @@ export function FinanceConfiguration({
   return (
     <section className="finance-layout" aria-label="Cấu hình tài chính">
       {error && <Feedback tone="error">{error}</Feedback>}
-      {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
-      {mutation.notice && <Feedback tone="success">{mutation.notice}</Feedback>}
-      {!canWrite && <Feedback>Chỉ xem tài chính. Mục sư quản lý quỹ và cấu hình.</Feedback>}
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
+      {!workbook && !canWrite && (
+        <Feedback>Chỉ xem tài chính. Mục sư quản lý quỹ và cấu hình.</Feedback>
+      )}
       {ownPending && (
         <Feedback tone="warning">
           Kết quả thao tác chưa được xác định. Đối soát trước khi tạo thao tác mới.
@@ -258,292 +280,304 @@ export function FinanceConfiguration({
           </div>
         </Feedback>
       )}
-      <Card>
-        <SectionHeader title="Quỹ Hội Thánh">
-          {canWrite ? (
-            <IconButton
-              icon="plus"
-              label="Thêm quỹ"
-              disabled={locked}
-              onClick={() => {
-                setDialog({});
-                setName("");
-                setReason("");
-                mutation.setFields({});
-                mutation.setError("");
+      {workbook ? (
+        workbook({
+          add: canWrite ? startFund : undefined,
+          open: canWrite ? edit : undefined,
+          locked,
+          enabled: !accessLost,
+          readLocked: loading || mutation.busy || accessLost || (!!pending && !reconcile),
+          refresh,
+        })
+      ) : (
+        <>
+          <Card>
+            <SectionHeader title="Quỹ Hội Thánh">
+              {canWrite ? (
+                <IconButton icon="plus" label="Thêm quỹ" disabled={locked} onClick={startFund} />
+              ) : null}
+            </SectionHeader>
+            <form
+              className="finance-layout"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setCursors([null]);
+                setSearch(q.trim());
               }}
-            />
-          ) : null}
-        </SectionHeader>
-        <form
-          className="finance-layout"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setCursors([null]);
-            setSearch(q.trim());
-          }}
-        >
-          <Toolbar>
-            <Field label="Tìm tên quỹ">
-              <TextInput
-                value={q}
-                maxLength={100}
-                disabled={locked}
-                placeholder="Tìm tên quỹ…"
-                onChange={(e) => setQ(e.target.value)}
-              />
-            </Field>
-            <Field label="Trạng thái quỹ">
-              <Select
-                value={status}
-                disabled={locked}
-                onChange={(e) => {
-                  setCursors([null]);
-                  setStatus(e.target.value);
+            >
+              <Toolbar>
+                <Field label="Tìm tên quỹ">
+                  <TextInput
+                    value={q}
+                    maxLength={100}
+                    disabled={locked}
+                    placeholder="Tìm tên quỹ…"
+                    onChange={(e) => setQ(e.target.value)}
+                  />
+                </Field>
+                <Field label="Trạng thái quỹ">
+                  <Select
+                    value={status}
+                    disabled={locked}
+                    onChange={(e) => {
+                      setCursors([null]);
+                      setStatus(e.target.value);
+                    }}
+                  >
+                    <option value="active">Đang dùng</option>
+                    <option value="inactive">Ngừng dùng</option>
+                    <option value="all">Tất cả</option>
+                  </Select>
+                </Field>
+                <Button type="submit" disabled={locked}>
+                  Tìm
+                </Button>
+                <Button
+                  disabled={locked}
+                  onClick={() => {
+                    setCursors([null]);
+                    setRefresh((n) => n + 1);
+                  }}
+                >
+                  Tải lại
+                </Button>
+              </Toolbar>
+              {!page && !error && <Loading />}
+              {page &&
+                (!page.items.length ? (
+                  <EmptyState message="Chưa có quỹ phù hợp" />
+                ) : (
+                  <TableFrame label="Danh mục quỹ">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Tên quỹ</th>
+                          <th>Trạng thái</th>
+                          <th>Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {page.items.map((f) => (
+                          <tr key={f.id}>
+                            <td>{f.name}</td>
+                            <td>
+                              <Badge tone={f.status === "active" ? "good" : "muted"}>
+                                {f.status === "active" ? "Đang dùng" : "Ngừng dùng"}
+                              </Badge>
+                            </td>
+                            <td>
+                              <div className="finance-actions">
+                                {canWrite && (
+                                  <>
+                                    <Button
+                                      aria-label={`Đổi tên ${f.name}`}
+                                      disabled={locked}
+                                      onClick={() => void edit(f)}
+                                    >
+                                      Đổi tên
+                                    </Button>
+                                    <Button disabled={locked} onClick={() => void edit(f, true)}>
+                                      {f.status === "active" ? "Ngừng dùng" : "Khôi phục"}
+                                    </Button>
+                                  </>
+                                )}
+                                <Button
+                                  disabled={locked}
+                                  onClick={() =>
+                                    openHistory(
+                                      `${base}/funds/${f.id}/history`,
+                                      `Lịch sử quỹ ${f.name}`,
+                                    )
+                                  }
+                                >
+                                  Lịch sử
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </TableFrame>
+                ))}
+              <nav className="finance-actions" aria-label="Phân trang quỹ">
+                <Button
+                  disabled={locked || !page || cursors.length < 2}
+                  onClick={() => setCursors((xs) => xs.slice(0, -1))}
+                >
+                  Trước
+                </Button>
+                <Button
+                  disabled={locked || !page?.nextCursor}
+                  onClick={() => {
+                    if (page?.nextCursor) setCursors((xs) => [...xs, page.nextCursor]);
+                  }}
+                >
+                  Tiếp
+                </Button>
+              </nav>
+            </form>
+          </Card>
+          <Card spacing="content">
+            <SectionHeader title="Đề xuất chi & phê duyệt" />
+            {!settings && !error && <Loading />}
+            {settings && (
+              <form
+                className="finance-layout"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!body.approverRole || locked) return;
+                  if (threshold && (!threshold.belowRole || !threshold.atOrAboveRole)) return;
+                  const next: FinanceSettingsBody = {
+                    ...body,
+                    approverRole: body.approverRole,
+                    approvalThreshold:
+                      threshold?.belowRole && threshold.atOrAboveRole
+                        ? {
+                            amount: thresholdAmount.current,
+                            belowRole: threshold.belowRole,
+                            atOrAboveRole: threshold.atOrAboveRole,
+                          }
+                        : null,
+                  };
+                  if (previewThreshold) setSettingsPreview(next);
+                  else saveSettings(next);
                 }}
               >
-                <option value="active">Đang dùng</option>
-                <option value="inactive">Ngừng dùng</option>
-                <option value="all">Tất cả</option>
-              </Select>
-            </Field>
-            <Button type="submit" disabled={locked}>
-              Tìm
-            </Button>
-            <Button
-              disabled={locked}
-              onClick={() => {
-                setCursors([null]);
-                setRefresh((n) => n + 1);
-              }}
-            >
-              Tải lại
-            </Button>
-          </Toolbar>
-          {!page && !error && <Loading />}
-          {page &&
-            (!page.items.length ? (
-              <EmptyState message="Chưa có quỹ phù hợp" />
-            ) : (
-              <TableFrame label="Danh mục quỹ">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Tên quỹ</th>
-                      <th>Trạng thái</th>
-                      <th>Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {page.items.map((f) => (
-                      <tr key={f.id}>
-                        <td>{f.name}</td>
-                        <td>
-                          <Badge tone={f.status === "active" ? "good" : "muted"}>
-                            {f.status === "active" ? "Đang dùng" : "Ngừng dùng"}
-                          </Badge>
-                        </td>
-                        <td>
-                          <div className="finance-actions">
-                            {canWrite && (
-                              <>
-                                <Button
-                                  aria-label={`Đổi tên ${f.name}`}
-                                  disabled={locked}
-                                  onClick={() => void edit(f)}
-                                >
-                                  Đổi tên
-                                </Button>
-                                <Button disabled={locked} onClick={() => void edit(f, true)}>
-                                  {f.status === "active" ? "Ngừng dùng" : "Khôi phục"}
-                                </Button>
-                              </>
-                            )}
-                            <Button
-                              disabled={locked}
-                              onClick={() =>
-                                openHistory(
-                                  `${base}/funds/${f.id}/history`,
-                                  `Lịch sử quỹ ${f.name}`,
-                                )
-                              }
-                            >
-                              Lịch sử
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
+                {!settings.configured && (
+                  <Feedback>
+                    Chưa cấu hình. Chưa có quyền nghiệp vụ đề xuất hoặc duyệt được bật.
+                  </Feedback>
+                )}
+                <section aria-label="Vai trò được lập đề xuất">
+                  <p>Vai trò được lập đề xuất</p>
+                  <div className="finance-actions">
+                    {(["secretary", "treasurer", "ministry_lead"] as const).map((role) => (
+                      <Choice
+                        key={role}
+                        disabled={!canWrite || locked}
+                        type="checkbox"
+                        name={`proposer-${role}`}
+                        label={roleLabels[role]}
+                        checked={body.proposerRoles.includes(role)}
+                        onChange={(e) =>
+                          setBody((b) => ({
+                            ...b,
+                            proposerRoles: e.target.checked
+                              ? [...b.proposerRoles, role]
+                              : b.proposerRoles.filter((r) => r !== role),
+                          }))
+                        }
+                      />
                     ))}
-                  </tbody>
-                </table>
-              </TableFrame>
-            ))}
-          <nav className="finance-actions" aria-label="Phân trang quỹ">
-            <Button
-              disabled={locked || !page || cursors.length < 2}
-              onClick={() => setCursors((xs) => xs.slice(0, -1))}
-            >
-              Trước
-            </Button>
-            <Button
-              disabled={locked || !page?.nextCursor}
-              onClick={() => {
-                if (page?.nextCursor) setCursors((xs) => [...xs, page.nextCursor]);
-              }}
-            >
-              Tiếp
-            </Button>
-          </nav>
-        </form>
-      </Card>
-      <Card spacing="content">
-        <SectionHeader title="Đề xuất chi & phê duyệt" />
-        {!settings && !error && <Loading />}
-        {settings && (
-          <form
-            className="finance-layout"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!body.approverRole || locked) return;
-              if (threshold && (!threshold.belowRole || !threshold.atOrAboveRole)) return;
-              const next: FinanceSettingsBody = {
-                ...body,
-                approverRole: body.approverRole,
-                approvalThreshold:
-                  threshold?.belowRole && threshold.atOrAboveRole
-                    ? {
-                        amount: threshold.amount,
-                        belowRole: threshold.belowRole,
-                        atOrAboveRole: threshold.atOrAboveRole,
-                      }
-                    : null,
-              };
-              if (previewThreshold) setSettingsPreview(next);
-              else saveSettings(next);
-            }}
-          >
-            {!settings.configured && (
-              <Feedback>
-                Chưa cấu hình. Chưa có quyền nghiệp vụ đề xuất hoặc duyệt được bật.
-              </Feedback>
-            )}
-            <section aria-label="Vai trò được lập đề xuất">
-              <p>Vai trò được lập đề xuất</p>
-              <div className="finance-actions">
-                {(["secretary", "treasurer", "ministry_lead"] as const).map((role) => (
-                  <Choice
-                    key={role}
+                  </div>
+                </section>
+                <Field
+                  label="Vai trò phê duyệt"
+                  hint={threshold ? "Dùng cho đề xuất theo quy tắc cũ." : undefined}
+                  error={mutation.fields.approverRole}
+                >
+                  <Select
+                    required
+                    value={body.approverRole}
                     disabled={!canWrite || locked}
-                    type="checkbox"
-                    name={`proposer-${role}`}
-                    label={roleLabels[role]}
-                    checked={body.proposerRoles.includes(role)}
                     onChange={(e) =>
                       setBody((b) => ({
                         ...b,
-                        proposerRoles: e.target.checked
-                          ? [...b.proposerRoles, role]
-                          : b.proposerRoles.filter((r) => r !== role),
+                        approverRole: e.target.value as FinanceSettingsBody["approverRole"],
                       }))
                     }
-                  />
-                ))}
-              </div>
-            </section>
-            <Field
-              label="Vai trò phê duyệt"
-              hint={threshold ? "Dùng cho đề xuất theo quy tắc cũ." : undefined}
-              error={mutation.fields.approverRole}
-            >
-              <Select
-                required
-                value={body.approverRole}
-                disabled={!canWrite || locked}
-                onChange={(e) =>
-                  setBody((b) => ({
-                    ...b,
-                    approverRole: e.target.value as FinanceSettingsBody["approverRole"],
-                  }))
-                }
-              >
-                <option value="">Chọn vai trò…</option>
-                {expenseApprovers.map((r) => (
-                  <option key={r} value={r}>
-                    {roleLabels[r]}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Stack space="content">
-              <Field label="Duyệt theo hạn mức">
-                <Select
-                  disabled={!canWrite || locked}
-                  value={threshold ? "on" : "off"}
-                  onChange={(e) => setThreshold(e.target.value === "on" ? emptyThreshold : null)}
-                >
-                  <option value="off">Tắt</option>
-                  <option value="on">Bật</option>
-                </Select>
-              </Field>
-              {threshold && (
+                  >
+                    <option value="">Chọn vai trò…</option>
+                    {expenseApprovers.map((r) => (
+                      <option key={r} value={r}>
+                        {roleLabels[r]}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
                 <Stack space="content">
-                  <Field label="Ngưỡng VND">
-                    <TextInput
-                      required
-                      inputMode="numeric"
-                      pattern="[1-9][0-9]{0,17}"
-                      maxLength={18}
-                      value={threshold.amount}
+                  <Field label="Duyệt theo hạn mức">
+                    <Select
                       disabled={!canWrite || locked}
-                      onChange={(e) => setThreshold({ ...threshold, amount: e.target.value })}
-                    />
+                      value={threshold ? "on" : "off"}
+                      onChange={(e) => {
+                        thresholdAmount.current = "";
+                        setThreshold(e.target.value === "on" ? emptyThreshold : null);
+                      }}
+                    >
+                      <option value="off">Tắt</option>
+                      <option value="on">Bật</option>
+                    </Select>
                   </Field>
-                  {(["belowRole", "atOrAboveRole"] as const).map((field) => (
-                    <Field key={field} label={field === "belowRole" ? "Dưới ngưỡng" : "Từ ngưỡng"}>
-                      <Select
-                        required
-                        disabled={!canWrite || locked}
-                        value={threshold[field]}
-                        onChange={(e) => setThreshold({ ...threshold, [field]: e.target.value })}
-                      >
-                        <option value="">Chọn vai trò…</option>
-                        {expenseApprovers.map((role) => (
-                          <option key={role} value={role}>
-                            {roleLabels[role]}
-                          </option>
-                        ))}
-                      </Select>
-                    </Field>
-                  ))}
+                  {threshold && (
+                    <Stack space="content">
+                      <Field label="Ngưỡng VND">
+                        <CurrencyField
+                          initialValue={thresholdAmount.current}
+                          disabled={!canWrite || locked}
+                          onValue={(value) => {
+                            thresholdAmount.current = value;
+                          }}
+                        />
+                      </Field>
+                      {(["belowRole", "atOrAboveRole"] as const).map((field) => (
+                        <Field
+                          key={field}
+                          label={field === "belowRole" ? "Dưới ngưỡng" : "Từ ngưỡng"}
+                        >
+                          <Select
+                            required
+                            disabled={!canWrite || locked}
+                            value={threshold[field]}
+                            onChange={(e) =>
+                              setThreshold({ ...threshold, [field]: e.target.value })
+                            }
+                          >
+                            <option value="">Chọn vai trò…</option>
+                            {expenseApprovers.map((role) => (
+                              <option key={role} value={role}>
+                                {roleLabels[role]}
+                              </option>
+                            ))}
+                          </Select>
+                        </Field>
+                      ))}
+                    </Stack>
+                  )}
                 </Stack>
-              )}
-            </Stack>
-            <p>Người lập đề xuất không được tự duyệt.</p>
-            <DialogActions>
-              {settings.configured && (
-                <Button
-                  disabled={locked}
-                  onClick={() =>
-                    openHistory(`${base}/settings/history`, "Lịch sử cấu hình tài chính")
-                  }
-                >
-                  Lịch sử thay đổi
-                </Button>
-              )}
-              {canWrite && (
-                <>
-                  <Button disabled={locked} onClick={() => setRefresh((n) => n + 1)}>
-                    Tải bản hiện hành
-                  </Button>
-                  <Button variant="primary" type="submit" disabled={locked || !body.approverRole}>
-                    {previewThreshold ? "Xem trước" : "Lưu"}
-                  </Button>
-                </>
-              )}
-            </DialogActions>
-          </form>
-        )}
-      </Card>
+                <p>Người lập đề xuất không được tự duyệt.</p>
+                <DialogActions>
+                  {settings.configured && (
+                    <Button
+                      disabled={locked}
+                      onClick={() =>
+                        openHistory(`${base}/settings/history`, "Lịch sử cấu hình tài chính")
+                      }
+                    >
+                      Lịch sử thay đổi
+                    </Button>
+                  )}
+                  {canWrite && (
+                    <>
+                      <Button disabled={locked} onClick={() => setRefresh((n) => n + 1)}>
+                        Tải bản hiện hành
+                      </Button>
+                      <Button
+                        variant="primary"
+                        type="submit"
+                        disabled={locked || !body.approverRole}
+                      >
+                        {previewThreshold ? "Xem trước" : "Lưu"}
+                      </Button>
+                    </>
+                  )}
+                </DialogActions>
+              </form>
+            )}
+          </Card>
+        </>
+      )}
       <Modal
         open={!!settingsPreview}
         title="Xem trước cấu hình duyệt chi"
@@ -633,14 +667,14 @@ export function FinanceConfiguration({
               />
             </Field>
           )}
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           <DialogActions>
             {!ownPending && (
               <>
                 <Button disabled={locked} onClick={() => setDialog(null)}>
                   Hủy
                 </Button>
-                {dialog?.fund && mutation.error && (
+                {dialog?.fund && mutation.inlineError && (
                   <Button
                     disabled={locked}
                     onClick={() => {

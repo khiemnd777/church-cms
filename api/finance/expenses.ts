@@ -15,6 +15,7 @@ import { expenseDecide, expenseDecision, expenseDraft, expenseSubmit } from "./e
 import type { FinanceHistory, FinanceSettings, Fund } from "./models";
 import { decimalString, moneyDecimal, moneyValue } from "./money";
 import type { Finance } from "./service";
+import { workbookQuery } from "./workbook-query";
 
 type ExpensePermissions = Awaited<ReturnType<Expenses["permissions"]>>;
 
@@ -702,7 +703,17 @@ export class Expenses {
   async list(g: ExpenseGrant, q: URLSearchParams) {
     this.base(g);
     const query = new TenantQueries(this.key, this.now, "expense-proposals");
-    query.allow(q, ["period", "fundId", "scope", "state", "q", "limit", "cursor"]);
+    query.allow(q, [
+      "period",
+      "fundId",
+      "scope",
+      "state",
+      "q",
+      "match",
+      "direction",
+      "limit",
+      "cursor",
+    ]);
     const period = q.get("period") ?? businessDay(this.now()).slice(0, 7),
       scope = q.get("scope"),
       state = q.get("state") ?? "all",
@@ -716,6 +727,7 @@ export class Expenses {
       "INVALID_REQUEST",
     );
     const fund = q.has("fundId") ? objectId(q.get("fundId") as string) : null,
+      workbook = workbookQuery(q),
       limit = query.limit(q);
     return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
       await g.fence(tx);
@@ -748,6 +760,8 @@ export class Expenses {
           view,
           state,
           text,
+          workbook.text,
+          workbook.sort,
           p.settings?.version ?? null,
         ]),
         after = q.has("cursor") ? query.decode(q.get("cursor") as string, context) : null;
@@ -781,14 +795,25 @@ export class Expenses {
       const filter: Filter<ExpenseProposal> = {
         $and: [
           base,
+          ...(workbook.text
+            ? [
+                {
+                  $or: [
+                    { fundName: workbook.regex },
+                    { purpose: workbook.regex },
+                    { creatorName: workbook.regex },
+                  ],
+                },
+              ]
+            : []),
           {
             ...(state !== "all" ? { state: state as ExpenseProposal["state"] } : {}),
             ...(text ? { code: { $regex: `^${escaped(text)}` } } : {}),
             ...(after
               ? {
                   $or: [
-                    { businessDate: { $lt: after.key } },
-                    { businessDate: after.key, _id: { $lt: objectId(after.id) } },
+                    { businessDate: { [workbook.comparison]: after.key } },
+                    { businessDate: after.key, _id: { [workbook.comparison]: objectId(after.id) } },
                   ],
                 }
               : {}),
@@ -797,7 +822,7 @@ export class Expenses {
       };
       const rows = await this.proposals
           .find(filter, { session: tx, maxTimeMS: 3000 })
-          .sort({ businessDate: -1, _id: -1 })
+          .sort({ businessDate: workbook.sort, _id: workbook.sort })
           .limit(limit + 1)
           .toArray(),
         more = rows.length > limit;

@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "event_id": "UI-FEEDBACK-01/popup-ket-qua-thao-tac/implementation/2",
+  "event_type": "phase_handoff",
+  "task_id": "UI-FEEDBACK-01",
+  "scope_id": "popup-ket-qua-thao-tac",
+  "recorded_at": "2026-12-28T14:34:54+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 2,
+  "classification": {
+    "delivery": "one_time",
+    "complexity": "Popup UI dùng chung cho kết quả thao tác ở Owner, Hội Thánh và Cổng tín hữu.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt prototype r1 và yêu cầu triển khai theo plan UI-FEEDBACK-01.",
+    "scope": "Tích hợp ứng dụng và kiểm thử local với dữ liệu tổng hợp. Chưa deploy."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Nối popup vào luồng thao tác thật, giữ phản hồi tại ngữ cảnh xử lý và kiểm chứng bố cục, focus, cuộn và hộp thoại trong Firefox.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc khi triển khai."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_FIREFOX",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Firefox P2.3 Gia đình dừng ở locator dùng tên cũ. Các ca Gia đình trong Bảng tính đạt.",
+      "Thiết bị thật và Safari NOT_RUN. Bản tích hợp chưa deploy."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho toàn bộ pha triển khai."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho toàn bộ pha triển khai."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho toàn bộ pha triển khai."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho toàn bộ pha triển khai."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho toàn bộ pha triển khai."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho toàn bộ pha triển khai."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho toàn bộ pha triển khai."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho toàn bộ pha triển khai."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-state.md#ui-feedback-01",
+    "docs/project-plan.md#ui-feedback-01",
+    "docs/ui-system.md",
+    "output/ui-feedback-01/test-final.log",
+    "output/ui-feedback-01/ui-standard/run.log",
+    "output/ui-feedback-01/members/browser-results.json",
+    "output/ui-feedback-01/accounts/browser-results.json",
+    "output/ui-feedback-01/programs/browser-results.json",
+    "output/ui-feedback-01/scheduling/browser-results.json",
+    "output/ui-feedback-01/expenses/browser-results.json",
+    "output/ui-feedback-01/income/browser-results.json",
+    "output/ui-feedback-01/families/browser-failure.json"
+  ]
+}

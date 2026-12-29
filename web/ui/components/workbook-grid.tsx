@@ -18,6 +18,7 @@ import "./workbook-grid.css";
 export interface WorkbookColumn {
   id: string;
   label: string;
+  sortable?: boolean;
 }
 interface GridRow {
   id: string;
@@ -196,15 +197,19 @@ export function WorkbookGrid({
                 }}
               >
                 <div className="workbook-column-actions">
-                  <Button
-                    variant="link"
-                    className="workbook-column-sort"
-                    disabled={locked}
-                    onClick={() => onSort(column.id)}
-                  >
-                    {column.label}
-                    {sort === column.id && <Icon name={direction === "asc" ? "up" : "down"} />}
-                  </Button>
+                  {column.sortable === false ? (
+                    <span>{column.label}</span>
+                  ) : (
+                    <Button
+                      variant="link"
+                      className="workbook-column-sort"
+                      disabled={locked}
+                      onClick={() => onSort(column.id)}
+                    >
+                      {column.label}
+                      {sort === column.id && <Icon name={direction === "asc" ? "up" : "down"} />}
+                    </Button>
+                  )}
                   <IconButton
                     className="workbook-quiet-action workbook-column-grip"
                     icon="grip"

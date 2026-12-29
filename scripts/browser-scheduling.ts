@@ -10,6 +10,7 @@ import { RateLimit } from "../api/infrastructure/rate-limit";
 import { businessDay, shiftDay } from "../api/members/dates";
 import type { ScheduleCommand } from "../api/scheduling/validation";
 import { assertComposition } from "./browser-composition";
+import { addAfterScrolling } from "./browser-workbook-header";
 import { localTls } from "./local-tls";
 import { SyntheticClient, seedP2, syntheticChurch, syntheticUser } from "./p2-fixtures";
 
@@ -830,6 +831,121 @@ try {
   await page.getByRole("button", { name: "Lịch giảng & sinh hoạt", exact: true }).click();
   await page.getByRole("heading", { name: "Phân công sáu Chúa nhật", exact: true }).waitFor();
   assert(new URL(page.url()).pathname.endsWith("/worship"), "W01-opens-real-W07");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.getByRole("button", { name: "Mở bảng tính", exact: true }).click();
+  const calendar = page.getByRole("grid", { name: "Lịch giảng và sinh hoạt", exact: true });
+  await calendar.waitFor();
+  const tabNames = await page
+    .locator(".profile-workbook-footer")
+    .getByRole("tab")
+    .allTextContents();
+  assert(
+    tabNames.includes("Lịch giảng và sinh hoạt") && tabNames.includes("Chương trình ban"),
+    "g5-workbook-sibling-tabs",
+  );
+  const headers = await calendar
+    .locator("th[data-column]")
+    .evaluateAll((items) => items.map((item) => item.querySelector("button")?.textContent?.trim()));
+  assert(
+    headers.join("|") ===
+      "Buổi|Bắt đầu|Kết thúc|Người giảng|Chủ đề|Tình trạng|Kinh Thánh|Người hướng dẫn|Ban hát|Địa điểm|Dự kiến Tiệc Thánh",
+    "g5-schedule-exact-columns-without-code",
+  );
+  await page.getByLabel("Sáu Chúa nhật từ", { exact: true }).fill(sunday);
+  const series = calendar
+    .getByRole("row")
+    .filter({ hasText: "Thờ phượng synthetic" })
+    .filter({ hasText: "Đã xếp lịch" })
+    .first();
+  const editableSeries = series.locator('td[data-column="label"][aria-readonly="false"]');
+  await editableSeries.waitFor();
+  await editableSeries.press("Enter");
+  const editingSchedule = page.getByRole("dialog", { name: "Sửa lịch", exact: true });
+  await editingSchedule.getByLabel("Chủ đề", { exact: true }).fill("Cầu nguyện và thờ phượng");
+  await editingSchedule.getByLabel("Áp dụng thay đổi", { exact: true }).selectOption("future");
+  await editingSchedule
+    .getByLabel("Lý do thay đổi / xác nhận trùng giờ")
+    .fill("Cập nhật chủ đề cho các buổi sau");
+  await editingSchedule.getByRole("button", { name: "Xem trước", exact: true }).click();
+  const g5Preview = page.getByRole("dialog", { name: "Xác nhận thay đổi", exact: true });
+  await g5Preview.getByText("Từ buổi này trở đi", { exact: true }).waitFor();
+  for (const label of [
+    "Tôi xác nhận tiếp tục với các xung đột đã hiển thị",
+    "Tôi xác nhận thay thế các lần đã chỉnh riêng",
+  ]) {
+    const confirm = g5Preview.getByRole("checkbox", { name: label, exact: true });
+    if (await confirm.count()) await confirm.check();
+  }
+  await page.screenshot({ path: `${evidence}/g5-schedule-preview.png` });
+  await g5Preview.getByRole("button", { name: "Xác nhận lưu", exact: true }).click();
+  await g5Preview.waitFor({ state: "hidden" });
+  await calendar.getByText("Cầu nguyện và thờ phượng", { exact: true }).first().waitFor();
+  assert(true, "g5-schedule-future-change-confirmed-and-saved");
+  await page.getByRole("button", { name: "Nhập", exact: true }).click();
+  const g5Import = page.getByRole("dialog", { name: "Nhập Lịch giảng và sinh hoạt" });
+  await g5Import.getByLabel("File CSV hoặc XLSX").setInputFiles({
+    name: "lich.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(`Buổi,Bắt đầu,Kết thúc\nBuổi cầu nguyện,${sunday} 10:00,${sunday} 11:00\n`),
+  });
+  await g5Import.getByRole("button", { name: "Xem trước", exact: true }).click();
+  await g5Import.getByRole("button", { name: "Nhập 1 dòng", exact: true }).click();
+  await g5Import.getByText(/Đã lưu 1/).waitFor();
+  await g5Import.getByRole("button", { name: "Đóng", exact: true }).click();
+  await calendar
+    .getByRole("row")
+    .filter({ hasText: "Buổi cầu nguyện" })
+    .getByText("Bản nháp", { exact: true })
+    .waitFor();
+  assert(true, "g5-schedule-file-adds-one-draft");
+  const lookup = page.getByRole("searchbox", { name: "Tìm trong các sheet" });
+  await lookup.fill("Buổi cầu nguyện");
+  await page
+    .locator(".profile-workbook-search-results")
+    .getByRole("button", { name: /Buổi cầu nguyện/ })
+    .click();
+  await calendar.getByText("Buổi cầu nguyện", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Bỏ lọc bảng", exact: true }).click();
+  await page.getByRole("tab", { name: "Lịch tuần", exact: true }).click();
+  await page.getByLabel("Tuần từ Chúa nhật", { exact: true }).fill(sunday);
+  await calendar.getByText("Buổi cầu nguyện", { exact: true }).waitFor();
+  assert(true, "g5-schedule-global-search-and-week-view");
+  for (const [size, viewport] of [
+    ["desktop", { width: 1440, height: 600 }],
+    ["mobile", { width: 390, height: 844 }],
+  ] as const) {
+    await page.setViewportSize(viewport);
+    const add = await addAfterScrolling(page, `add-schedule-${size}`, assert, evidence);
+    await add.click();
+    const form = page.getByRole("dialog", { name: "Tạo lịch", exact: true });
+    const label = form.getByRole("textbox", { name: "Buổi", exact: true });
+    await label.waitFor();
+    assert(await label.isEditable(), `add-schedule-${size}-opens-editable-form`);
+    await form.getByRole("button", { name: "Đóng", exact: true }).click();
+    await form.waitFor({ state: "hidden" });
+  }
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await assertComposition(page, `g5-schedule-desktop-${theme}`, assert, evidence);
+    await page.screenshot({ path: `${evidence}/g5-schedule-desktop-${theme}.png` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const card = page
+      .locator(".profile-workbook-mobile .card")
+      .filter({ hasText: "Buổi cầu nguyện" });
+    await card.waitFor();
+    assert(
+      (await card.locator("dt").count()) === headers.length &&
+        (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)),
+      `g5-schedule-mobile-fields-${theme}`,
+    );
+    await assertComposition(page, `g5-schedule-mobile-${theme}`, assert, evidence);
+    await page.screenshot({ path: `${evidence}/g5-schedule-mobile-${theme}.png` });
+    await card.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: `${evidence}/g5-schedule-mobile-card-${theme}.png` });
+  }
   assert(errors.length === 0, "no-browser-script-errors");
   await Bun.write(
     `${evidence}/browser-results.json`,

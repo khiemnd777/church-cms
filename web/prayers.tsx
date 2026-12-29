@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PrayerCommand } from "../api/prayers/validation";
 import { ApiError } from "./api";
+import { PrayerWorkbookGrid, prayerColumns } from "./prayer-workbook-grid";
 import {
   type PrayerDetail,
   type PrayerHistoryPage,
   type PrayerPage,
   type PrayerPreview,
   type PrayerRow,
+  type PrayerWorkbookPage,
   prayerActions,
   prayerCategories,
   prayerDate,
@@ -41,6 +43,9 @@ import {
   TextInput,
   Toolbar,
 } from "./ui/components";
+import { Icon } from "./ui/icons";
+import type { WorkbookHeaderActions } from "./workbook-header";
+import { useWorkbookLayout } from "./workbook-sheet-grid";
 
 type Props = {
   realm: TenantRealm;
@@ -48,20 +53,33 @@ type Props = {
   pending: TenantIntent | null;
   onPending: (p: TenantIntent | null) => void;
   onAuthError: (e: unknown) => void;
-  otherDialog: boolean;
-  onDialog: (open: boolean) => void;
+  otherDialog?: boolean;
+  onDialog?: (open: boolean) => void;
+  onWorkbook?: () => void;
+  workbook?: {
+    initial: { id?: string; q?: string } | null;
+    render: (
+      locked: boolean,
+      actions: WorkbookHeaderActions,
+      search: ReactNode,
+      content: ReactNode,
+    ) => ReactNode;
+  };
 };
-export function PrayerFacts({ row }: { row: PrayerRow }) {
+export function PrayerFacts({ row, workbook }: { row: PrayerRow; workbook?: boolean }) {
   return (
     <KeyValueList
       items={[
-        { label: "Mã lời cầu thay", value: row.code },
-        { label: "Phạm vi", value: prayerVisibility[row.visibility] },
+        ...(workbook ? [] : [{ label: "Mã lời cầu thay", value: row.code }]),
+        { label: workbook ? "Phạm vi xem" : "Phạm vi", value: prayerVisibility[row.visibility] },
         { label: "Nội dung", value: <span className="prayer-content">{row.content}</span> },
         { label: "Danh mục", value: prayerCategories[row.category] },
-        { label: "Người gửi đã ghi", value: row.requesterSnapshot.name ?? "Chưa khai" },
+        {
+          label: "Người gửi đã ghi",
+          value: row.requesterSnapshot.name ?? (workbook ? "Chưa ghi tên" : "Chưa khai"),
+        },
         { label: "Ngày nhận", value: prayerDate(row.receivedOn) },
-        { label: "Trạng thái", value: prayerStates[row.state] },
+        { label: workbook ? "Tình trạng" : "Trạng thái", value: prayerStates[row.state] },
         { label: "Ngày đã chia sẻ", value: prayerDate(row.sharedOn) },
         { label: "Lý do kết thúc / hủy", value: row.closeReason ?? "—" },
       ]}
@@ -69,17 +87,29 @@ export function PrayerFacts({ row }: { row: PrayerRow }) {
   );
 }
 export function PrayersView(props: Props) {
+  const workbook = props.workbook;
+  const layout = useWorkbookLayout(prayerColumns, "receivedOn", "desc");
   const initial = new URLSearchParams(location.search),
-    [prayerId, setPrayerId] = useState(initial.get("prayerId") ?? ""),
+    [prayerId, setPrayerId] = useState(
+      workbook ? (workbook.initial?.id ?? "") : (initial.get("prayerId") ?? ""),
+    ),
     [filters, setFilters] = useState({
-      state: initial.get("prayerState") ?? "active",
-      category: initial.get("prayerCategory") ?? "",
-      visibility: initial.get("prayerVisibility") ?? "all",
-      q: "",
+      state: workbook
+        ? workbook.initial
+          ? "all"
+          : "active"
+        : (initial.get("prayerState") ?? "active"),
+      category: workbook ? "" : (initial.get("prayerCategory") ?? ""),
+      visibility: workbook
+        ? workbook.initial?.q
+          ? "shared"
+          : "all"
+        : (initial.get("prayerVisibility") ?? "all"),
+      q: workbook?.initial?.q ?? "",
     }),
     [applied, setApplied] = useState(filters),
     [cursor, setCursor] = useState<string | null>(null),
-    [page, setPage] = useState<PrayerPage | null>(null),
+    [page, setPage] = useState<PrayerPage | PrayerWorkbookPage | null>(null),
     [record, setRecord] = useState<PrayerDetail | null>(null),
     [history, setHistory] = useState<PrayerHistoryPage | null>(null),
     [edit, setEdit] = useState<{
@@ -95,6 +125,8 @@ export function PrayersView(props: Props) {
     [reload, setReload] = useState(0);
   const epoch = useRef(0),
     principal = useRef(""),
+    detail = useRef<HTMLDivElement>(null),
+    cursorOrder = useRef(""),
     prefix = `${props.realm === "owner" ? "owner/" : ""}churches/${props.churchId}/care/prayers`,
     ownPending = props.pending?.path === prefix || !!props.pending?.path.startsWith(`${prefix}/`);
   function purge(discard: boolean) {
@@ -103,6 +135,7 @@ export function PrayersView(props: Props) {
     setPage(null);
     setRecord(null);
     setHistory(null);
+    setDetailLoading(false);
     setEdit(null);
     setPreview(null);
     setIntent(null);
@@ -114,7 +147,7 @@ export function PrayersView(props: Props) {
         : { state: "active", category: "", visibility: "all", q: "" },
     );
     setConfirmed(false);
-    props.onDialog(false);
+    props.onDialog?.(false);
     if (discard && ownPending) props.onPending(null);
   }
   function authFailure(e: unknown) {
@@ -148,14 +181,14 @@ export function PrayersView(props: Props) {
     if (e instanceof ApiError && authErrorCodes.includes(e.code)) authFailure(e);
     else mutation.fail(e);
   }
-  const busy = loading || detailLoading || mutation.busy || !!props.pending || props.otherDialog;
+  const busy = loading || detailLoading || mutation.busy || !!props.pending || !!props.otherDialog;
   useEffect(() => {
-    props.onDialog(!!edit || !!preview);
+    props.onDialog?.(!!edit || !!preview);
   }, [!!edit, !!preview]);
   useEffect(
     () => () => {
       epoch.current++;
-      props.onDialog(false);
+      props.onDialog?.(false);
     },
     [],
   );
@@ -163,20 +196,42 @@ export function PrayersView(props: Props) {
     const u = new URL(location.href);
     for (const k of ["prayerId", "prayerState", "prayerCategory", "prayerVisibility", "prayerQ"])
       u.searchParams.delete(k);
-    if (prayerId) u.searchParams.set("prayerId", prayerId);
-    for (const [key, value] of Object.entries(applied))
-      if (value && key !== "q")
-        u.searchParams.set(`prayer${key[0]?.toUpperCase()}${key.slice(1)}`, value);
-    historyReplace(u);
-  }, [prayerId, applied]);
+    if (!workbook) {
+      if (prayerId) u.searchParams.set("prayerId", prayerId);
+      for (const [key, value] of Object.entries(applied))
+        if (value && key !== "q")
+          u.searchParams.set(`prayer${key[0]?.toUpperCase()}${key.slice(1)}`, value);
+    }
+    if (u.href !== location.href) historyReplace(u);
+  }, [prayerId, applied, !!workbook]);
+  useEffect(() => {
+    if (!workbook || filters.q === applied.q) return;
+    const timer = window.setTimeout(() => {
+      closeRecord();
+      setCursor(null);
+      setApplied(filters);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [!!workbook, filters, applied.q]);
+  const sort = workbook ? layout.view.sort : "";
+  const direction = workbook ? layout.view.direction : "";
   useEffect(() => {
     const a = new AbortController(),
       token = epoch.current;
     setLoading(true);
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(applied)) if (v) q.set(k, v);
-    if (cursor) q.set("cursor", cursor);
-    void tenantRequest<PrayerPage>(props.realm, `${prefix}?${q}`, { signal: a.signal })
+    const after = !workbook || cursorOrder.current === `${sort}:${direction}` ? cursor : null;
+    if (workbook && cursor && !after) setCursor(null);
+    if (after) q.set("cursor", after);
+    const request = workbook
+      ? tenantRequest<PrayerWorkbookPage>(props.realm, `${prefix}/workbook`, {
+          method: "POST",
+          body: { view: "sheet", ...Object.fromEntries(q), sort, direction },
+          signal: a.signal,
+        })
+      : tenantRequest<PrayerPage>(props.realm, `${prefix}?${q}`, { signal: a.signal });
+    void request
       .then((r) => {
         if (a.signal.aborted || token !== epoch.current) return;
         if (
@@ -189,7 +244,15 @@ export function PrayersView(props: Props) {
           );
         }
         principal.current = r.data.principalKey;
-        setPage(r.data);
+        setPage((old) => {
+          if (!workbook || !after || old?.principalKey !== r.data.principalKey) return r.data;
+          return {
+            ...r.data,
+            items: [
+              ...new Map([...old.items, ...r.data.items].map((row) => [row.id, row])).values(),
+            ],
+          };
+        });
         setMasked(false);
         if (new URLSearchParams(location.search).get("careSection") === "prayers")
           document.getElementById("prayers")?.scrollIntoView();
@@ -201,7 +264,7 @@ export function PrayersView(props: Props) {
         if (!a.signal.aborted) setLoading(false);
       });
     return () => a.abort();
-  }, [prefix, applied, cursor, reload]);
+  }, [prefix, applied, cursor, reload, !!workbook, sort, direction]);
   useEffect(() => {
     if (!prayerId || !page || masked) return;
     const a = new AbortController(),
@@ -222,6 +285,30 @@ export function PrayersView(props: Props) {
       });
     return () => a.abort();
   }, [prayerId, reload, page?.principalKey, masked]);
+  useEffect(() => {
+    if (workbook && record) detail.current?.scrollIntoView({ block: "start" });
+  }, [!!workbook, record?.id]);
+  function openRecord(id: string) {
+    if (busy || masked || id === prayerId) return;
+    setRecord(null);
+    setHistory(null);
+    setPrayerId(id);
+  }
+  function closeRecord() {
+    setPrayerId("");
+    setRecord(null);
+    setHistory(null);
+    setDetailLoading(false);
+  }
+  function changeFilter(key: "category" | "state" | "visibility", value: string) {
+    const next = { ...filters, [key]: value };
+    setFilters(next);
+    if (workbook) {
+      closeRecord();
+      setCursor(null);
+      setApplied(next);
+    }
+  }
   async function prepare(b: PrayerCommand) {
     if (!edit || busy) return;
     const token = epoch.current;
@@ -249,7 +336,7 @@ export function PrayersView(props: Props) {
     }
   }
   function open(action: PrayerCommand["action"]) {
-    if (busy || masked) return;
+    if (busy || masked || !page?.canManage) return;
     mutation.setError("");
     setEdit({ action, record: action === "create" ? null : record });
     setPreview(null);
@@ -287,6 +374,320 @@ export function PrayersView(props: Props) {
       </Button>
     </Feedback>
   );
+  const filterFields = (
+    <>
+      <Field label={workbook ? "Danh mục" : "Danh mục cầu thay"}>
+        <Select
+          value={filters.category}
+          disabled={busy || masked}
+          onChange={(e) => changeFilter("category", e.target.value)}
+        >
+          <option value="">Tất cả danh mục</option>
+          {Object.entries(prayerCategories).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label={workbook ? "Tình trạng" : "Trạng thái cầu thay"}>
+        <Select
+          value={filters.state}
+          disabled={busy || masked}
+          onChange={(e) => changeFilter("state", e.target.value)}
+        >
+          <option value="active">Đang theo dõi</option>
+          <option value="all">Tất cả trạng thái</option>
+          {Object.entries(prayerStates).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {page?.audience === "all" ? (
+        <Field label={workbook ? "Phạm vi xem" : "Phạm vi cầu thay"}>
+          <Select
+            value={filters.visibility}
+            disabled={busy}
+            onChange={(e) => changeFilter("visibility", e.target.value)}
+          >
+            <option value="all">Tất cả được phép xem</option>
+            <option value="shared">Chung nội bộ</option>
+            <option value="pastoral">Riêng tư · chỉ Mục sư</option>
+          </Select>
+        </Field>
+      ) : workbook ? null : (
+        <p className="muted">Chung nội bộ</p>
+      )}
+    </>
+  );
+  const detailContent = (
+    <>
+      {detailLoading && <Loading />}
+      {record && !masked && (
+        <Card>
+          <div className="care-section" ref={detail}>
+            <SectionHeader
+              title={workbook ? "Chi tiết lời cầu thay" : `Lời cầu thay ${record.code}`}
+            />
+            <PrayerFacts row={record} workbook={!!workbook} />
+            {record.source && (!record.source.available || record.source.changed) && (
+              <Feedback tone="warning">
+                Hồ sơ người gửi đã thay đổi hoặc không còn hợp lệ. Thông tin đã ghi được giữ nguyên.
+              </Feedback>
+            )}
+            {record.source?.current && record.source.changed && (
+              <details>
+                <summary>Người gửi trong hồ sơ hiện tại</summary>
+                <p>
+                  {record.source.current.fullName}
+                  {!workbook && ` · ${record.source.current.code}`}
+                </p>
+              </details>
+            )}
+            <Toolbar>
+              {page?.canManage && ["open", "shared"].includes(record.state) && (
+                <>
+                  {!record.fromPortal && (
+                    <Button disabled={busy} onClick={() => open("update")}>
+                      Sửa cầu thay
+                    </Button>
+                  )}
+                  {record.visibility === "shared" && record.state === "open" && (
+                    <Button disabled={busy} onClick={() => open("share")}>
+                      Ghi nhận đã chia sẻ
+                    </Button>
+                  )}
+                  <Button disabled={busy} onClick={() => open("close")}>
+                    Kết thúc cầu thay
+                  </Button>
+                  <Button disabled={busy} onClick={() => open("cancel")}>
+                    Hủy lời cầu thay
+                  </Button>
+                </>
+              )}
+              {page?.canManage && !record.fromPortal && (
+                <Button disabled={busy} onClick={() => open("correct")}>
+                  Đính chính cầu thay
+                </Button>
+              )}
+              <Button disabled={busy} onClick={() => void showHistory()}>
+                Lịch sử cầu thay
+              </Button>
+              <Button disabled={busy} onClick={closeRecord}>
+                Đóng chi tiết cầu thay
+              </Button>
+            </Toolbar>
+            {history && (
+              <>
+                <SectionHeader title="Lịch sử cầu thay" />
+                {history.items.map((h) => (
+                  <details key={h.id}>
+                    <summary>
+                      {new Date(h.occurredAt).toLocaleString("vi-VN", {
+                        timeZone: "Asia/Ho_Chi_Minh",
+                      })}{" "}
+                      · {prayerActions[h.event]} · {h.reason ?? "Ghi nhận"}
+                    </summary>
+                    <div className="care-section">
+                      {h.before && (
+                        <>
+                          <h4>Trước</h4>
+                          <PrayerFacts row={h.before as PrayerRow} workbook={!!workbook} />
+                        </>
+                      )}
+                      <h4>Sau</h4>
+                      <PrayerFacts row={h.after as PrayerRow} workbook={!!workbook} />
+                    </div>
+                  </details>
+                ))}
+                {history.nextCursor && (
+                  <PaginationControl
+                    loading={busy}
+                    onMore={() => void showHistory(history.nextCursor)}
+                  />
+                )}
+              </>
+            )}
+          </div>
+        </Card>
+      )}
+    </>
+  );
+  const modal = (
+    <Modal
+      open={!masked && (!!edit || !!preview)}
+      locked={mutation.busy || !!props.pending}
+      title={
+        preview ? "Xác nhận thay đổi cầu thay" : edit ? prayerActions[edit.action] : "Lời cầu thay"
+      }
+      onClose={() => {
+        if (!mutation.busy && !props.pending) {
+          setEdit(null);
+          setPreview(null);
+          setIntent(null);
+        }
+      }}
+    >
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
+      {reconcile}
+      {edit && page && (
+        <div hidden={!!preview}>
+          <PrayerForm
+            key={`${edit.action}:${edit.record?.id ?? "new"}`}
+            action={edit.action}
+            workbook={!!workbook}
+            record={edit.record}
+            audience={page.audience}
+            realm={props.realm}
+            prefix={prefix}
+            locked={busy}
+            onPreview={(b) => void prepare(b)}
+            onCancel={() => setEdit(null)}
+            onError={fail}
+          />
+        </div>
+      )}
+      {preview && intent && (
+        <div className="care-section">
+          <PrayerFacts
+            workbook={!!workbook}
+            row={{
+              ...preview.fields,
+              id: edit?.record?.id ?? "",
+              code: edit?.record?.code ?? "Cấp khi lưu",
+              version: edit?.record?.version ?? 0,
+              requesterSnapshot: preview.requesterSnapshot,
+              visibility: preview.visibility,
+              state: preview.state,
+              sharedOn: preview.sharedOn,
+              closeReason:
+                preview.action === "close" || preview.action === "cancel"
+                  ? preview.reason
+                  : (preview.before?.closeReason ?? null),
+              closedAt: null,
+              createdAt: "",
+              updatedAt: "",
+            }}
+          />
+          <Stack space="compact">
+            <p>
+              {preview.visibility === "pastoral"
+                ? "Chỉ Mục sư hợp lệ trong Hội Thánh được xem."
+                : "Owner, Mục sư và Thư ký có quyền trong Hội Thánh được xem."}{" "}
+              Phạm vi khóa sau khi lưu.
+            </p>
+            {preview.reason && <p>Lý do: {preview.reason}</p>}
+          </Stack>
+          {preview.before && (
+            <details>
+              <summary>Trước thay đổi</summary>
+              <PrayerFacts row={preview.before} workbook={!!workbook} />
+            </details>
+          )}
+          <Choice
+            label="Tôi đã kiểm tra nội dung phù hợp phạm vi xem."
+            checked={confirmed}
+            disabled={busy}
+            onChange={(e) => setConfirmed(e.target.checked)}
+          />
+          <DialogActions>
+            <Button disabled={busy} onClick={() => setPreview(null)}>
+              Quay lại sửa
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy || !confirmed}
+              onClick={() =>
+                mutation.send(
+                  `${prefix}${edit?.record ? `/${edit.record.id}` : ""}`,
+                  edit?.record ? "PATCH" : "POST",
+                  { ...intent, preview: preview.context, confirmed },
+                  edit?.record?.version,
+                )
+              }
+            >
+              Xác nhận lưu cầu thay
+            </Button>
+          </DialogActions>
+        </div>
+      )}
+    </Modal>
+  );
+  if (workbook) {
+    const locked = busy || !!edit || !!preview;
+    const search = (
+      <div className="profile-workbook-search workbook-search">
+        <Icon name="search" />
+        <TextInput
+          type="search"
+          maxLength={100}
+          aria-label="Tìm lời cầu thay"
+          placeholder="Tìm lời cầu thay…"
+          value={filters.q}
+          disabled={masked || mutation.busy || !!edit || !!preview || !!props.pending}
+          onChange={(event) => setFilters({ ...filters, q: event.target.value })}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setFilters({ ...filters, q: "" });
+          }}
+        />
+      </div>
+    );
+    return workbook.render(
+      locked,
+      {
+        add:
+          page?.canManage && !masked ? { run: () => open("create"), disabled: locked } : undefined,
+        settings: { run: layout.openSettings, disabled: locked || masked },
+      },
+      search,
+      <Stack space="content">
+        {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
+        {reconcile}
+        <Toolbar>
+          {filterFields}
+          <Button
+            disabled={locked}
+            onClick={() => {
+              setCursor(null);
+              setReload((n) => n + 1);
+            }}
+          >
+            Tải lại
+          </Button>
+        </Toolbar>
+        {detailContent}
+        {loading && <Loading />}
+        {page && !masked && (
+          <>
+            <p className="muted">{page.summary.total} lời cầu thay theo bộ lọc</p>
+            {page.items.length ? (
+              <PrayerWorkbookGrid
+                rows={page.items}
+                layout={layout}
+                locked={locked}
+                open={openRecord}
+              />
+            ) : (
+              !loading && <EmptyState message="Chưa có lời cầu thay phù hợp." />
+            )}
+            {page.nextCursor && (
+              <PaginationControl
+                loading={locked}
+                onMore={() => {
+                  cursorOrder.current = `${sort}:${direction}`;
+                  setCursor(page.nextCursor);
+                }}
+              />
+            )}
+          </>
+        )}
+        {layout.settingsDialog}
+        {modal}
+      </Stack>,
+    );
+  }
   return (
     <section id="prayers" className="care-section" aria-label="Lời cầu thay">
       <Card>
@@ -299,9 +700,13 @@ export function PrayersView(props: Props) {
             >
               Thêm lời cầu thay
             </Button>
+            {props.onWorkbook && (
+              <Button disabled={busy || masked || !page} onClick={props.onWorkbook}>
+                Mở bảng tính cầu thay
+              </Button>
+            )}
           </SectionHeader>
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
-          {mutation.notice && <Feedback tone="success">{mutation.notice}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           {reconcile}
           <Toolbar>
             <Field label="Tìm đầu nội dung / người gửi / mã">
@@ -312,50 +717,7 @@ export function PrayersView(props: Props) {
                 onChange={(e) => setFilters({ ...filters, q: e.target.value })}
               />
             </Field>
-            <Field label="Danh mục cầu thay">
-              <Select
-                value={filters.category}
-                disabled={busy || masked}
-                onChange={(e) => setFilters({ ...filters, category: e.target.value })}
-              >
-                <option value="">Tất cả danh mục</option>
-                {Object.entries(prayerCategories).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Trạng thái cầu thay">
-              <Select
-                value={filters.state}
-                disabled={busy || masked}
-                onChange={(e) => setFilters({ ...filters, state: e.target.value })}
-              >
-                <option value="active">Đang theo dõi</option>
-                <option value="all">Tất cả trạng thái</option>
-                {Object.entries(prayerStates).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            {page?.audience === "all" ? (
-              <Field label="Phạm vi cầu thay">
-                <Select
-                  value={filters.visibility}
-                  disabled={busy}
-                  onChange={(e) => setFilters({ ...filters, visibility: e.target.value })}
-                >
-                  <option value="all">Tất cả được phép xem</option>
-                  <option value="shared">Chung nội bộ</option>
-                  <option value="pastoral">Riêng tư · chỉ Mục sư</option>
-                </Select>
-              </Field>
-            ) : (
-              <p className="muted">Chung nội bộ</p>
-            )}
+            {filterFields}
             <Button
               disabled={busy || masked}
               variant="primary"
@@ -399,13 +761,13 @@ export function PrayersView(props: Props) {
                     detail: (
                       <>
                         {p.requesterSnapshot.name ?? "Chưa khai"} · {prayerDate(p.receivedOn)} ·{" "}
-                        {prayerCategories[p.category]} · {p.code}
+                        {prayerCategories[p.category]} · {"code" in p ? p.code : ""}
                       </>
                     ),
                     action: (
                       <div className="prayer-row-actions">
                         <Badge>{prayerStates[p.state]}</Badge>
-                        <Button disabled={busy} onClick={() => setPrayerId(p.id)}>
+                        <Button disabled={busy} onClick={() => openRecord(p.id)}>
                           Chi tiết cầu thay
                         </Button>
                       </div>
@@ -421,198 +783,8 @@ export function PrayersView(props: Props) {
           )}
         </div>
       </Card>
-      {detailLoading && <Loading />}
-      {record && !masked && (
-        <Card>
-          <div className="care-section">
-            <SectionHeader title={`Lời cầu thay ${record.code}`} />
-            <PrayerFacts row={record} />
-            {record.source && (!record.source.available || record.source.changed) && (
-              <Feedback tone="warning">
-                Hồ sơ người gửi đã thay đổi hoặc không còn hợp lệ. Thông tin đã ghi được giữ nguyên.
-              </Feedback>
-            )}
-            {record.source?.current && record.source.changed && (
-              <details>
-                <summary>Người gửi trong hồ sơ hiện tại</summary>
-                <p>
-                  {record.source.current.fullName} · {record.source.current.code}
-                </p>
-              </details>
-            )}
-            <Toolbar>
-              {["open", "shared"].includes(record.state) && (
-                <>
-                  {!record.fromPortal && (
-                    <Button disabled={busy} onClick={() => open("update")}>
-                      Sửa cầu thay
-                    </Button>
-                  )}
-                  {record.visibility === "shared" && record.state === "open" && (
-                    <Button disabled={busy} onClick={() => open("share")}>
-                      Ghi nhận đã chia sẻ
-                    </Button>
-                  )}
-                  <Button disabled={busy} onClick={() => open("close")}>
-                    Kết thúc cầu thay
-                  </Button>
-                  <Button disabled={busy} onClick={() => open("cancel")}>
-                    Hủy lời cầu thay
-                  </Button>
-                </>
-              )}
-              {!record.fromPortal && (
-                <Button disabled={busy} onClick={() => open("correct")}>
-                  Đính chính cầu thay
-                </Button>
-              )}
-              <Button disabled={busy} onClick={() => void showHistory()}>
-                Lịch sử cầu thay
-              </Button>
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  setPrayerId("");
-                  setRecord(null);
-                  setHistory(null);
-                }}
-              >
-                Đóng chi tiết cầu thay
-              </Button>
-            </Toolbar>
-            {history && (
-              <>
-                <SectionHeader title="Lịch sử cầu thay" />
-                {history.items.map((h) => (
-                  <details key={h.id}>
-                    <summary>
-                      {new Date(h.occurredAt).toLocaleString("vi-VN", {
-                        timeZone: "Asia/Ho_Chi_Minh",
-                      })}{" "}
-                      · {prayerActions[h.event]} · {h.reason ?? "Ghi nhận"}
-                    </summary>
-                    <div className="care-section">
-                      {h.before && (
-                        <>
-                          <h4>Trước</h4>
-                          <PrayerFacts row={h.before as PrayerRow} />
-                        </>
-                      )}
-                      <h4>Sau</h4>
-                      <PrayerFacts row={h.after as PrayerRow} />
-                    </div>
-                  </details>
-                ))}
-                {history.nextCursor && (
-                  <PaginationControl
-                    loading={busy}
-                    onMore={() => void showHistory(history.nextCursor)}
-                  />
-                )}
-              </>
-            )}
-          </div>
-        </Card>
-      )}
-      <Modal
-        open={!masked && (!!edit || !!preview)}
-        title={
-          preview
-            ? "Xác nhận thay đổi cầu thay"
-            : edit
-              ? prayerActions[edit.action]
-              : "Lời cầu thay"
-        }
-        onClose={() => {
-          if (!mutation.busy && !props.pending) {
-            setEdit(null);
-            setPreview(null);
-            setIntent(null);
-          }
-        }}
-      >
-        {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
-        {reconcile}
-        {edit && page && (
-          <div hidden={!!preview}>
-            <PrayerForm
-              key={`${edit.action}:${edit.record?.id ?? "new"}`}
-              action={edit.action}
-              record={edit.record}
-              audience={page.audience}
-              realm={props.realm}
-              prefix={prefix}
-              locked={busy}
-              onPreview={(b) => void prepare(b)}
-              onCancel={() => setEdit(null)}
-              onError={fail}
-            />
-          </div>
-        )}
-        {preview && intent && (
-          <div className="care-section">
-            <PrayerFacts
-              row={{
-                ...preview.fields,
-                id: edit?.record?.id ?? "",
-                code: edit?.record?.code ?? "Cấp khi lưu",
-                version: edit?.record?.version ?? 0,
-                requesterSnapshot: preview.requesterSnapshot,
-                visibility: preview.visibility,
-                state: preview.state,
-                sharedOn: preview.sharedOn,
-                closeReason:
-                  preview.action === "close" || preview.action === "cancel"
-                    ? preview.reason
-                    : (preview.before?.closeReason ?? null),
-                closedAt: null,
-                createdAt: "",
-                updatedAt: "",
-              }}
-            />
-            <Stack space="compact">
-              <p>
-                {preview.visibility === "pastoral"
-                  ? "Chỉ Mục sư hợp lệ trong Hội Thánh được xem."
-                  : "Owner, Mục sư và Thư ký có quyền trong Hội Thánh được xem."}{" "}
-                Phạm vi khóa sau khi lưu.
-              </p>
-              {preview.reason && <p>Lý do: {preview.reason}</p>}
-            </Stack>
-            {preview.before && (
-              <details>
-                <summary>Trước thay đổi</summary>
-                <PrayerFacts row={preview.before} />
-              </details>
-            )}
-            <Choice
-              label="Tôi đã kiểm tra nội dung phù hợp phạm vi xem."
-              checked={confirmed}
-              disabled={busy}
-              onChange={(e) => setConfirmed(e.target.checked)}
-            />
-            <DialogActions>
-              <Button disabled={busy} onClick={() => setPreview(null)}>
-                Quay lại sửa
-              </Button>
-              <Button
-                variant="primary"
-                disabled={busy || !confirmed}
-                onClick={() =>
-                  mutation.send(
-                    `${prefix}${edit?.record ? `/${edit.record.id}` : ""}`,
-                    edit?.record ? "PATCH" : "POST",
-                    { ...intent, preview: preview.context, confirmed },
-                    edit?.record?.version,
-                  )
-                }
-              >
-                Xác nhận lưu cầu thay
-              </Button>
-            </DialogActions>
-          </div>
-        )}
-      </Modal>
+      {detailContent}
+      {modal}
     </section>
   );
 }

@@ -453,9 +453,8 @@ function RitesLedger({
         className="rites-section"
       >
         {error && <Feedback tone="error">{error}</Feedback>}
-        {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
-        {mutation.notice && <Feedback>{mutation.notice}</Feedback>}
-        {(error || mutation.error) && !dialog && (
+        {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
+        {(error || mutation.inlineError) && !dialog && (
           <Button disabled={locked} onClick={() => setRefresh((n) => n + 1)}>
             Tải lại sổ
           </Button>
@@ -755,7 +754,7 @@ function RitesLedger({
         >
           {pendingFeedback}
           {error && <Feedback tone="error">{error}</Feedback>}
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           {dialog === "form" && (
             <>
               <div hidden={!!preview}>

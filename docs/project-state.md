@@ -4,7 +4,45 @@
 
 Đã triển khai và chờ Khiêm nghiệm thu. [Quy tắc Retro](../AGENTS.md#bài-học-triển-khai--retro) yêu cầu agent tra [mục lục](retro/README.md) đầu task, đưa note liên quan vào tiêu chí kiểm tra và báo kết quả ở bàn giao. Note đầu tiên là [RETRO-WORKBOOK-001](retro/workbook-inline-editor.md). Skill `retro` và bản mirror khớp nhau. Đã kiểm liên kết và rà ba tình huống từ mã nguồn hướng dẫn. Kiểm tra manifest còn hai hash lệch có sẵn ở `.gitignore` và `README.md`. Chưa xác minh discovery và hành vi tự nạp trong phiên Codex mới vì lần kiểm CLI bị giới hạn quyền chạy local.
 
+[RETRO-WORKBOOK-002](retro/workbook-columns-church-language.md) áp dụng cho bản phác và phần triển khai mở rộng Bảng tính. G4 và G5 dùng tên người dùng nhận biết để hiển thị, giữ mã nội bộ trong dữ liệu và rà nhãn theo cách gọi của Hội Thánh.
+
+<a id="ui-feedback-01"></a>
+
+## UI-FEEDBACK-01 — Popup kết quả thao tác
+
+**Đã chỉnh vị trí desktop theo phản hồi của Khiêm.** Popup vẫn căn phải và nằm cách mép dưới thanh đầu **10 px**. Khi popup đang hiện, nút **Thêm dòng** vẫn bấm được. Kiểm local với dữ liệu tổng hợp đạt 2.558 kiểm tra Firefox trong bốn bộ chuẩn UI, Thuộc viên/Bảng tính, Lịch giảng và Đề xuất chi. Đã kiểm mốc 900/901 px, màn mobile, cuộn, hộp thoại và luồng thông báo liên tiếp. Theo `RETRO-WORKBOOK-001`, thanh đầu và các hàng đo được lệch **0 px**. Typecheck, lint, build, build trang mẫu, `ui:check` và `git diff --check` đạt. Chờ nghiệm thu. Chưa deploy. [Ảnh desktop](../output/ui-feedback-01/desktop-below-header/members/popup-workbook-desktop-light.png) · [Bằng chứng Firefox](../output/ui-feedback-01/desktop-below-header/members/browser-results.json) · [Hồ sơ chỉnh vị trí](engineering/skill-usage/records/UI-FEEDBACK-01/implementation-3.json).
+
+**Khiêm đã duyệt prototype r1 và cho triển khai local theo kế hoạch UI-FEEDBACK-01.** Bản mẫu HTML đạt bốn ca desktop/mobile × sáng/tối. Phép đo theo `RETRO-WORKBOOK-001` cho độ lệch 0 px và khoảng cách từ thanh thao tác đến bảng 18 px trên prototype. Nhãn cột và dòng dùng thuật ngữ Hội Thánh theo `RETRO-WORKBOOK-002`.
+
+**Bằng chứng vòng tích hợp đầu với dữ liệu tổng hợp.** Popup dùng chung hiện một kết quả ở góc trên bên phải. Thành công tự đóng sau 5 giây, lỗi đợi đóng. Lỗi tại trường hoặc ô, lỗi tải và trạng thái đối soát tiếp tục hiển thị tại ngữ cảnh xử lý.
+
+- Typecheck, lint, build ứng dụng, build trang mẫu, `ui:check` và `git diff --check` đạt. Hồi quy 42 tệp có 521 test đạt, 1 test P7.2 TTL/backup được bỏ qua theo điều kiện, 0 lỗi. Đợt cuối dùng CA kiểm thử tạm vì chứng chỉ local cũ đã hết hạn. [Log hồi quy](../output/ui-feedback-01/test-final.log).
+- Firefox đạt 3.949 kiểm tra trong 7 bộ chuẩn UI, Thuộc viên/Bảng tính, Tài khoản/Cổng tín hữu, Chương trình ban, Lịch giảng, Đề xuất chi và Thu/dâng hiến. Đã kiểm việc chuyển giữa hộp thoại, chỉ một popup khi có nhiều kết quả, cuộn, tự đóng, và bố cục sáng/tối. Theo `RETRO-WORKBOOK-001`, thanh đầu và các hàng đo được lệch 0 px khi popup hiện hoặc đóng. Ca Gia đình trong Bảng tính đạt với nhãn đã duyệt theo `RETRO-WORKBOOK-002`. [Số đo và ảnh](../output/ui-feedback-01/members/browser-results.json).
+- Bộ Firefox P2.3 Gia đình cũ dừng khi tìm tiêu đề `Gia đình GD-…`, vì màn hiện dùng tên gia đình. Ảnh desktop cho thấy popup có thể che tạm nút **Thêm dòng** ở góc phải khi nổi trên thanh đầu. Thiết bị thật và Safari `NOT_RUN`. Đã dọn container và volume dữ liệu tổng hợp do task tạo. Chưa deploy. [Bằng chứng bộ P2.3](../output/ui-feedback-01/families/browser-failure.json).
+
+[Kế hoạch](project-plan.md#ui-feedback-01) · [Hồ sơ prototype](engineering/skill-usage/records/UI-FEEDBACK-01/prototype-1.json) · [Triển khai local](engineering/skill-usage/records/UI-FEEDBACK-01/implementation-2.json).
+
+## Chuyển Church CMS sang phiên bản Excel-like
+
+**Gói 1 · Điểm vào Excel-like đã bàn giao local, chờ Khiêm nghiệm thu.** Owner có đúng một Hội Thánh đang hoạt động vào thẳng Excel-like. Owner có nhiều Hội Thánh đang hoạt động đến màn chọn. Khi chưa có Hội Thánh đang hoạt động, Owner đến màn quản trị. Các tài khoản nghiệp vụ mở mục theo quyền và Tín hữu tới khu vực cá nhân. Bản review chạy trên localhost và đã xác minh tự mở Excel-like của Hội Thánh đang hoạt động trong phiên Owner.
+
+- Firefox đạt 75 kiểm tra, gồm hai luồng Owner, xác thực lại, tải lại khi danh sách lỗi, từ chối sai Hội Thánh, năm vai trò Hội Thánh và bố cục sáng/tối ở 1440, 901, 900 và 390 px. `RETRO-WORKBOOK-002` đã đối chiếu tên hiển thị trong danh sách chọn trên desktop/mobile. [Kết quả Firefox](../output/excel-like-entry/browser-results.json) · [Số đo](../output/excel-like-entry/composition-geometry.json) · [Ảnh màn chọn](../output/excel-like-entry/owner-choose-church-1440-light.png).
+- Bốn tệp hồi quy Owner, Accounts, Tenancy và Excel-like đạt 75 bài, 0 lỗi. Typecheck, lint, `ui:check`, build thường và build review đạt. Lint còn 10 cảnh báo CSS dùng chung đã có. Safari và thiết bị thật `NOT_RUN`. [Hồi quy](../output/excel-like-entry/integration-exact.log) · [Hồ sơ skill](engineering/skill-usage/records/CHURCH-EXCEL-LIKE-ENTRY/implementation-1.json).
+- Chạy `bun run build --mode excel-like-review` để nạp lại chế độ review lên server local. Kiểm Firefox với `bash scripts/browser-check.sh browser-excel-like-entry.ts`. Gói 2 chờ được mở sau nghiệm thu gói 1. Gói 3 phụ thuộc gói 2. [Kế hoạch chuyển phiên bản](project-plan.md#chuyển-church-cms-sang-phiên-bản-excel-like).
+
 ## Bảng tính Church CMS
+
+**12 sheet đã nghiệm thu local** qua G1-r3 đến G7. Khiêm ghi nhận **7 phân hệ để làm sau**. [Các gói Done](project-plan.md#roadmap-bảng-tính-church-cms) · [Backlog mở rộng Bảng tính](project-plan.md#backlog-mở-rộng-bảng-tính).
+
+**G7 · Tài chính** đã được Khiêm nghiệm thu local. Phiếu thu 100 dòng lưu đúng 1.000.099 ₫. Firefox đo 0 lần React commit khi gõ ở 1440 px và 390 px. 40 kiểm tra G7, 1.315 kiểm tra hồi quy trình duyệt tài chính và 523 bài kiểm thử Bun đạt. Một bài P7.2 bỏ qua theo điều kiện. CSV/XLSX ngoài gói. [Bằng chứng G7](tasks/CHURCH-WORKBOOK.md#g7--tài-chính) · [Hồ sơ bàn giao](engineering/skill-usage/records/CHURCH-WORKBOOK/implementation-17.json) · [Nghiệm thu](engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-10.json).
+
+**G6 · Cầu thay** đã được Khiêm nghiệm thu local với dữ liệu tổng hợp. Giữ quyền xem lời riêng của Mục sư cùng Hội Thánh. CSV/XLSX ngoài phạm vi. Hồi quy đạt 522 bài, 0 lỗi và một bài P7.2 bỏ qua theo điều kiện. Playwright đạt 823 kiểm tra Cầu thay và 1.824 kiểm tra hồi quy Bảng tính, Lịch và Chương trình. [Phạm vi và bằng chứng G6](tasks/CHURCH-WORKBOOK.md#g6--cầu-thay) · [Nghiệm thu](engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-9.json).
+
+**G5 · Lịch giảng và sinh hoạt, Chương trình ban** đã được Khiêm nghiệm thu local với dữ liệu tổng hợp. Hồi quy đạt 521 bài, 0 lỗi và một bài P7.2 bỏ qua theo điều kiện. [Phạm vi và bằng chứng G5](tasks/CHURCH-WORKBOOK.md#g5--lịch-giảng-và-sinh-hoạt-chương-trình-ban) · [Nghiệm thu](engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-7.json).
+
+**Thêm dòng ở thanh đầu** đã được nghiệm thu cùng G5. Playwright đạt 825 kiểm tra Bảng tính, 587 kiểm tra Lịch và 396 kiểm tra Chương trình. Đã kiểm vị trí nút khi cuộn trên desktop và mobile, quyền thêm và lưu tiết mục sau khi thêm. [Bằng chứng](tasks/CHURCH-WORKBOOK.md#thanh-đầu-dùng-chung-và-nút-thêm-dòng) · [Nghiệm thu](engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-8.json).
+
+**G4 · Gia đình** đã được Khiêm nghiệm thu với bằng chứng local và dữ liệu tổng hợp. Hồi quy đạt 519 bài, một bài P7.2 bỏ qua theo điều kiện và không có lỗi. Firefox đạt 821 kiểm tra. [Phạm vi và bằng chứng G4](tasks/CHURCH-WORKBOOK.md#g4--gia-đình) · [Nghiệm thu](engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-6.json).
 
 **Đã chốt cả ba gói G1-r3, G2 và G3 trong phạm vi local với dữ liệu tổng hợp.** Phát hành được quyết định riêng.
 

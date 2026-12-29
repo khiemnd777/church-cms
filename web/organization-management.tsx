@@ -32,6 +32,7 @@ import {
   TextArea,
   TextInput,
   Toolbar,
+  useActionFeedback,
 } from "./ui/components";
 import "./organization-management.css";
 interface Context {
@@ -66,6 +67,7 @@ export function OrganizationManagement({
   onBack,
 }: Props) {
   const base = organizationPath(realm, churchId);
+  const publish = useActionFeedback();
   const [value, setValue] = useState<SettingsReply | null>(null),
     [ctx, setCtx] = useState<Context | null>(null),
     [unitType, setUnitType] = useState<SettingsDto["unitType"]>("area"),
@@ -86,10 +88,8 @@ export function OrganizationManagement({
   const {
     busy,
     setBusy,
-    error,
+    inlineError,
     setError,
-    notice,
-    setNotice,
     fields,
     setFields,
     fail,
@@ -171,7 +171,6 @@ export function OrganizationManagement({
     setBusy(true);
     setError("");
     setFields({});
-    setNotice("");
     try {
       const r = await organizationRequest<UnitDto>(realm, `${base}/units/${unit.id}`);
       setForm({ kind: unit.kind as "area" | "service_ministry", unit: r.data, status });
@@ -198,8 +197,7 @@ export function OrganizationManagement({
           ← Chi tiết Hội Thánh
         </Button>
       )}
-      {error && <Feedback tone="error">{error}</Feedback>}
-      {notice && <Feedback>{notice}</Feedback>}
+      {inlineError && <Feedback tone="error">{inlineError}</Feedback>}
       {currentPending && (
         <Card spacing="content">
           <SectionHeader title="Thao tác chưa được đối soát" />
@@ -222,7 +220,7 @@ export function OrganizationManagement({
           </DialogActions>
         </Card>
       )}
-      {!value && !error && <Loading />}
+      {!value && !inlineError && <Loading />}
       {!value && !busy && (
         <Button disabled={!!pending} onClick={() => setRefresh((v) => v + 1)}>
           Tải lại
@@ -383,7 +381,7 @@ export function OrganizationManagement({
               />
             </Field>
           )}
-          {error && <Feedback tone="error">{error}</Feedback>}
+          {inlineError && <Feedback tone="error">{inlineError}</Feedback>}
           {currentPending && <Feedback tone="warning">Thao tác chưa được đối soát.</Feedback>}
           <DialogActions>
             {!currentPending && (
@@ -407,7 +405,7 @@ export function OrganizationManagement({
                   : "Lưu"}
               </Button>
             )}
-            {!currentPending && form?.unit && error && (
+            {!currentPending && form?.unit && inlineError && (
               <Button
                 disabled={busy}
                 onClick={() => {
@@ -442,7 +440,7 @@ export function OrganizationManagement({
               onPending(null);
               setForm(null);
               setReconcile(false);
-              setNotice("Kiểm tra dữ liệu hiện tại trước thao tác mới.");
+              publish("warning", "Kiểm tra dữ liệu hiện tại trước thao tác mới.");
               setRefresh((v) => v + 1);
             }}
           >

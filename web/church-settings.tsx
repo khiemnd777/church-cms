@@ -30,6 +30,7 @@ export function ChurchSettingsView(props: {
   onTitle: (title: string, context?: string) => void;
   onChurch?: (c: ChurchRef) => void;
   onBack?: () => void;
+  onWorkbook?: () => void;
 }) {
   const [ctx, setCtx] = useState<SettingsContext | null>(null),
     [error, setError] = useState(""),
@@ -71,7 +72,14 @@ export function ChurchSettingsView(props: {
       {!ctx && !error && <Loading />}
       {ctx?.capabilities.includes("organization:read") && <OrganizationManagement {...props} />}
       {ctx && props.realm === "church" && ctx.capabilities.includes("finance:funds:read") && (
-        <FinanceConfiguration {...props} context={ctx} />
+        <>
+          {props.onWorkbook && (
+            <Button disabled={!!props.pending} onClick={props.onWorkbook}>
+              Mở Bảng tính tài chính
+            </Button>
+          )}
+          <FinanceConfiguration {...props} context={ctx} />
+        </>
       )}
       {ctx &&
         !ctx.capabilities.includes("organization:read") &&

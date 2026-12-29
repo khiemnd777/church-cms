@@ -15,6 +15,7 @@ import {
   settingsDto,
 } from "./models";
 import { fundInput, fundStatusInput, normalizeFundName, settingsInput } from "./validation";
+import { workbookQuery } from "./workbook-query";
 
 export class Finance {
   constructor(
@@ -223,7 +224,7 @@ export class Finance {
   async list(g: FinanceGrant, q: URLSearchParams) {
     this.requireRead(g);
     const query = new TenantQueries(this.key, this.now, "finance-funds");
-    query.allow(q, ["q", "status", "limit", "cursor"]);
+    query.allow(q, ["q", "match", "direction", "status", "limit", "cursor"]);
     const name = normalizeFundName(q.get("q") ?? "").toLowerCase(),
       status = q.get("status") ?? "active";
     requireCondition(
@@ -231,27 +232,34 @@ export class Finance {
       400,
       "INVALID_REQUEST",
     );
-    const limit = query.limit(q),
-      context = query.context(g, "funds", [name, status]),
+    const workbook = workbookQuery(q),
+      direction = q.has("direction") ? workbook.sort : 1,
+      comparison = direction === 1 ? "$gt" : "$lt",
+      limit = query.limit(q),
+      context = query.context(g, "funds", [name, status, workbook.text, direction]),
       after = q.has("cursor") ? query.decode(q.get("cursor") as string, context) : null;
     return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
       await g.fence(tx);
       const filter: Filter<Fund> = {
         churchId: g.churchId,
         ...(status !== "all" ? { status: status as Fund["status"] } : {}),
-        ...(name ? { nameKey: { $regex: `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` } } : {}),
+        ...(workbook.text
+          ? { name: workbook.regex }
+          : name
+            ? { nameKey: { $regex: `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` } }
+            : {}),
         ...(after
           ? {
               $or: [
-                { nameKey: { $gt: after.key } },
-                { nameKey: after.key, _id: { $gt: objectId(after.id) } },
+                { nameKey: { [comparison]: after.key } },
+                { nameKey: after.key, _id: { [comparison]: objectId(after.id) } },
               ],
             }
           : {}),
       };
       const rows = await this.funds
         .find(filter, { session: tx, maxTimeMS: 3000 })
-        .sort({ nameKey: 1, _id: 1 })
+        .sort({ nameKey: direction, _id: direction })
         .limit(limit + 1)
         .toArray();
       const more = rows.length > limit;

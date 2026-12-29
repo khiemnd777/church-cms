@@ -41,6 +41,7 @@ import {
   TableFrame,
   TextInput,
   Toolbar,
+  useActionFeedback,
 } from "./ui/components";
 import "./families-management.css";
 interface Context {
@@ -58,6 +59,7 @@ interface Props {
   onChurch?: (c: ChurchRef) => void;
   onBack?: () => void;
   onMember: (id: string) => void;
+  onWorkbook: () => void;
   initialFamilyId?: string | null;
 }
 interface PreviewDraft {
@@ -77,9 +79,11 @@ export function FamiliesManagement({
   onChurch,
   onBack,
   onMember,
+  onWorkbook,
   initialFamilyId,
 }: Props) {
   const base = `${realm === "owner" ? "owner/" : ""}churches/${churchId}`;
+  const publish = useActionFeedback();
   const [ctx, setCtx] = useState<Context | null>(null),
     [options, setOptions] = useState<MemberOptions | null>(null),
     [units, setUnits] = useState<UnitDto[]>([]),
@@ -134,7 +138,7 @@ export function FamiliesManagement({
       void open(r.family.id);
     },
   });
-  const { busy, error, notice, fail, setError, setNotice } = mutation,
+  const { busy, inlineError, fail, setError } = mutation,
     locked = busy || previewBusy || !!pending;
   const unitLabel =
     options?.settings?.unitType === "custom"
@@ -390,10 +394,9 @@ export function FamiliesManagement({
           ← Chi tiết Hội Thánh
         </Button>
       )}
-      {error && <Feedback tone="error">{error}</Feedback>}
-      {notice && <Feedback>{notice}</Feedback>}
+      {inlineError && <Feedback tone="error">{inlineError}</Feedback>}
       {pending && !form && !action && !preview && <Card>{pendingControls}</Card>}
-      {!ctx && !error && <Loading />}
+      {!ctx && !inlineError && <Loading />}
       {ctx && (
         <div className="family-section">
           <Card spacing="content">
@@ -412,6 +415,9 @@ export function FamiliesManagement({
               )}
             </SectionHeader>
             <Toolbar>
+              <Button disabled={locked} onClick={onWorkbook}>
+                Mở bảng tính
+              </Button>
               <form
                 className="family-search"
                 onSubmit={(e) => {
@@ -419,7 +425,7 @@ export function FamiliesManagement({
                   if (!locked) setQuery(search);
                 }}
               >
-                <Field label="Tìm mã hộ, tên hộ hoặc thành viên">
+                <Field label="Tìm tên gia đình hoặc thành viên">
                   <TextInput
                     maxLength={100}
                     disabled={locked}
@@ -443,7 +449,7 @@ export function FamiliesManagement({
                     ))}
                 </Select>
               </Field>
-              <Field label="Trạng thái hộ">
+              <Field label="Tình trạng gia đình">
                 <Select
                   disabled={locked}
                   value={status}
@@ -451,7 +457,7 @@ export function FamiliesManagement({
                 >
                   <option value="active">Đang dùng</option>
                   <option value="merged">Đã gộp</option>
-                  <option value="all">Tất cả hộ</option>
+                  <option value="all">Tất cả gia đình</option>
                 </Select>
               </Field>
             </Toolbar>
@@ -475,11 +481,10 @@ export function FamiliesManagement({
           <div className="grid g3">
             {page?.items.map((f) => (
               <Card key={f.id} className="family-card">
-                <SectionHeader title={f.code}>
+                <SectionHeader title={f.name ?? "Gia đình chưa đặt tên"}>
                   <Badge>{f.areaName ?? "Chưa phân khu vực"}</Badge>
                 </SectionHeader>
                 <div className="family-section">
-                  {f.name && <strong>{f.name}</strong>}
                   <p className="small muted">
                     Từ {f.sinceYear ?? "—"} · {f.count ?? 0} hồ sơ
                   </p>
@@ -508,7 +513,7 @@ export function FamiliesManagement({
                       </Button>
                     )}
                     <Button disabled={locked} onClick={() => void open(f.id)}>
-                      Chi tiết {f.code}
+                      Mở gia đình
                     </Button>
                   </div>
                 </div>
@@ -518,7 +523,7 @@ export function FamiliesManagement({
           {page?.nextCursor && (
             <PaginationControl loading={more || locked} onMore={() => void moreCards()} />
           )}{" "}
-          {error && !loading && (
+          {inlineError && !loading && (
             <Button disabled={locked} onClick={() => setRefresh((v) => v + 1)}>
               Tải lại danh sách
             </Button>
@@ -527,7 +532,7 @@ export function FamiliesManagement({
       )}
       <Drawer
         open={!!selected}
-        title={selected ? `Gia đình ${selected.code}` : "Gia đình"}
+        title={selected ? (selected.name ?? "Gia đình chưa đặt tên") : "Gia đình"}
         locked={locked}
         onClose={() => {
           detailGeneration.current++;
@@ -550,20 +555,20 @@ export function FamiliesManagement({
                 { label: "Sinh hoạt từ năm", value: selected.sinceYear ?? "Chưa rõ" },
                 { label: "Ghi chú", value: selected.notes ?? "—" },
                 {
-                  label: "Trạng thái hộ",
+                  label: "Tình trạng gia đình",
                   value: selected.status === "merged" ? "Đã gộp" : "Đang dùng",
                 },
               ]}
             />
             {selected.mergedInto && (
               <Feedback tone="warning">
-                Hộ đã gộp vào {selected.mergedInto.code}.{" "}
+                Gia đình này đã được gộp.{" "}
                 <Button
                   variant="link"
                   disabled={locked}
                   onClick={() => void open(selected.mergedInto?.id as string)}
                 >
-                  Xem hộ đích
+                  Mở gia đình đã nhận thành viên
                 </Button>
               </Feedback>
             )}
@@ -577,7 +582,7 @@ export function FamiliesManagement({
                     setError("");
                   }}
                 >
-                  Sửa hộ
+                  Sửa gia đình
                 </Button>
                 {(["transfer", "split", "merge"] as const).map((kind) => (
                   <Button
@@ -608,13 +613,13 @@ export function FamiliesManagement({
                 <Badge>{participationLabels[m.participation]}</Badge>
               </div>
             ))}
-            {people?.items.length === 0 && <p className="muted">Chưa có thành viên trong hộ.</p>}
+            {people?.items.length === 0 && <p className="muted">Chưa có thành viên.</p>}
             {people?.nextCursor && (
               <PaginationControl loading={locked || detailBusy} onMore={() => void morePeople()} />
             )}
             {detailBusy && <Loading />}
             <Button disabled={locked || detailBusy} onClick={() => void loadHistory()}>
-              Lịch sử và liên kết hộ
+              Lịch sử gia đình
             </Button>
             {history?.items.map((h) => (
               <div className="family-history-item" key={h.id}>
@@ -639,10 +644,28 @@ export function FamiliesManagement({
                 )}
                 {h.changes.slice(0, expanded.includes(h.id) ? 100 : 5).map((c) => (
                   <p key={c.id} className="small">
-                    {c.fullName ?? "Thành viên"}:{" "}
-                    {c.fromFamilyId !== c.toFamilyId
-                      ? ` · ${c.fromCode ?? "Hộ nguồn"} → ${c.toCode ?? "Hộ đích"}`
-                      : ""}
+                    {c.fullName ?? "Thành viên"}
+                    {c.fromFamilyId !== c.toFamilyId && (
+                      <>
+                        {" "}
+                        ·{" "}
+                        {historyFamilyName(
+                          h,
+                          c.fromFamilyId,
+                          selected.name,
+                          selected.id,
+                          "Gia đình trước",
+                        )}
+                        {" → "}
+                        {historyFamilyName(
+                          h,
+                          c.toFamilyId,
+                          selected.name,
+                          selected.id,
+                          "Gia đình nhận thành viên",
+                        )}
+                      </>
+                    )}
                   </p>
                 ))}
                 {h.changes.length > 5 && (
@@ -665,7 +688,7 @@ export function FamiliesManagement({
                     key={f.id}
                     onClick={() => void open(f.id)}
                   >
-                    {f.code}
+                    {f.name ?? "Gia đình chưa đặt tên"}
                   </Button>
                 ))}
               </div>
@@ -681,7 +704,7 @@ export function FamiliesManagement({
       </Drawer>
       <Modal
         open={!!form}
-        title={form === "new" ? "Thêm gia đình" : "Sửa hộ"}
+        title={form === "new" ? "Thêm gia đình" : "Sửa gia đình"}
         locked={locked}
         onClose={() => setForm(null)}
       >
@@ -693,7 +716,7 @@ export function FamiliesManagement({
             unitLabel={unitLabel}
             today={options.asOfDate}
             locked={locked}
-            error={error}
+            error={inlineError}
             onSubmit={submitMeta}
             onClose={() => setForm(null)}
             onReload={() => void reloadForm()}
@@ -718,7 +741,7 @@ export function FamiliesManagement({
             unitLabel={unitLabel}
             today={options.asOfDate}
             locked={locked}
-            error={error}
+            error={inlineError}
             onError={fail}
             onPreview={(c) => void showPreview(c)}
             onClose={() => setAction(null)}
@@ -736,17 +759,16 @@ export function FamiliesManagement({
         {preview && (
           <div className="family-section">
             <Stack space="compact">
+              <p>Hội Thánh {ctx?.church.name}</p>
               <p>
-                Hội Thánh {ctx?.church.name} · {ctx?.church.code}
-              </p>
-              <p>
-                Hộ nguồn: <strong>{preview.data.source.code}</strong> ·{" "}
+                Gia đình hiện tại: <strong>{preview.data.source.name ?? "Chưa đặt tên"}</strong> ·{" "}
                 {preview.data.source.areaName ?? "Chưa phân khu vực"}
               </p>
             </Stack>
             {preview.data.target && (
               <p>
-                Hộ đích: <strong>{preview.data.target.code}</strong> ·{" "}
+                Gia đình nhận thành viên:{" "}
+                <strong>{preview.data.target.name ?? "Chưa đặt tên"}</strong> ·{" "}
                 {preview.data.target.areaName ?? "Chưa phân khu vực"}
               </p>
             )}
@@ -771,14 +793,18 @@ export function FamiliesManagement({
                     <thead>
                       <tr>
                         <th>Thành viên</th>
-                        <th>Thay đổi hộ</th>
+                        <th>Thay đổi gia đình</th>
                       </tr>
                     </thead>
                     <tbody>
                       {preview.data.changes.map((m) => (
                         <tr key={m.id}>
                           <td>{m.fullName}</td>
-                          <td>{m.fromFamilyId !== m.toFamilyId ? "Sang hộ đích" : "Giữ hộ"}</td>
+                          <td>
+                            {m.fromFamilyId !== m.toFamilyId
+                              ? "Chuyển gia đình"
+                              : "Giữ gia đình hiện tại"}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -788,10 +814,11 @@ export function FamiliesManagement({
             )}
             {preview.data.kind === "merge" && (
               <Feedback tone="warning">
-                Chuyển toàn bộ hồ sơ, gồm chuyển đi/qua đời. Hộ nguồn giữ mã và liên kết để tra cứu.
+                Chuyển toàn bộ hồ sơ, kể cả người đã chuyển đi hoặc qua đời. Lịch sử của gia đình
+                vẫn có thể xem lại.
               </Feedback>
             )}
-            {error && <Feedback tone="error">{error}</Feedback>}
+            {inlineError && <Feedback tone="error">{inlineError}</Feedback>}
             {pending ? (
               pendingControls
             ) : (
@@ -820,8 +847,8 @@ export function FamiliesManagement({
         onClose={() => setReconcile(false)}
       >
         <p>
-          Đối soát cả hộ đang dùng và đã gộp trước ý định mới. Chưa xác định kết quả không có nghĩa
-          thao tác thất bại.
+          Kiểm tra cả gia đình đang dùng và đã gộp trước khi thao tác lại. Chưa xác định kết quả
+          không có nghĩa thao tác thất bại.
         </p>
         <DialogActions>
           <Button onClick={() => setReconcile(false)}>Quay lại</Button>
@@ -835,7 +862,7 @@ export function FamiliesManagement({
               setSelected(null);
               setStatus("all");
               setRefresh((v) => v + 1);
-              setNotice("Đối soát dữ liệu hiện tại trước thao tác mới.");
+              publish("warning", "Đối soát dữ liệu hiện tại trước thao tác mới.");
             }}
           >
             Về danh sách để đối soát
@@ -845,13 +872,26 @@ export function FamiliesManagement({
     </>
   );
 }
+function historyFamilyName(
+  history: FamilyHistory["items"][number],
+  id: string | null,
+  currentName: string | null,
+  currentId: string,
+  fallback: string,
+) {
+  if (!id) return "Chưa có gia đình";
+  return (
+    (id === currentId ? currentName : history.related.find((family) => family.id === id)?.name) ??
+    fallback
+  );
+}
 function familyHistoryChanges(h: FamilyHistory["items"][number]) {
   const labels: Record<string, string> = {
     name: "Tên gia đình",
     address: "Địa chỉ",
     notes: "Ghi chú",
     sinceYear: "Sinh hoạt từ năm",
-    status: "Trạng thái hộ",
+    status: "Tình trạng gia đình",
   };
   return Object.entries(labels).flatMap(([key, label]) => {
     const before = h.before?.[key],

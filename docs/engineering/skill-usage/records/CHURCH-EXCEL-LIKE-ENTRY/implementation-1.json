@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-EXCEL-LIKE-ENTRY/goi-1-diem-vao/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-EXCEL-LIKE-ENTRY",
+  "scope_id": "goi-1-diem-vao",
+  "recorded_at": "2026-12-29T23:11:38+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Điểm vào Excel-like sau đăng nhập cho Owner, tài khoản nghiệp vụ Hội Thánh và Tín hữu.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt triển khai gói 1 và xác nhận quy tắc Owner có một hoặc nhiều Hội Thánh đang hoạt động.",
+    "scope": "Bản review local với dữ liệu tổng hợp và luồng đăng nhập, chọn Hội Thánh, xử lý phiên. Gói 2 và 3 chưa mở."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Nối điểm vào theo quyền, dựng màn chọn Hội Thánh và kiểm Firefox trên desktop, mobile, sáng và tối.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill được dùng trong gói 1."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_FIREFOX",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Gói 1 bật luồng mới trong chế độ build review local.",
+      "Safari và thiết bị thật NOT_RUN."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho gói 1."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho gói 1."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho gói 1."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho gói 1."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho gói 1."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho gói 1."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho gói 1."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho gói 1."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho gói 1."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-plan.md#chuyển-church-cms-sang-phiên-bản-excel-like",
+    "docs/project-state.md#chuyển-church-cms-sang-phiên-bản-excel-like",
+    "output/excel-like-entry/browser-results.json",
+    "output/excel-like-entry/composition-geometry.json",
+    "output/excel-like-entry/integration-exact.log"
+  ]
+}

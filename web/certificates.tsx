@@ -374,7 +374,6 @@ export function CertificatesView({
       {loading && <Loading />}
       {error && !dialog && <Feedback tone="error">{error}</Feedback>}
       {!dialog && recovery}
-      {mutation.notice && !dialog && <Feedback>{mutation.notice}</Feedback>}
       <div className="certificates-catalog">
         {catalog.map((c) => (
           <CertificateTile
@@ -492,7 +491,7 @@ export function CertificatesView({
           {error && <Feedback tone="error">{error}</Feedback>}
           {preparing && <Loading>Đang tạo bản xem trước DOCX/PDF…</Loading>}
           {downloading && <Loading>Đang tải file…</Loading>}
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           {recovery}
           {(dialog === "draft" || dialog === "preview") && (
             <div hidden={dialog === "preview"}>

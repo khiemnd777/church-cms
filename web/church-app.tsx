@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { OverviewTarget } from "../api/overview/contracts";
 import { churchPage, churchPagePath, isChurchSection } from "../api/tenancy/church-routes";
 import { AccessContextView } from "./access-context";
@@ -7,6 +7,7 @@ import { ApiError, churchAuth, churchRequest, refreshChurchCsrf } from "./api";
 import { AttendanceView } from "./attendance";
 import { CertificatesView } from "./certificates";
 import { ChurchSettingsView } from "./church-settings";
+import { ExcelLikeBar, excelLikeReview } from "./excel-like-entry";
 import { ExpensesView } from "./expenses";
 import type { ExpenseContext } from "./expenses-api";
 import { FamiliesManagement } from "./families-management";
@@ -22,6 +23,8 @@ import { kindTabs } from "./rites-api";
 import { SchedulingView } from "./scheduling";
 import type { TenantIntent } from "./tenant-mutation";
 import {
+  ActionFeedbackMessage,
+  ActionFeedbackProvider,
   AppShell,
   AuthCard,
   Button,
@@ -29,6 +32,7 @@ import {
   Field,
   Loading,
   Stack,
+  Tabs,
   TextInput,
 } from "./ui/components";
 import { VisitationView } from "./visitation";
@@ -78,6 +82,8 @@ export function ChurchApp({ code }: { code: string }) {
     [confirmation, setConfirmation] = useState(""),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
+    [actionError, setActionError] = useState(""),
+    [passwordChanged, setPasswordChanged] = useState(false),
     [fields, setFields] = useState<Record<string, string>>({}),
     [busy, setBusy] = useState(false),
     [title, setTitle] = useState("Thông tin truy cập"),
@@ -201,7 +207,9 @@ export function ChurchApp({ code }: { code: string }) {
     setTitle(name);
     setContext(ctx);
   }, []);
-  function navigate(next: Screen, selectedSection = section) {
+  function navigate(next: Screen, selectedSection = section, search = location.search) {
+    setActionError("");
+    setPasswordChanged(false);
     setPassword("");
     setConfirmation("");
     setFields({});
@@ -209,7 +217,7 @@ export function ChurchApp({ code }: { code: string }) {
     if (next === "home" || next === "reauth") {
       const path =
         portalSuffix(selectedSection) ??
-        (isChurchSection(selectedSection) ? `/${selectedSection}${location.search}` : "");
+        (isChurchSection(selectedSection) ? `/${selectedSection}${search}` : "");
       history.replaceState(null, "", `${churchPagePath(code, "")}${path}`);
     } else {
       const page = next === "change" ? "change-password" : next === "support" ? "support" : "login";
@@ -230,6 +238,17 @@ export function ChurchApp({ code }: { code: string }) {
     setError("");
     const page = churchPage(location.pathname)?.page;
     const entry = !page || page === "login" || page === "change-password";
+    if (
+      excelLikeReview &&
+      identity.sessionState === "full" &&
+      identity.role !== "member" &&
+      (entry || page === "portal") &&
+      !pendingIntent
+    ) {
+      setSection("workbook");
+      navigate("home", "workbook", identity.role === "treasurer" ? "?sheet=finance" : "");
+      return true;
+    }
     const nextSection =
       identity.role === "member"
         ? page === "portal"
@@ -247,7 +266,7 @@ export function ChurchApp({ code }: { code: string }) {
   function discardPersonalPrayerIntent() {
     setPendingIntent((intent) => (intent?.resource?.kind === "personal_prayer" ? null : intent));
   }
-  function fail(e: unknown) {
+  function fail(e: unknown, action = false) {
     if (e instanceof ApiError) {
       if (e.code === "REAUTH_REQUIRED") {
         navigate("reauth");
@@ -267,9 +286,14 @@ export function ChurchApp({ code }: { code: string }) {
         setContext("");
         navigate("login");
       }
-      setFields(e.fieldErrors ?? {});
-      setError(`${e.message}${e.retryAfter ? ` Thử lại sau ${e.retryAfter} giây.` : ""}`);
-    } else setError("Không thể hoàn tất thao tác. Vui lòng thử lại.");
+      const fieldErrors = e.fieldErrors ?? {};
+      setFields(fieldErrors);
+      const report =
+        action && e.code !== "VALIDATION_FAILED" && !Object.keys(fieldErrors).length
+          ? setActionError
+          : setError;
+      report(`${e.message}${e.retryAfter ? ` Thử lại sau ${e.retryAfter} giây.` : ""}`);
+    } else (action ? setActionError : setError)("Không thể hoàn tất thao tác. Vui lòng thử lại.");
   }
   async function load() {
     try {
@@ -352,6 +376,7 @@ export function ChurchApp({ code }: { code: string }) {
     guard.current = true;
     setBusy(true);
     setError("");
+    setActionError("");
     setFields({});
     const secret = password,
       confirm = confirmation;
@@ -390,14 +415,14 @@ export function ChurchApp({ code }: { code: string }) {
         await churchAuth("change-initial-password", { newPassword: secret, confirmation: confirm });
         setUser(null);
         navigate("login");
-        setNotice("Đã đổi mật khẩu.");
+        setPasswordChanged(true);
       } else if (screen === "reauth") {
         await refreshChurchCsrf();
         await churchAuth("reauth", { password: secret });
         await load();
       }
     } catch (error) {
-      fail(error);
+      fail(error, true);
       if (
         screen === "change" &&
         error instanceof ApiError &&
@@ -413,6 +438,7 @@ export function ChurchApp({ code }: { code: string }) {
   }
   async function logout() {
     if (guard.current || pendingIntent) return;
+    setActionError("");
     guard.current = true;
     setBusy(true);
     try {
@@ -444,7 +470,7 @@ export function ChurchApp({ code }: { code: string }) {
         setNotice("");
         setError("");
         navigate("login");
-      } else fail(e);
+      } else fail(e, true);
     } finally {
       guard.current = false;
       setBusy(false);
@@ -474,9 +500,20 @@ export function ChurchApp({ code }: { code: string }) {
   const feedback = (
     <>
       {error && <Feedback tone="error">{error}</Feedback>}
-      {notice && <Feedback>{notice}</Feedback>}
+      {notice && <Feedback tone="warning">{notice}</Feedback>}
+      <ActionFeedbackMessage tone="error" message={actionError} />
+      <ActionFeedbackMessage tone="success" message={passwordChanged ? "Đã đổi mật khẩu." : ""} />
     </>
   );
+  function withFeedback(children: ReactNode) {
+    return (
+      <ActionFeedbackProvider
+        key={`${screen}:${code}:${user?.accountId ?? ""}:${user?.version ?? ""}`}
+      >
+        {children}
+      </ActionFeedbackProvider>
+    );
+  }
   if (screen === "home" && user?.role === "member") {
     const kind =
       section === "portal-prayers"
@@ -491,7 +528,56 @@ export function ChurchApp({ code }: { code: string }) {
       pendingIntent.principalKey === portalPrincipal
         ? pendingIntent
         : null;
-    return (
+    const portal = (
+      <PortalView
+        key={`${user.accountId}:${user.churchId}:${user.version}:${kind}`}
+        churchId={user.churchId}
+        kind={kind}
+        onAuthError={fail}
+        onSupport={() => navigate("support")}
+        prayerAccess={
+          portalPrincipal
+            ? { principalKey: portalPrincipal, pending, onPending: setPendingIntent }
+            : undefined
+        }
+      />
+    );
+    if (excelLikeReview) {
+      const active = kind === "profile" ? "portal" : section;
+      return withFeedback(
+        <main className="excel-like-entry profile-workbook">
+          <ExcelLikeBar
+            title="Cổng tín hữu"
+            disabled={busy || !!pending}
+            onLogout={() => void logout()}
+            separate
+          />
+          <Stack
+            className="profile-workbook-body"
+            role="tabpanel"
+            id={`portal-panel-${active}`}
+            aria-labelledby={`portal-tab-${active}`}
+          >
+            {feedback}
+            {portal}
+          </Stack>
+          <nav className="profile-workbook-footer" aria-label="Cổng tín hữu">
+            <Tabs
+              id="portal"
+              value={active}
+              onChange={selectSection}
+              items={[
+                { id: "portal", label: "Hồ sơ", disabled: !!pending },
+                { id: "portal-rites", label: "Lễ nghi", disabled: !!pending },
+                { id: "portal-giving", label: "Dâng hiến", disabled: !!pending },
+                { id: "portal-prayers", label: "Cầu thay", disabled: !!pending },
+              ]}
+            />
+          </nav>
+        </main>,
+      );
+    }
+    return withFeedback(
       <AppShell
         title="Cổng tín hữu"
         context={user.churchCode}
@@ -531,34 +617,43 @@ export function ChurchApp({ code }: { code: string }) {
         ]}
       >
         {feedback}
-        <PortalView
-          key={`${user.accountId}:${user.churchId}:${user.version}:${kind}`}
-          churchId={user.churchId}
-          kind={kind}
-          onAuthError={fail}
-          onSupport={() => navigate("support")}
-          prayerAccess={
-            portalPrincipal
-              ? {
-                  principalKey: portalPrincipal,
-                  pending,
-                  onPending: setPendingIntent,
-                }
-              : undefined
-          }
-        />
-      </AppShell>
+        {portal}
+      </AppShell>,
     );
   }
   if (screen === "home" && user && section === "workbook") {
-    return (
+    return withFeedback(
       <ProfileWorkbook
         key={`${user.accountId}:${user.churchId}:${user.version}`}
+        initialFamilies={new URLSearchParams(location.search).get("sheet") === "families"}
+        initialLinkedSheet={new URLSearchParams(location.search).get("sheet")}
+        initialFinanceSheet={new URLSearchParams(location.search).get("financeSheet")}
+        onFinance={(sheet) =>
+          selectSection(
+            sheet === "expense-proposals" || !["pastor", "treasurer"].includes(user.role ?? "")
+              ? "expense"
+              : sheet === "funds"
+                ? "config"
+                : "giving",
+          )
+        }
         realm="church"
         churchId={user.churchId}
         pending={pendingIntent}
         onPending={setPendingIntent}
         onAuthError={fail}
+        workspace={
+          excelLikeReview
+            ? (name, locked) => (
+                <ExcelLikeBar
+                  title={name ?? "Hội Thánh"}
+                  disabled={locked || busy}
+                  onLogout={() => void logout()}
+                  error={actionError || error}
+                />
+              )
+            : undefined
+        }
         onBack={() => {
           setMemberToOpen(null);
           selectSection("members");
@@ -567,11 +662,17 @@ export function ChurchApp({ code }: { code: string }) {
           setMemberToOpen(id);
           selectSection("members", new URLSearchParams({ memberId: id }));
         }}
-      />
+        onFamily={(id) => {
+          setFamilyToOpen(id ?? null);
+          selectSection("families");
+        }}
+        onWorship={() => selectSection("worship")}
+        onPrayers={() => selectSection("care", new URLSearchParams({ careSection: "prayers" }))}
+      />,
     );
   }
   if (screen === "home" && user)
-    return (
+    return withFeedback(
       <AppShell
         title={title}
         context={context}
@@ -731,6 +832,12 @@ export function ChurchApp({ code }: { code: string }) {
             onPending={setPendingIntent}
             onAuthError={fail}
             onTitle={onTitle}
+            onWorkbook={() =>
+              selectSection(
+                "workbook",
+                new URLSearchParams({ sheet: "finance", financeSheet: "expense-proposals" }),
+              )
+            }
           />
         ) : section === "giving" ? (
           <FinanceIncomeView
@@ -741,6 +848,12 @@ export function ChurchApp({ code }: { code: string }) {
             onAuthError={fail}
             onTitle={onTitle}
             onConfig={() => selectSection("config")}
+            onWorkbook={() =>
+              selectSection(
+                "workbook",
+                new URLSearchParams({ sheet: "finance", financeSheet: "receipts" }),
+              )
+            }
           />
         ) : section === "overview" ? (
           <OverviewView
@@ -761,6 +874,9 @@ export function ChurchApp({ code }: { code: string }) {
             onPending={setPendingIntent}
             onAuthError={fail}
             onTitle={onTitle}
+            onPrayerWorkbook={() =>
+              selectSection("workbook", new URLSearchParams({ sheet: "prayers" }))
+            }
           />
         ) : section === "worship" ? (
           <SchedulingView
@@ -771,6 +887,7 @@ export function ChurchApp({ code }: { code: string }) {
             onPending={setPendingIntent}
             onAuthError={fail}
             onTitle={onTitle}
+            onWorkbook={(sheet) => selectSection("workbook", new URLSearchParams({ sheet }))}
           />
         ) : section === "forms" ? (
           <CertificatesView
@@ -838,6 +955,7 @@ export function ChurchApp({ code }: { code: string }) {
             onTitle={onTitle}
             onAuthError={fail}
             initialFamilyId={familyToOpen}
+            onWorkbook={() => selectSection("workbook", new URLSearchParams({ sheet: "families" }))}
             onMember={(id) => {
               if (!pendingIntent) {
                 setMemberToOpen(id);
@@ -883,6 +1001,12 @@ export function ChurchApp({ code }: { code: string }) {
             onPending={setPendingIntent}
             onTitle={onTitle}
             onAuthError={fail}
+            onWorkbook={() =>
+              selectSection(
+                "workbook",
+                new URLSearchParams({ sheet: "finance", financeSheet: "funds" }),
+              )
+            }
           />
         ) : (
           <AccessContextView
@@ -893,9 +1017,9 @@ export function ChurchApp({ code }: { code: string }) {
             onAuthError={fail}
           />
         )}
-      </AppShell>
+      </AppShell>,
     );
-  return (
+  return withFeedback(
     <AuthCard
       title={
         screen === "change"
@@ -1020,6 +1144,6 @@ export function ChurchApp({ code }: { code: string }) {
           )}
         </>
       )}
-    </AuthCard>
+    </AuthCard>,
   );
 }

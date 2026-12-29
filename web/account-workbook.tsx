@@ -32,7 +32,7 @@ import {
 } from "./ui/components";
 import { WorkbookCellText, WorkbookTextEditor } from "./ui/components/workbook-cell-text";
 import { WorkbookGrid } from "./ui/components/workbook-grid";
-import { Icon } from "./ui/icons";
+import { WorkbookHeader } from "./workbook-header";
 
 export interface AccountWorkbookView {
   sort: AccountColumn;
@@ -69,6 +69,7 @@ export function AccountWorkbook({
   resumeReset,
   onResumeHandled,
   search,
+  workspace,
   searchResults,
   footer,
   tabsId,
@@ -87,6 +88,7 @@ export function AccountWorkbook({
   resumeReset: ResumeReset | null;
   onResumeHandled: () => void;
   search: (disabled: boolean) => ReactNode;
+  workspace?: (locked: boolean) => ReactNode;
   searchResults: ReactNode;
   footer: (locked: boolean) => ReactNode;
   tabsId: string;
@@ -160,14 +162,15 @@ export function AccountWorkbook({
     operationPath: "owner/operations",
     prefix: accounts,
     acceptPath: (value) => value === accounts || value === importPath,
+    successMessage: (data) =>
+      (data as AccountMutation).temporaryCredential
+        ? "Đã lưu."
+        : "Đã tạo tài khoản. Dùng Cấp lại mật khẩu tạm khi cần.",
     onSuccess: (data) => {
       const saved = data as AccountMutation;
       setDraft(null);
       if (saved.temporaryCredential)
         setCredential({ email: saved.account.email, credential: saved.temporaryCredential });
-      else {
-        mutation.setNotice("Đã tạo tài khoản. Dùng Cấp lại mật khẩu tạm khi cần.");
-      }
       if (filter?.id) clearFilter();
       reload();
     },
@@ -237,7 +240,6 @@ export function AccountWorkbook({
   }
   function begin() {
     if (locked) return;
-    mutation.setNotice("");
     mutation.setError("");
     setDraft({ email: "", displayName: "", role: "", units: [] });
   }
@@ -413,43 +415,20 @@ export function AccountWorkbook({
       aria-labelledby="profile-workbook-heading"
       ref={root}
     >
-      <header className="profile-workbook-header">
-        <div className="profile-workbook-heading">
-          <IconButton
-            icon="back"
-            className="workbook-quiet-action"
-            label="Về quản lý tài khoản"
-            disabled={locked}
-            onClick={onBack}
-          />
-          <h1 className="workbook-title" id="profile-workbook-heading">
-            Tài khoản
-          </h1>
-        </div>
-        {search(locked)}
-        <div className="profile-workbook-header-actions workbook-operational-tools">
-          <Button
-            className="workbook-labeled-action"
-            disabled={locked}
-            onClick={() => setTransfer("import")}
-          >
-            <Icon name="upload" /> Nhập
-          </Button>
-          <Button
-            className="workbook-labeled-action"
-            disabled={locked}
-            onClick={() => setTransfer("export")}
-          >
-            <Icon name="download" /> Xuất
-          </Button>
-          <IconButton
-            icon="gear"
-            label="Sắp xếp và ghim bảng"
-            disabled={locked}
-            onClick={() => setSettings(true)}
-          />
-        </div>
-      </header>
+      <WorkbookHeader
+        workspace={workspace}
+        title="Tài khoản"
+        backLabel="Về quản lý tài khoản"
+        onBack={onBack}
+        locked={locked}
+        search={search(locked)}
+        actions={{
+          add: { run: begin, disabled: locked || !page },
+          importFile: { run: () => setTransfer("import"), disabled: locked },
+          exportFile: { run: () => setTransfer("export"), disabled: locked },
+          settings: { run: () => setSettings(true), disabled: locked },
+        }}
+      />
       <Stack
         className="profile-workbook-body"
         role="tabpanel"
@@ -471,10 +450,9 @@ export function AccountWorkbook({
             />
           </div>
         )}
-        {(loadError || mutation.error) && (
-          <Feedback tone="error">{loadError || mutation.error}</Feedback>
+        {(loadError || mutation.inlineError) && (
+          <Feedback tone="error">{loadError || mutation.inlineError}</Feedback>
         )}
-        {mutation.notice && <Feedback tone="success">{mutation.notice}</Feedback>}
         {sheetIntent && !transfer && (
           <Stack space="compact">
             <Feedback tone="warning">Thao tác đang chờ đối soát.</Feedback>
@@ -556,9 +534,6 @@ export function AccountWorkbook({
                 ))}
               </Stack>
             </div>
-            <Button className="workbook-labeled-action" disabled={locked} onClick={begin}>
-              <Icon name="plus" /> Thêm dòng
-            </Button>
             {page.nextCursor && <PaginationControl loading={more} onMore={() => void loadMore()} />}
           </>
         )}

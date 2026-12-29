@@ -28,6 +28,7 @@ export function CarePeoplePicker({
   label,
   kind = "member",
   selected,
+  showCode = true,
   max = 1,
   locked,
   onChange,
@@ -38,6 +39,7 @@ export function CarePeoplePicker({
   label: string;
   kind?: "member" | "family" | null;
   selected: VisitPerson[];
+  showCode?: boolean;
   max?: number;
   locked: boolean;
   onChange: (p: VisitPerson[]) => void;
@@ -78,7 +80,7 @@ export function CarePeoplePicker({
   }, [realm, prefix, kind, term, cursor]);
   return (
     <section className="care-section">
-      <Field label={`${label} · tìm tên hoặc mã`}>
+      <Field label={`${label} · tìm tên${showCode ? " hoặc mã" : ""}`}>
         <TextInput
           value={term}
           maxLength={100}
@@ -103,7 +105,8 @@ export function CarePeoplePicker({
             .filter((p) => !selected.some((s) => s.id === p.id))
             .map((p) => (
               <option key={p.id} value={p.id}>
-                {p.fullName} · {p.code}
+                {p.fullName}
+                {showCode && ` · ${p.code}`}
               </option>
             ))}
         </Select>
@@ -115,7 +118,8 @@ export function CarePeoplePicker({
       {selected.map((p) => (
         <div key={p.id} className="care-actions">
           <span>
-            {p.fullName} · {p.code}
+            {p.fullName}
+            {showCode && ` · ${p.code}`}
           </span>
           <Button
             disabled={locked}

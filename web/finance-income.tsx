@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ReceiptInput } from "../api/finance/transactions-validation";
 import { ApiError, churchRequest } from "./api";
 import type { SettingsContext } from "./church-settings";
 import type { FundPage } from "./finance-api";
+import { CurrencyField } from "./finance-currency-field";
 import {
   type Giving,
   type GivingPage,
@@ -69,15 +70,21 @@ function Pages({
     </div>
   );
 }
-function SourcePicker({
+export function FinanceSourcePicker({
   base,
   kind,
+  workbook,
+  includeInactive = false,
+  selected = [],
   onPick,
   onClose,
   fail,
 }: {
   base: string;
-  kind: "funds" | "giving-codes" | "member-options";
+  kind: "funds" | "giving-codes" | "member-options" | "receipts";
+  workbook?: boolean;
+  includeInactive?: boolean;
+  selected?: string[];
   onPick: (r: PickerRow) => void;
   onClose: () => void;
   fail: (e: unknown) => void;
@@ -85,17 +92,27 @@ function SourcePicker({
   const [q, setQ] = useState(""),
     [search, setSearch] = useState(""),
     [stack, setStack] = useState<(string | null)[]>([null]),
+    [period, setPeriod] = useState(vnToday().slice(0, 7)),
     [page, setPage] = useState<{ items: PickerRow[]; nextCursor: string | null } | null>(null),
     [error, setError] = useState("");
   useEffect(() => {
     const a = new AbortController(),
-      p = new URLSearchParams({ q: search });
-    if (kind !== "member-options") p.set("status", "active");
+      p = new URLSearchParams({ [workbook ? "match" : "q"]: search });
+    if (kind === "funds" || kind === "giving-codes")
+      p.set("status", includeInactive ? "all" : "active");
+    if (kind === "receipts") {
+      if (!period) {
+        setPage(null);
+        return;
+      }
+      p.set("state", "voided");
+      p.set("period", period);
+    }
     if (stack.at(-1)) p.set("cursor", stack.at(-1) as string);
     setPage(null);
     setError("");
     void churchRequest<
-      FundPage | GivingPage | { items: MemberSource[]; nextCursor: string | null }
+      FundPage | GivingPage | IncomePage | { items: MemberSource[]; nextCursor: string | null }
     >(`${base}/${kind}?${p}`, { signal: a.signal })
       .then((r) => {
         if (!a.signal.aborted)
@@ -105,10 +122,14 @@ function SourcePicker({
               id: i.id,
               label:
                 "memberName" in i
-                  ? `${i.code} · ${i.memberName} · ${i.memberCode}`
-                  : "name" in i
-                    ? `${"code" in i ? `${i.code} · ` : ""}${i.name}`
-                    : "",
+                  ? workbook
+                    ? i.memberName
+                    : `${i.code} · ${i.memberName} · ${i.memberCode}`
+                  : "purpose" in i
+                    ? `${i.businessDate} · ${i.purpose} · ${vnd(i.total)}`
+                    : "name" in i
+                      ? `${!workbook && "code" in i ? `${i.code} · ` : ""}${i.name}`
+                      : "",
             })),
           });
       })
@@ -119,7 +140,7 @@ function SourcePicker({
         }
       });
     return () => a.abort();
-  }, [base, kind, search, stack]);
+  }, [base, includeInactive, kind, period, search, stack, workbook]);
   return (
     <Modal
       open
@@ -127,8 +148,12 @@ function SourcePicker({
         kind === "funds"
           ? "Chọn quỹ"
           : kind === "giving-codes"
-            ? "Chọn mã dâng hiến"
-            : "Chọn người hiện hành"
+            ? workbook
+              ? "Chọn người dâng hiến"
+              : "Chọn mã dâng hiến"
+            : kind === "receipts"
+              ? "Chọn phiếu thu đã hủy"
+              : "Chọn người hiện hành"
       }
       onClose={onClose}
     >
@@ -140,21 +165,37 @@ function SourcePicker({
         }}
       >
         <Toolbar>
-          <Field label="Tìm nguồn">
+          {kind === "receipts" && (
+            <Field label="Kỳ của phiếu đã hủy">
+              <TextInput
+                type="month"
+                value={period}
+                onChange={(event) => {
+                  setPeriod(event.target.value);
+                  setStack([null]);
+                }}
+              />
+            </Field>
+          )}
+          <Field label={kind === "giving-codes" && workbook ? "Tìm người dâng hiến" : "Tìm nguồn"}>
             <TextInput value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} />
           </Field>
           <Button type="submit">Tìm</Button>
         </Toolbar>
       </form>
       {error && <Feedback tone="error">{error}</Feedback>}
-      {!page && !error ? (
+      {kind === "receipts" && !period ? (
+        <Feedback>Chọn kỳ của phiếu đã hủy.</Feedback>
+      ) : !page && !error ? (
         <Loading />
       ) : page?.items.length === 0 ? (
         <EmptyState message="Không có nguồn phù hợp." />
       ) : (
         page?.items.map((r) => (
           <div className="finance-actions" key={r.id}>
-            <Button onClick={() => onPick(r)}>{r.label}</Button>
+            <Button disabled={selected.includes(r.id)} onClick={() => onPick(r)}>
+              {r.label}
+            </Button>
           </div>
         ))
       )}
@@ -348,7 +389,9 @@ function ReceiptView({
   fail,
   onClose,
   onVoid,
+  workbook,
 }: {
+  workbook?: boolean;
   base: string;
   id: string;
   canWrite: boolean;
@@ -380,7 +423,7 @@ function ReceiptView({
       {!r && !error && <Loading />}
       {r && (
         <>
-          <SectionHeader title={r.code}>
+          <SectionHeader title={workbook ? r.purpose : r.code}>
             <Badge tone={r.state === "posted" ? "good" : "bad"}>
               {r.state === "posted" ? "Có hiệu lực" : "Đã hủy"}
             </Badge>
@@ -390,7 +433,7 @@ function ReceiptView({
               Ngày {r.businessDate} · {r.fundName}
             </p>
             <p>Nguồn: {r.sourceReference}</p>
-            <p>{r.purpose}</p>
+            {!workbook && <p>{r.purpose}</p>}
             <p>
               Tổng thu: <strong>{vnd(r.total)}</strong>
             </p>
@@ -400,7 +443,8 @@ function ReceiptView({
           ) : (
             r.lines.map((l, i) => (
               <p key={`${l.givingId}-${i}`}>
-                {l.givingCode} · {l.memberName} · {vnd(l.amount)}
+                {!workbook && `${l.givingCode} · `}
+                {l.memberName} · {vnd(l.amount)}
               </p>
             ))
           )}
@@ -409,7 +453,11 @@ function ReceiptView({
               Hủy: {r.voidReason} · {r.voidedAt && new Date(r.voidedAt).toLocaleString("vi-VN")}
             </Feedback>
           )}
-          {r.replacesReceiptId && <p>Thay cho phiếu: {r.replacesReceiptId}</p>}
+          {r.replacesReceiptId && (
+            <p>
+              {workbook ? "Đây là phiếu thu thay thế." : `Thay cho phiếu: ${r.replacesReceiptId}`}
+            </p>
+          )}
           <div className="finance-actions">
             <Button disabled={locked} onClick={() => setHistory(true)}>
               Lịch sử phiếu
@@ -437,7 +485,19 @@ function ReceiptView({
   );
 }
 export function FinanceIncomeView(
-  props: Common & { onTitle: (title: string, context?: string) => void; onConfig: () => void },
+  props: Common & {
+    onTitle?: (title: string, context?: string) => void;
+    onConfig?: () => void;
+    onWorkbook?: () => void;
+    workbook?: (controls: {
+      add?: () => void;
+      open: (id: string) => void;
+      locked: boolean;
+      readLocked: boolean;
+      enabled: boolean;
+      refresh: number;
+    }) => ReactNode;
+  },
 ) {
   const base = `churches/${props.churchId}/finance`,
     [ctx, setCtx] = useState<SettingsContext | null>(null),
@@ -456,7 +516,9 @@ export function FinanceIncomeView(
     [q, setQ] = useState(""),
     [search, setSearch] = useState(""),
     [stack, setStack] = useState<(string | null)[]>([null]),
-    [picker, setPicker] = useState<"filter" | "fund" | "giving" | "member" | null>(null),
+    [picker, setPicker] = useState<"filter" | "fund" | "giving" | "member" | "replacement" | null>(
+      null,
+    ),
     [codesOpen, setCodesOpen] = useState(false),
     [codes, setCodes] = useState<GivingPage | null>(null),
     [codeStatus, setCodeStatus] = useState("active"),
@@ -478,12 +540,14 @@ export function FinanceIncomeView(
     [source, setSource] = useState(""),
     [purpose, setPurpose] = useState(""),
     [replacement, setReplacement] = useState(""),
+    [replacementLabel, setReplacementLabel] = useState(""),
     [mode, setMode] = useState<"aggregate" | "itemized">("aggregate"),
-    [amount, setAmount] = useState(""),
-    [lines, setLines] = useState<{ id: string; label: string; amount: string }[]>([]),
+    [lines, setLines] = useState<PickerRow[]>([]),
     [submission, setSubmission] = useState(""),
     [reconcile, setReconcile] = useState(false);
-  const intentBody = useRef<ReceiptInput | null>(null),
+  const amount = useRef(""),
+    lineAmounts = useRef(new Map<string, string>()),
+    intentBody = useRef<ReceiptInput | null>(null),
     canRead = !!ctx?.capabilities.includes("finance:receipts:read"),
     canWrite = !!ctx?.capabilities.includes("finance:receipts:manage");
   function fail(e: unknown) {
@@ -557,7 +621,7 @@ export function FinanceIncomeView(
         if (props.pending?.resource?.kind === "finance-periods")
           setPeriod(props.pending.resource.period);
         setCtx(r.data);
-        props.onTitle("Dâng hiến & Quỹ", `${r.data.church.name} · ${r.data.church.code}`);
+        props.onTitle?.("Dâng hiến & Quỹ", `${r.data.church.name} · ${r.data.church.code}`);
         if (!r.data.capabilities.includes("finance:receipts:read"))
           fail(new ApiError("FORBIDDEN", "Không có quyền xem tài chính."));
       })
@@ -567,7 +631,7 @@ export function FinanceIncomeView(
     return () => a.abort();
   }, [props.churchId]);
   useEffect(() => {
-    if (!canRead || !period) return;
+    if (!canRead || !period || props.workbook) return;
     const a = new AbortController(),
       p = new URLSearchParams({ period });
     if (fund) p.set("fundId", fund.id);
@@ -613,8 +677,10 @@ export function FinanceIncomeView(
     setSource("");
     setPurpose("");
     setReplacement("");
+    setReplacementLabel("");
     setMode("aggregate");
-    setAmount("");
+    amount.current = "";
+    lineAmounts.current.clear();
     setLines([]);
     setSubmission(crypto.randomUUID());
     setPreview(null);
@@ -635,8 +701,15 @@ export function FinanceIncomeView(
       },
       body: ReceiptInput =
         mode === "aggregate"
-          ? { ...common, mode, amount }
-          : { ...common, mode, lines: lines.map((l) => ({ givingId: l.id, amount: l.amount })) };
+          ? { ...common, mode, amount: amount.current }
+          : {
+              ...common,
+              mode,
+              lines: lines.map(({ id }) => ({
+                givingId: id,
+                amount: lineAmounts.current.get(id) ?? "",
+              })),
+            };
     try {
       const r = await churchRequest<Preview>(`${base}/receipts/preview`, { method: "POST", body });
       if (!lostRef.current) {
@@ -655,7 +728,11 @@ export function FinanceIncomeView(
       setStack([null]);
     }
     if (picker === "fund") setEditFund(r);
-    if (picker === "giving") setLines([...lines, { id: r.id, label: r.label, amount: "" }]);
+    if (picker === "replacement") {
+      setReplacement(r.id);
+      setReplacementLabel(r.label);
+    }
+    if (picker === "giving" && !lines.some(({ id }) => id === r.id)) setLines([...lines, r]);
     if (picker === "member") mutation.send(`${base}/giving-codes`, "POST", { memberId: r.id });
     setPicker(null);
   }
@@ -674,17 +751,27 @@ export function FinanceIncomeView(
           </Button>
         )}
       {error && <Feedback tone="error">{error}</Feedback>}
-      {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
-      {mutation.notice && <Feedback tone="success">{mutation.notice}</Feedback>}
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
       {!ctx && !error && <Loading />}
       {canRead && (
         <>
-          <div className="finance-actions">
-            <Button disabled={locked} onClick={props.onConfig}>
-              Quỹ & cấu hình
-            </Button>
-          </div>
-          {!canWrite && <Feedback>Chỉ xem. Thủ quỹ cấp mã, ghi thu và hủy phiếu.</Feedback>}
+          {!props.workbook && (
+            <div className="finance-actions">
+              {props.onConfig && (
+                <Button disabled={locked} onClick={props.onConfig}>
+                  Quỹ & cấu hình
+                </Button>
+              )}
+              {props.onWorkbook && (
+                <Button disabled={locked} onClick={props.onWorkbook}>
+                  Mở Bảng tính tài chính
+                </Button>
+              )}
+            </div>
+          )}
+          {!props.workbook && !canWrite && (
+            <Feedback>Chỉ xem. Thủ quỹ cấp mã, ghi thu và hủy phiếu.</Feedback>
+          )}
           {ownPending && (
             <Card spacing="content">
               <Feedback>
@@ -728,224 +815,236 @@ export function FinanceIncomeView(
               </Button>
             </Card>
           )}
-          <PeriodPanel
-            key={period}
-            churchId={props.churchId}
-            period={period}
-            principalKey={`church_user:${ctx?.principal.accountId}:${props.churchId}:${ctx?.policyVersion}:${ctx?.principal.version}`}
-            canClose={!!ctx?.capabilities.includes("finance:periods:close")}
-            pending={props.pending}
-            onPending={props.onPending}
-            fail={fail}
-            onChanged={() => setRefresh((n) => n + 1)}
-          />
-          <Toolbar>
-            <Field label="Kỳ">
-              <TextInput
-                type="month"
-                value={period}
-                disabled={readLocked}
-                onChange={(e) => {
-                  setPeriod(e.target.value);
-                  setStack([null]);
-                }}
+          {!props.workbook && (
+            <>
+              <PeriodPanel
+                key={period}
+                churchId={props.churchId}
+                period={period}
+                principalKey={`church_user:${ctx?.principal.accountId}:${props.churchId}:${ctx?.policyVersion}:${ctx?.principal.version}`}
+                canClose={!!ctx?.capabilities.includes("finance:periods:close")}
+                pending={props.pending}
+                onPending={props.onPending}
+                fail={fail}
+                onChanged={() => setRefresh((n) => n + 1)}
               />
-            </Field>
-            <Button disabled={readLocked} onClick={() => setPicker("filter")}>
-              {fund ? `Quỹ: ${fund.label}` : "Tất cả quỹ"}
-            </Button>
-            {fund && (
-              <Button
-                disabled={readLocked}
-                onClick={() => {
-                  setFund(null);
-                  setStack([null]);
-                }}
-              >
-                Bỏ lọc quỹ
-              </Button>
-            )}
-            <Field label="Xem">
-              <Select
-                value={tab}
-                disabled={readLocked}
-                onChange={(e) => {
-                  setTab(e.target.value);
-                  setStack([null]);
-                }}
-              >
-                <option value="receipts">Phiếu thu</option>
-                <option value="ledger">Sổ thu chi</option>
-              </Select>
-            </Field>
-            {tab === "receipts" && (
-              <Field label="Trạng thái">
-                <Select
-                  value={state}
-                  disabled={readLocked}
-                  onChange={(e) => {
-                    setState(e.target.value);
+              <Toolbar>
+                <Field label="Kỳ">
+                  <TextInput
+                    type="month"
+                    value={period}
+                    disabled={readLocked}
+                    onChange={(e) => {
+                      setPeriod(e.target.value);
+                      setStack([null]);
+                    }}
+                  />
+                </Field>
+                <Button disabled={readLocked} onClick={() => setPicker("filter")}>
+                  {fund ? `Quỹ: ${fund.label}` : "Tất cả quỹ"}
+                </Button>
+                {fund && (
+                  <Button
+                    disabled={readLocked}
+                    onClick={() => {
+                      setFund(null);
+                      setStack([null]);
+                    }}
+                  >
+                    Bỏ lọc quỹ
+                  </Button>
+                )}
+                <Field label="Xem">
+                  <Select
+                    value={tab}
+                    disabled={readLocked}
+                    onChange={(e) => {
+                      setTab(e.target.value);
+                      setStack([null]);
+                    }}
+                  >
+                    <option value="receipts">Phiếu thu</option>
+                    <option value="ledger">Sổ thu chi</option>
+                  </Select>
+                </Field>
+                {tab === "receipts" && (
+                  <Field label="Trạng thái">
+                    <Select
+                      value={state}
+                      disabled={readLocked}
+                      onChange={(e) => {
+                        setState(e.target.value);
+                        setStack([null]);
+                      }}
+                    >
+                      <option value="posted">Có hiệu lực</option>
+                      <option value="voided">Đã hủy</option>
+                      <option value="all">Tất cả</option>
+                    </Select>
+                  </Field>
+                )}
+              </Toolbar>
+              {
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setSearch(q);
                     setStack([null]);
                   }}
                 >
-                  <option value="posted">Có hiệu lực</option>
-                  <option value="voided">Đã hủy</option>
-                  <option value="all">Tất cả</option>
-                </Select>
-              </Field>
-            )}
-          </Toolbar>
-          {
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setSearch(q);
-                setStack([null]);
-              }}
-            >
-              <Toolbar>
-                <Field label="Tìm phiếu / nguồn">
-                  <TextInput
-                    maxLength={100}
-                    value={q}
+                  <Toolbar>
+                    <Field label="Tìm phiếu / nguồn">
+                      <TextInput
+                        maxLength={100}
+                        value={q}
+                        disabled={readLocked}
+                        onChange={(e) => setQ(e.target.value)}
+                      />
+                    </Field>
+                    <Button type="submit" disabled={readLocked}>
+                      Tìm
+                    </Button>
+                  </Toolbar>
+                </form>
+              }
+              <Feedback>
+                Sau khi tải lại trang hoặc mất kết nối: tìm nguồn tham chiếu trong đúng kỳ/quỹ và
+                chọn Tất cả trạng thái để đối soát trước khi lập phiếu mới.
+              </Feedback>
+              <FinanceSummaryView
+                churchId={props.churchId}
+                period={period}
+                fundId={fund?.id}
+                enabled={canRead && !!ctx?.capabilities.includes("finance:summary:read")}
+                refresh={refresh}
+                fail={fail}
+              />
+              <p className="muted">
+                Số dư sổ hệ thống theo kỳ/quỹ, cộng dồn giao dịch đã ghi; không phải đối soát tiền
+                mặt/ngân hàng. Bộ lọc loại/mã/trạng thái chỉ lọc bảng.{" "}
+                {tab === "ledger" ? "Số dòng sổ trang này" : "Số phiếu trang này"}:{" "}
+                {(page ?? ledger)?.items.length ?? "—"}
+              </p>
+              {tab === "ledger" && (
+                <Field label="Loại giao dịch">
+                  <Select
                     disabled={readLocked}
-                    onChange={(e) => setQ(e.target.value)}
-                  />
+                    value={kind}
+                    onChange={(e) => {
+                      setKind(e.target.value);
+                      setStack([null]);
+                    }}
+                  >
+                    <option value="all">Tất cả loại</option>
+                    <option value="receipt">Thu</option>
+                    <option value="payment">Chi</option>
+                    <option value="void">Đối ứng hủy thu</option>
+                    <option value="payment_void">Đối ứng hủy chi</option>
+                  </Select>
                 </Field>
-                <Button type="submit" disabled={readLocked}>
-                  Tìm
+              )}
+              <div className="finance-actions">
+                <Button disabled={readLocked} onClick={() => setCodesOpen(true)}>
+                  Mã dâng hiến
                 </Button>
-              </Toolbar>
-            </form>
-          }
-          <Feedback>
-            Sau khi tải lại trang hoặc mất kết nối: tìm nguồn tham chiếu trong đúng kỳ/quỹ và chọn
-            Tất cả trạng thái để đối soát trước khi lập phiếu mới.
-          </Feedback>
-          <FinanceSummaryView
-            churchId={props.churchId}
-            period={period}
-            fundId={fund?.id}
-            enabled={canRead && !!ctx?.capabilities.includes("finance:summary:read")}
-            refresh={refresh}
-            fail={fail}
-          />
-          <p className="muted">
-            Số dư sổ hệ thống theo kỳ/quỹ, cộng dồn giao dịch đã ghi; không phải đối soát tiền
-            mặt/ngân hàng. Bộ lọc loại/mã/trạng thái chỉ lọc bảng.{" "}
-            {tab === "ledger" ? "Số dòng sổ trang này" : "Số phiếu trang này"}:{" "}
-            {(page ?? ledger)?.items.length ?? "—"}
-          </p>
-          {tab === "ledger" && (
-            <Field label="Loại giao dịch">
-              <Select
-                disabled={readLocked}
-                value={kind}
-                onChange={(e) => {
-                  setKind(e.target.value);
-                  setStack([null]);
-                }}
-              >
-                <option value="all">Tất cả loại</option>
-                <option value="receipt">Thu</option>
-                <option value="payment">Chi</option>
-                <option value="void">Đối ứng hủy thu</option>
-                <option value="payment_void">Đối ứng hủy chi</option>
-              </Select>
-            </Field>
+                {canWrite && (
+                  <Button variant="primary" disabled={locked} onClick={start}>
+                    ＋ Phiếu thu
+                  </Button>
+                )}
+                <Button disabled={readLocked} onClick={() => setRefresh((n) => n + 1)}>
+                  Tải lại
+                </Button>
+              </div>
+              {!page && !ledger && !error && <Loading />}
+              {(page ?? ledger)?.items.length === 0 && (
+                <EmptyState message="Chưa có giao dịch trong phạm vi đã chọn." />
+              )}
+              {(page ?? ledger) && (
+                <TableFrame label="Sổ thu chi">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Ngày</th>
+                        <th>Phiếu</th>
+                        <th>Quỹ</th>
+                        <th>{tab === "receipts" ? "Diễn giải / Nguồn" : "Đối ứng"}</th>
+                        <th>Số tiền</th>
+                        <th>Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tab === "receipts"
+                        ? page?.items.map((r) => (
+                            <tr key={r.id}>
+                              <td>{r.businessDate}</td>
+                              <td>
+                                {r.code}
+                                <br />
+                                {r.state === "voided" && <Badge tone="bad">Đã hủy</Badge>}
+                              </td>
+                              <td>{r.fundName}</td>
+                              <td>
+                                <p>{r.purpose}</p>
+                                <span className="muted">{r.sourceReference}</span>
+                              </td>
+                              <td>{vnd(r.total)}</td>
+                              <td>
+                                <Button disabled={readLocked} onClick={() => setSelected(r.id)}>
+                                  Xem {r.code}
+                                </Button>
+                              </td>
+                            </tr>
+                          ))
+                        : ledger?.items.map((r) => (
+                            <tr key={r.id}>
+                              <td>{r.businessDate}</td>
+                              <td>{r.code}</td>
+                              <td>{r.fundName}</td>
+                              <td>
+                                {r.kind === "receipt"
+                                  ? "Ghi thu"
+                                  : r.kind === "payment" || r.kind === "payment_void"
+                                    ? `${r.kind === "payment_void" ? "Đối ứng hủy chi" : "Chi đề xuất"} · ${r.proposalCode}`
+                                    : "Đối ứng hủy thu"}
+                              </td>
+                              <td>{vnd(r.amount)}</td>
+                              <td>
+                                <Button
+                                  disabled={readLocked}
+                                  onClick={() =>
+                                    r.paymentId
+                                      ? setPaymentSelected(r.paymentId)
+                                      : setSelected(r.receiptId)
+                                  }
+                                >
+                                  Xem {r.code}
+                                </Button>
+                              </td>
+                            </tr>
+                          ))}
+                    </tbody>
+                  </table>
+                </TableFrame>
+              )}
+              <Pages
+                stack={stack}
+                next={(page ?? ledger)?.nextCursor ?? null}
+                locked={readLocked || !(page ?? ledger)}
+                setStack={setStack}
+              />
+            </>
           )}
-          <div className="finance-actions">
-            <Button disabled={readLocked} onClick={() => setCodesOpen(true)}>
-              Mã dâng hiến
-            </Button>
-            {canWrite && (
-              <Button variant="primary" disabled={locked} onClick={start}>
-                ＋ Phiếu thu
-              </Button>
-            )}
-            <Button disabled={readLocked} onClick={() => setRefresh((n) => n + 1)}>
-              Tải lại
-            </Button>
-          </div>
-          {!page && !ledger && !error && <Loading />}
-          {(page ?? ledger)?.items.length === 0 && (
-            <EmptyState message="Chưa có giao dịch trong phạm vi đã chọn." />
-          )}
-          {(page ?? ledger) && (
-            <TableFrame label="Sổ thu chi">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Ngày</th>
-                    <th>Phiếu</th>
-                    <th>Quỹ</th>
-                    <th>{tab === "receipts" ? "Diễn giải / Nguồn" : "Đối ứng"}</th>
-                    <th>Số tiền</th>
-                    <th>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tab === "receipts"
-                    ? page?.items.map((r) => (
-                        <tr key={r.id}>
-                          <td>{r.businessDate}</td>
-                          <td>
-                            {r.code}
-                            <br />
-                            {r.state === "voided" && <Badge tone="bad">Đã hủy</Badge>}
-                          </td>
-                          <td>{r.fundName}</td>
-                          <td>
-                            <p>{r.purpose}</p>
-                            <span className="muted">{r.sourceReference}</span>
-                          </td>
-                          <td>{vnd(r.total)}</td>
-                          <td>
-                            <Button disabled={readLocked} onClick={() => setSelected(r.id)}>
-                              Xem {r.code}
-                            </Button>
-                          </td>
-                        </tr>
-                      ))
-                    : ledger?.items.map((r) => (
-                        <tr key={r.id}>
-                          <td>{r.businessDate}</td>
-                          <td>{r.code}</td>
-                          <td>{r.fundName}</td>
-                          <td>
-                            {r.kind === "receipt"
-                              ? "Ghi thu"
-                              : r.kind === "payment" || r.kind === "payment_void"
-                                ? `${r.kind === "payment_void" ? "Đối ứng hủy chi" : "Chi đề xuất"} · ${r.proposalCode}`
-                                : "Đối ứng hủy thu"}
-                          </td>
-                          <td>{vnd(r.amount)}</td>
-                          <td>
-                            <Button
-                              disabled={readLocked}
-                              onClick={() =>
-                                r.paymentId
-                                  ? setPaymentSelected(r.paymentId)
-                                  : setSelected(r.receiptId)
-                              }
-                            >
-                              Xem {r.code}
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                </tbody>
-              </table>
-            </TableFrame>
-          )}
-          <Pages
-            stack={stack}
-            next={(page ?? ledger)?.nextCursor ?? null}
-            locked={readLocked || !(page ?? ledger)}
-            setStack={setStack}
-          />
         </>
       )}
+      {props.workbook?.({
+        add: canRead && canWrite ? start : undefined,
+        open: setSelected,
+        enabled: canRead && !lost,
+        locked: locked || !canRead,
+        readLocked,
+        refresh,
+      })}
       {editor && !lost && (
         <Modal
           open
@@ -957,7 +1056,7 @@ export function FinanceIncomeView(
           }}
         >
           {error && <Feedback tone="error">{error}</Feedback>}
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           {preview ? (
             <>
               <Stack space="compact">
@@ -971,7 +1070,8 @@ export function FinanceIncomeView(
               </Stack>
               {preview.lines.map((l, i) => (
                 <p key={`${l.givingCode}-${i}`}>
-                  {l.givingCode} · {l.memberName} · {vnd(l.amount)}
+                  {!props.workbook && `${l.givingCode} · `}
+                  {l.memberName} · {vnd(l.amount)}
                 </p>
               ))}
               <Feedback>
@@ -1028,7 +1128,7 @@ export function FinanceIncomeView(
                     onChange={(e) => setSource(e.target.value)}
                   />
                 </Field>
-                <Field label="Nội dung">
+                <Field label={props.workbook ? "Diễn giải" : "Nội dung"}>
                   <TextArea
                     required
                     maxLength={500}
@@ -1037,15 +1137,34 @@ export function FinanceIncomeView(
                     onChange={(e) => setPurpose(e.target.value)}
                   />
                 </Field>
-                <Field label="Thay cho phiếu đã hủy (ID)" optional>
-                  <TextInput
-                    value={replacement}
-                    maxLength={24}
-                    disabled={locked}
-                    onChange={(e) => setReplacement(e.target.value)}
-                  />
-                </Field>
-                <Field label="Cách nhập">
+                {props.workbook ? (
+                  <div className="finance-actions">
+                    <Button disabled={locked} onClick={() => setPicker("replacement")}>
+                      {replacementLabel || "Chọn phiếu đã hủy để thay thế"}
+                    </Button>
+                    {replacement && (
+                      <Button
+                        disabled={locked}
+                        onClick={() => {
+                          setReplacement("");
+                          setReplacementLabel("");
+                        }}
+                      >
+                        Bỏ chọn phiếu thay thế
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <Field label="Thay cho phiếu đã hủy (ID)" optional>
+                    <TextInput
+                      value={replacement}
+                      maxLength={24}
+                      disabled={locked}
+                      onChange={(e) => setReplacement(e.target.value)}
+                    />
+                  </Field>
+                )}
+                <Field label={props.workbook ? "Hình thức thu" : "Cách nhập"}>
                   <Select
                     value={mode}
                     disabled={locked}
@@ -1056,43 +1175,34 @@ export function FinanceIncomeView(
                   </Select>
                 </Field>
                 {mode === "aggregate" ? (
-                  <Field label="Số tiền VND" hint="Nguyên đồng, tối đa 999999999999999999.">
-                    <TextInput
-                      required
-                      inputMode="numeric"
-                      pattern="[1-9][0-9]{0,17}"
-                      maxLength={18}
-                      value={amount}
+                  <Field label="Số tiền VND" hint="Nguyên đồng, tối đa 18 chữ số.">
+                    <CurrencyField
+                      initialValue={amount.current}
                       disabled={locked}
-                      onChange={(e) => setAmount(e.target.value)}
+                      onValue={(value) => {
+                        amount.current = value;
+                      }}
                     />
                   </Field>
                 ) : (
                   <>
                     <p>Tối đa 100 dòng; tổng phiếu vẫn trong giới hạn.</p>
                     {lines.map((l, i) => (
-                      <Card spacing="content" key={`${l.id}-${i}`}>
+                      <Card spacing="content" key={l.id}>
                         <p>{l.label}</p>
                         <Field label={`Số tiền dòng ${i + 1}`}>
-                          <TextInput
-                            required
-                            inputMode="numeric"
-                            pattern="[1-9][0-9]{0,17}"
-                            maxLength={18}
-                            value={l.amount}
+                          <CurrencyField
+                            initialValue={lineAmounts.current.get(l.id) ?? ""}
                             disabled={locked}
-                            onChange={(e) =>
-                              setLines(
-                                lines.map((x, j) =>
-                                  j === i ? { ...x, amount: e.target.value } : x,
-                                ),
-                              )
-                            }
+                            onValue={(value) => lineAmounts.current.set(l.id, value)}
                           />
                         </Field>
                         <Button
                           disabled={locked}
-                          onClick={() => setLines(lines.filter((_, j) => j !== i))}
+                          onClick={() => {
+                            lineAmounts.current.delete(l.id);
+                            setLines(lines.filter(({ id }) => id !== l.id));
+                          }}
                         >
                           Xóa dòng {i + 1}
                         </Button>
@@ -1130,7 +1240,7 @@ export function FinanceIncomeView(
           locked={mutation.busy || previewBusy}
           onClose={() => setCodesOpen(false)}
         >
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1215,7 +1325,7 @@ export function FinanceIncomeView(
           locked={mutation.busy || previewBusy}
           onClose={() => setCodeChange(null)}
         >
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1276,6 +1386,7 @@ export function FinanceIncomeView(
       {selected && (
         <ReceiptView
           key={`${selected}:${refresh}`}
+          workbook={!!props.workbook}
           base={base}
           id={selected}
           canWrite={canWrite}
@@ -1296,7 +1407,7 @@ export function FinanceIncomeView(
           locked={mutation.busy || previewBusy}
           onClose={() => setVoiding(null)}
         >
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1309,7 +1420,8 @@ export function FinanceIncomeView(
             }}
           >
             <p>
-              {voiding.code} · {vnd(voiding.total)} · Ngày gốc {voiding.businessDate}
+              {props.workbook ? voiding.purpose : voiding.code} · {vnd(voiding.total)} · Ngày gốc{" "}
+              {voiding.businessDate}
             </p>
             <Feedback>
               Hủy toàn bộ tạo đối ứng âm ở kỳ/ngày gốc. Phiếu và lịch sử được giữ nguyên.
@@ -1342,14 +1454,18 @@ export function FinanceIncomeView(
         </Modal>
       )}
       {picker && !lost && (
-        <SourcePicker
+        <FinanceSourcePicker
           base={base}
+          workbook={!!props.workbook}
+          selected={picker === "giving" ? lines.map(({ id }) => id) : undefined}
           kind={
             picker === "filter" || picker === "fund"
               ? "funds"
               : picker === "giving"
                 ? "giving-codes"
-                : "member-options"
+                : picker === "replacement"
+                  ? "receipts"
+                  : "member-options"
           }
           onPick={picked}
           onClose={() => setPicker(null)}

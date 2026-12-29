@@ -240,6 +240,139 @@ test("workbook care need generates a suggestion which can link an existing case 
   });
 });
 
+test("family workbook searches members and sorts across pages, while edits use the Families version and history", async () => {
+  const c = await fixture(),
+    path = `${root(c)}/families`,
+    member = c.people[0],
+    familyId = member?.familyId.toHexString() as string;
+  const found = await owner.call(`${path}?q=${encodeURIComponent(member?.fullName ?? "")}`);
+  expect(found.status).toBe(200);
+  expect(found.payload.data.items).toHaveLength(1);
+  const family = found.payload.data.items[0];
+  expect(family.id).toBe(familyId);
+  expect(family.label).toBe("Gia đình chưa đặt tên");
+  expect(family.cells.members).toContain(member?.fullName);
+  expect(family.cells.code).toBeUndefined();
+  expect(family.code).toBeUndefined();
+
+  const writer = client("church");
+  await syntheticUser(owner, writer, c, "secretary");
+  const writePath = `churches/${c.id}/workbook/families/${family.id}`;
+  const options = { method: "PATCH", version: family.version, key: crypto.randomUUID() };
+  const cells = { name: "Gia đình An", notes: "Dòng thứ nhất\nDòng thứ hai", sinceYear: 2022 };
+  expect((await writer.call(writePath, { cells }, options)).status).toBe(200);
+  expect((await writer.call(writePath, { cells }, options)).payload.meta.replayed).toBe(true);
+  expect(
+    (await writer.call(writePath, { cells }, { ...options, key: crypto.randomUUID() })).status,
+  ).toBe(412);
+  expect(
+    (await writer.call(writePath, { cells: { members: "Khác" } }, { method: "PATCH", version: 2 }))
+      .status,
+  ).toBe(422);
+  const history = await owner.call(`owner/churches/${c.id}/families/${familyId}/history`);
+  expect(history.payload.data.items[0].after).toMatchObject(cells);
+  expect(
+    history.payload.data.items.filter((item: { event: string }) => item.event === "updated"),
+  ).toHaveLength(1);
+
+  for (const name of ["Gia đình Bình", "Gia đình Bình", "Gia đình Vui"]) {
+    expect((await owner.call(path, { cells: { name } })).status).toBe(201);
+  }
+  const query = `${path}?q=Gia%20%C4%91%C3%ACnh&sort=name&direction=desc&limit=2`;
+  const one = (await owner.call(query)).payload.data;
+  const after = encodeURIComponent(one.nextCursor);
+  const two = (await owner.call(`${query}&cursor=${after}`)).payload.data;
+  expect([...one.items, ...two.items].map((row) => row.label)).toEqual([
+    "Gia đình Vui",
+    "Gia đình Bình",
+    "Gia đình Bình",
+    "Gia đình An",
+  ]);
+  expect(new Set([...one.items, ...two.items].map((row) => row.id)).size).toBe(4);
+  expect((await owner.call(`${query.replace("desc", "asc")}&cursor=${after}`)).status).toBe(400);
+  expect((await owner.call(`${path}?sort=code`)).status).toBe(400);
+
+  const other = await fixture();
+  expect((await writer.call(`churches/${other.id}/workbook/families`)).status).toBe(404);
+  expect((await owner.call(`${root(other)}/families?id=${familyId}`)).payload.data.items).toEqual(
+    [],
+  );
+  const treasurer = client("church");
+  await syntheticUser(owner, treasurer, c, "treasurer");
+  for (const action of ["", "/export", "/template", "/options?field=area"]) {
+    expect((await treasurer.call(`churches/${c.id}/workbook/families${action}`)).status).toBe(403);
+  }
+});
+
+test("family CSV and XLSX preview resolve the selected area, add rows once and export display fields only", async () => {
+  const c = await fixture(),
+    path = `${root(c)}/families`;
+  const madeArea = await owner.call(`owner/churches/${c.id}/organization/units`, {
+    kind: "area",
+    name: "An Bình",
+  });
+  expect(madeArea.status).toBe(201);
+  const area = madeArea.payload.data.unit;
+  const editor = await owner.call(`${path}/options?field=area&q=${encodeURIComponent(area.name)}`);
+  expect(editor.payload.data.items).toContainEqual({
+    id: area.id,
+    label: area.name,
+  });
+  for (const format of ["csv", "xlsx"] as const) {
+    const name = `Gia đình thử ${format}`;
+    const before = await db.db
+      .collection("families")
+      .countDocuments({ churchId: new ObjectId(c.id) });
+    const { bytes } = await makeFile(
+      ["Tên gia đình", "Khu vực", "Sinh hoạt từ năm", "Ghi chú"],
+      [
+        [name, area.name, "2024", "Một\nHai"],
+        ["Gia đình chưa rõ", "Không có khu vực này", "9999", ""],
+      ],
+      format,
+    );
+    const preview = await owner.call(`${path}/preview-import`, bytes, {
+      headers: { "x-file-format": format },
+    });
+    expect(preview.status).toBe(200);
+    const { digest, rows } = preview.payload.data;
+    expect(rows[0].cells.area).toEqual({ id: area.id, label: area.name });
+    expect(rows[1].issues).toHaveProperty("area");
+    expect(rows[1].issues).toHaveProperty("sinceYear");
+    expect(
+      await db.db.collection("families").countDocuments({ churchId: new ObjectId(c.id) }),
+    ).toBe(before);
+    const row = { digest, line: 1, cells: rows[0].cells };
+    expect((await owner.call(`${path}/import-row`, row)).status).toBe(201);
+    const replay = await owner.call(`${path}/import-row`, row);
+    expect(replay.payload.meta.replayed).toBe(true);
+    expect(
+      await db.db.collection("families").countDocuments({ churchId: new ObjectId(c.id) }),
+    ).toBe(before + 1);
+    const files = await owner.call(`${path}/export?format=${format}&q=${encodeURIComponent(name)}`);
+    expect(files.status).toBe(200);
+    const [file] = await decodeFile(files.bytes as Uint8Array, format);
+    expect(file?.headers).toEqual([
+      "Tên gia đình",
+      "Khu vực",
+      "Thành viên",
+      "Sinh hoạt từ năm",
+      "Địa chỉ",
+      "Ghi chú",
+    ]);
+    expect(file?.rows).toEqual([[name, area.name, "", "2024", "", "Một\nHai"]]);
+    const template = await owner.call(`${path}/template?format=${format}`);
+    const [empty] = await decodeFile(template.bytes as Uint8Array, format);
+    expect(empty?.headers).toEqual([
+      "Tên gia đình",
+      "Khu vực",
+      "Sinh hoạt từ năm",
+      "Địa chỉ",
+      "Ghi chú",
+    ]);
+  }
+});
+
 test("workbook schema upgrade requires explicit mode and can be safely rerun", async () => {
   const legacy = db.client.db(`${conf.database}_legacy`);
   try {

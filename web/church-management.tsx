@@ -34,6 +34,8 @@ import {
   TextArea,
   TextInput,
   Toolbar,
+  useActionFeedback,
+  useClearActionFeedback,
 } from "./ui/components";
 
 type Draft = {
@@ -117,6 +119,8 @@ export function ChurchManagement({
   onMembers: () => void;
   onFamilies: () => void;
 }) {
+  const publish = useActionFeedback();
+  const clearFeedback = useClearActionFeedback();
   const initialId = /^\/owner\/churches\/([a-f0-9]{24})$/i.exec(location.pathname)?.[1] ?? null;
   const [selected, setSelected] = useState<string | null>(initialId),
     [detail, setDetail] = useState<ChurchSummary | null>(null),
@@ -165,6 +169,7 @@ export function ChurchManagement({
     } else setError(text);
   }
   function select(id: string | null) {
+    if (id !== selected) clearFeedback();
     setSelected(id);
     setDetail(null);
     setError("");
@@ -399,7 +404,21 @@ export function ChurchManagement({
         pendingRef.current = null;
       }
       setConflict(e instanceof ApiError && e.code === "VERSION_CONFLICT");
-      showError(e, true);
+      if (
+        unknown ||
+        auth(e) ||
+        (e instanceof ApiError &&
+          (["VERSION_CONFLICT", "VALIDATION_FAILED"].includes(e.code) ||
+            Object.keys(e.fieldErrors ?? {}).length))
+      ) {
+        showError(e, true);
+      } else {
+        publish(
+          "error",
+          e instanceof Error ? e.message : "Không thể hoàn tất thao tác.",
+          intent?.key,
+        );
+      }
     } finally {
       savingRef.current = false;
       setSaving(false);

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g5-worship/human-review/7",
+  "event_type": "evaluation",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g5-worship",
+  "recorded_at": "2026-12-28T02:27:33+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "CHURCH-WORKBOOK/g5-worship/implementation/14",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "findings": [],
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "output/workbook/g5/regression.log",
+    "output/workbook/g5/lich/browser-results.json",
+    "output/workbook/g5/chuong-trinh/browser-results.json"
+  ]
+}

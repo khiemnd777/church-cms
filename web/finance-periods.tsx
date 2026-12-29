@@ -77,6 +77,7 @@ export function PeriodPanel({
     prefix: base,
     acceptPath: (p) => p === `${base}/${period}/close`,
     intentResource: { kind: "finance-periods", period },
+    successMessage: false,
     onSuccess: () => {
       if (!mounted.current) return;
       setPreview(null);
@@ -153,7 +154,7 @@ export function PeriodPanel({
   return (
     <Card spacing="section" data-ui="period-panel">
       {error && <Feedback tone="error">{error}</Feedback>}
-      {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
       {!row && !error && <Loading />}
       {row && (
         <>

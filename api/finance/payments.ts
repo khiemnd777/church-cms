@@ -1,4 +1,4 @@
-import { type ClientSession, MongoServerError, ObjectId } from "mongodb";
+import { type ClientSession, type Filter, MongoServerError, ObjectId } from "mongodb";
 import { z } from "zod";
 import { AppError, requireCondition } from "../errors";
 import { objectId, parse, version } from "../http-validation";
@@ -15,6 +15,7 @@ import { decimalString, moneyDecimal } from "./money";
 import type { Payment } from "./payments-model";
 import type { Finance } from "./service";
 import type { LedgerEntry } from "./transactions-model";
+import { workbookQuery } from "./workbook-query";
 
 const draft = z.strictObject({ submissionId: z.uuid().transform((s) => s.toLowerCase()) });
 const voidDraft = z.strictObject({ reason: z.string().normalize("NFC").trim().min(1).max(500) });
@@ -570,6 +571,68 @@ export class Payments {
       (tx, op) => this.authorize(g, op, tx),
     );
   }
+  async list(g: FinanceGrant, params: URLSearchParams) {
+    this.read(g);
+    const query = new TenantQueries(this.key, this.now, "finance-payments");
+    query.allow(params, ["period", "fundId", "match", "direction", "limit", "cursor"]);
+    const period = params.get("period") ?? businessDay(this.now()).slice(0, 7);
+    requireCondition(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(period), 400, "INVALID_REQUEST");
+    const from = `${period}-01`;
+    const next = new Date(`${from}T00:00:00Z`);
+    next.setUTCMonth(next.getUTCMonth() + 1);
+    const until = next.toISOString().slice(0, 10);
+    const fund = params.has("fundId") ? objectId(params.get("fundId") as string) : null;
+    const { text, regex, sort, comparison } = workbookQuery(params);
+    const limit = query.limit(params);
+    const context = query.context(g, "list", [period, fund?.toHexString(), text, sort]);
+    const after = params.has("cursor")
+      ? query.decode(params.get("cursor") as string, context)
+      : null;
+    const filter: Filter<Payment> = {
+      churchId: g.churchId,
+      businessDate: { $gte: from, $lt: until },
+      ...(fund ? { fundId: fund } : {}),
+      $and: [
+        ...(text ? [{ $or: [{ fundName: regex }, { purpose: regex }, { actorName: regex }] }] : []),
+        ...(after
+          ? [
+              {
+                $or: [
+                  { businessDate: { [comparison]: after.key } },
+                  { businessDate: after.key, _id: { [comparison]: objectId(after.id) } },
+                ],
+              },
+            ]
+          : []),
+      ],
+    };
+    if (!filter.$and?.length) delete filter.$and;
+    return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
+      await g.fence(tx);
+      const rows = await this.payments
+        .find(filter, { session: tx, maxTimeMS: 3000 })
+        .sort({ businessDate: sort, _id: sort })
+        .limit(limit + 1)
+        .toArray();
+      const more = rows.length > limit;
+      rows.splice(limit);
+      const last = rows.at(-1);
+      return {
+        items: rows.map((row) => ({
+          id: row._id.toHexString(),
+          businessDate: row.businessDate,
+          fundName: row.fundName,
+          purpose: row.purpose,
+          amount: decimalString(row.amount),
+          actorName: row.actorName,
+          state: row.state ?? "posted",
+        })),
+        nextCursor:
+          more && last ? query.encode(context, last.businessDate, last._id.toHexString()) : null,
+      };
+    });
+  }
+
   async get(g: FinanceGrant, id: string) {
     this.read(g);
     return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {

@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g5-worship/implementation/14",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g5-worship",
+  "recorded_at": "2026-12-28T01:56:19+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 14,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Nối hai sheet vào Bảng tính, tích hợp lịch lặp và các bản chương trình.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm nghiệm thu G4, mở G5 và yêu cầu điểm dừng nghiệm thu trước khi mở G6.",
+    "scope": "Lịch giảng và sinh hoạt, Chương trình ban trong Bảng tính và kiểm chứng local với dữ liệu tổng hợp."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Tái sử dụng lưới, tìm chung, luồng sửa ô, cấu hình cột và kiểm Firefox desktop/mobile theo hai retro.",
+      "contribution_percent_estimate": 50,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill đã dùng trong G5."
+      }
+    },
+    {
+      "skill_id": "api-and-interface-design",
+      "contribution_summary": "Tích hợp Scheduling, Programs và các tệp CSV/XLSX, giữ phiên bản lịch và bản chốt.",
+      "contribution_percent_estimate": 35,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/api-and-interface-design/SKILL.md",
+        "version": null,
+        "sha256": "2550ac99404f1d52566cdd95fd809e0984eb29f1174132a864fb7beb9f688f79",
+        "fingerprint_basis": "SHA-256 của tệp skill đã dùng trong G5."
+      }
+    },
+    {
+      "skill_id": "security-and-hardening",
+      "contribution_summary": "Giữ quyền Hội Thánh, phạm vi ban, kiểm soát tệp và kiểm tra lại ở máy chủ.",
+      "contribution_percent_estimate": 15,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/security-and-hardening/SKILL.md",
+        "version": null,
+        "sha256": "4549688254258d5d6836a0f2d8cf606460a9baf426e9c644d3244a9973778ad3",
+        "fingerprint_basis": "SHA-256 của tệp skill đã dùng trong G5."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_API_AND_PLAYWRIGHT",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Firefox giả lập kích thước mobile.",
+      "Một bài P7.2 bỏ qua theo điều kiện.",
+      "Chưa kiểm thiết bị thật, Safari, UAT hay production."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "reasoning_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/retro/workbook-inline-editor.md",
+    "docs/retro/workbook-columns-church-language.md",
+    "output/workbook/g5/integration.log",
+    "output/workbook/g5/regression.log",
+    "output/workbook/g5/lich/browser-results.json",
+    "output/workbook/g5/chuong-trinh/browser-results.json",
+    "output/workbook/g5/hoi-quy/browser-results.json"
+  ]
+}

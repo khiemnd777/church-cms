@@ -5,6 +5,7 @@ Agent tra mục lục này trước khi lập kế hoạch hoặc bắt đầu t
 | Mã | Dấu hiệu áp dụng | Trạng thái | Retro note |
 | --- | --- | --- | --- |
 | RETRO-WORKBOOK-001 | Khung sửa riêng ô trên desktop, chiều rộng vùng nhập, icon báo lỗi/Hoàn tác hoặc tooltip trong Bảng tính | Áp dụng | [Diện tích vùng nhập khi sửa ô](workbook-inline-editor.md) |
+| RETRO-WORKBOOK-002 | Phác hoặc đổi cột, nhãn, thao tác, kết quả tìm kiếm hay bản xem trước nhập/xuất của Bảng tính | Áp dụng | [Mã nội bộ và cách gọi của Hội Thánh](workbook-columns-church-language.md) |
 
 - **Áp dụng** — Đưa bài học vào kế hoạch và phép kiểm của task phù hợp. Khi bàn giao, nêu mã, phép kiểm và kết quả thực tế.
 - **Tham khảo** — Dùng bằng chứng để điều tra hoặc cân nhắc đề xuất. Áp dụng yêu cầu và chuẩn hiện hành của repo.

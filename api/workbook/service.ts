@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { CareGrant } from "../care/models";
 import type { Care } from "../care/service";
 import { requireCondition } from "../errors";
+import type { FamilyApplication } from "../families/application";
 import { parse, version } from "../http-validation";
 import { idSchema } from "../members/validation";
 import type { RiteGrant } from "../rites/models";
@@ -119,8 +120,10 @@ export class Workbook {
     private visits: Visitation,
     private care: Care,
     private rites: Rites,
+    private families: FamilyApplication,
   ) {}
   operation(g: WorkbookGrant, table: WorkbookTable, id: string) {
+    if (table === "families") return this.families.operation(g, id);
     if (table === "cases" || table === "entries") return this.visits.operation(g, id);
     if (table === "needs" || table === "suggestions") return this.care.operation(g, id);
     return this.rites.operation(g, id);
@@ -178,6 +181,22 @@ export class Workbook {
       422,
       "VALIDATION_FAILED",
     );
+    if (table === "families") {
+      const fields = Object.fromEntries(
+        Object.entries(c).map(([field, value]) => [
+          field === "area" ? "areaId" : field,
+          field === "area" && isRef(value) ? value.id : value,
+        ]),
+      );
+      return id
+        ? this.families.patch(g, id, fields, key, match, requestId)
+        : this.families.create(
+            g,
+            { name: null, areaId: null, sinceYear: null, address: null, notes: null, ...fields },
+            key,
+            requestId,
+          );
+    }
     const prior = id ? await this.read.row(g, table, id) : null;
     if (table === "entries") {
       const v = (prior?.cells.visitCase ?? c.visitCase) as SheetRef | null;

@@ -8,6 +8,7 @@ import { Identity } from "../api/identity/service";
 import { Database, initialize } from "../api/infrastructure/database";
 import { RateLimit } from "../api/infrastructure/rate-limit";
 import { assertComposition } from "./browser-composition";
+import { addAfterScrolling } from "./browser-workbook-header";
 import { localTls } from "./local-tls";
 import { SyntheticClient, syntheticUser } from "./p2-fixtures";
 import { p42Fixture, p42Save, p42Schedule, programCommand } from "./p42-fixtures";
@@ -223,6 +224,196 @@ try {
   };
   const ownerClient = new SyntheticClient("owner", conf.origin, transport);
   assert((await ownerClient.login(fixture.email, password)).status === 200, "owner-fixture-login");
+  const g5 = await p42Fixture(db, ownerClient, fixture.employeeId, 8);
+  const workbookDraft = await p42Save(
+    ownerClient,
+    g5,
+    programCommand("create", { unitId: g5.unit, occurrenceId: g5.occurrence }),
+  );
+  assert(workbookDraft.status === 201, "g5-program-fixture-draft");
+  const savedId = workbookDraft.payload.data.programId as string;
+  const g5Path = `owner/churches/${g5.id}/programs/drafts/${savedId}`;
+  const draft = (await ownerClient.call(g5Path)).payload.data;
+  const existing = draft.rows.length;
+  const seeded = await p42Save(
+    ownerClient,
+    g5,
+    programCommand("save", {
+      rows: [
+        ...draft.rows,
+        ...Array.from({ length: 23 }, (_, index) => ({
+          id: crypto.randomUUID(),
+          templateKey: null,
+          title: `Tiết mục ${index + 1}`,
+          detail: "",
+          assignment: { mode: "not_applicable" },
+        })),
+      ],
+    }),
+    savedId,
+    draft.version,
+  );
+  assert(seeded.status === 200 && existing + 23 === 30, "add-program-30-saved-items");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(`${conf.origin}/owner/churches/${g5.id}/worship`);
+  await page.getByRole("button", { name: "Mở bảng tính chương trình", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "Tìm trong các sheet" });
+  await search.fill(g5.schedule.input.label);
+  await page
+    .locator('.profile-workbook-search-results [aria-label="Chương trình ban"]')
+    .getByRole("button", { name: new RegExp(g5.schedule.input.label) })
+    .click();
+  const grid = page.getByRole("grid", { name: "Tiết mục chương trình", exact: true });
+  await grid.waitFor();
+  const cols = await grid
+    .locator("th[data-column]")
+    .evaluateAll((items) => items.map((item) => item.querySelector("button")?.textContent?.trim()));
+  assert(
+    cols.join("|") === "Thứ tự|Tiết mục|Người phụ trách|Nội dung",
+    "g5-program-exact-columns-without-code",
+  );
+  await grid.getByRole("button", { name: "Tiết mục", exact: true }).click();
+  for (const [size, viewport] of [
+    ["desktop", { width: 1440, height: 900 }],
+    ["mobile", { width: 390, height: 844 }],
+  ] as const) {
+    await page.setViewportSize(viewport);
+    const add = await addAfterScrolling(page, `add-program-${size}`, assert, evidence);
+    await add.click();
+    const title = page.getByRole("textbox", { name: "Tiết mục", exact: true });
+    await title.and(page.locator(":focus")).waitFor();
+    assert(
+      await title.evaluate((field) => document.activeElement === field),
+      `add-program-${size}-focuses-new-item`,
+    );
+    assert(await add.isHidden(), `add-program-${size}-prevents-second-add-while-editing`);
+    await title.fill(`Tiết mục thêm trên ${size}`);
+    await page
+      .getByRole("button", { name: size === "mobile" ? "Lưu" : "Hủy", exact: true })
+      .click();
+    await title.waitFor({ state: "hidden" });
+  }
+  assert(
+    (await ownerClient.call(g5Path)).payload.data.rows.length === 30,
+    "add-program-working-row-requires-save-draft",
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await grid.getByRole("button", { name: "Thứ tự", exact: true }).click();
+  const titleCell = grid.locator('td[data-column="title"]').first();
+  await titleCell.press("Enter");
+  const editor = page.getByRole("dialog", { name: "Sửa ô Tiết mục", exact: true });
+  const titleInput = editor.getByRole("textbox", { name: "Tiết mục", exact: true });
+  const dimensions = () =>
+    editor.evaluate((node) => {
+      const input = node.querySelector("textarea") as HTMLTextAreaElement;
+      return [node.clientWidth, node.clientHeight, input.clientWidth, input.clientHeight];
+    });
+  const normal = await dimensions();
+  const rowHeight = await titleCell
+    .locator("..")
+    .evaluate((node) => node.getBoundingClientRect().height);
+  await titleInput.fill("");
+  await titleInput.press("Enter");
+  const error = editor.getByRole("button", { name: "Xem lỗi ô Tiết mục", exact: true });
+  await error.waitFor();
+  const failed = await dimensions();
+  await error.hover();
+  await editor.getByRole("tooltip").waitFor();
+  const tooltip = await dimensions();
+  spacingEvidence.push({ name: "g5-program-editor", normal, failed, tooltip, rowHeight });
+  assert(
+    JSON.stringify(normal) === JSON.stringify(failed) &&
+      JSON.stringify(normal) === JSON.stringify(tooltip) &&
+      (await titleCell.locator("..").evaluate((node) => node.getBoundingClientRect().height)) ===
+        rowHeight,
+    "g5-retro-editor-size-and-row-stable",
+  );
+  await page.screenshot({ path: `${evidence}/g5-program-cell-error.png` });
+  await titleInput.fill("Cầu nguyện và ca ngợi");
+  await titleInput.press("Enter");
+  await grid.getByText("Cầu nguyện và ca ngợi", { exact: true }).waitFor();
+  const before = await ownerClient.call(g5Path);
+  assert(
+    before.payload.data.rows[0].title !== "Cầu nguyện và ca ngợi",
+    "g5-edit-takes-effect-in-working-draft-only",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const firstCard = page.locator(".profile-workbook-mobile .card").filter({
+    hasText: "Cầu nguyện và ca ngợi",
+  });
+  await firstCard.scrollIntoViewIfNeeded();
+  await firstCard.getByRole("button", { name: "Sửa Cầu nguyện và ca ngợi", exact: true }).click();
+  await firstCard.getByRole("textbox", { name: "Nội dung", exact: true }).fill("Cầu nguyện chung");
+  await firstCard.getByRole("button", { name: "Lưu", exact: true }).click();
+  await firstCard.getByText("Cầu nguyện chung", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: "Nhập", exact: true }).click();
+  const imported = page.getByRole("dialog", { name: "Nhập Chương trình ban" });
+  await imported.getByLabel("File CSV hoặc XLSX").setInputFiles({
+    name: "tiet-muc.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Tiết mục,Người phụ trách,Nội dung\nĐọc Lời Chúa,Không áp dụng,Giăng 15\n"),
+  });
+  await imported.getByRole("button", { name: "Xem trước", exact: true }).click();
+  await imported.getByRole("button", { name: "Nhập 1 dòng", exact: true }).click();
+  await imported.waitFor({ state: "hidden" });
+  await grid.getByText("Đọc Lời Chúa", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Lưu nháp", exact: true }).click();
+  await page.getByRole("button", { name: "Xác nhận lưu chương trình", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Xem trước chương trình", exact: true })
+    .waitFor({ state: "hidden" });
+  await grid.getByText("Đọc Lời Chúa", { exact: true }).waitFor();
+  const after = (await ownerClient.call(g5Path)).payload.data;
+  assert(
+    after.rows[0].title === "Cầu nguyện và ca ngợi" &&
+      after.rows[0].detail === "Cầu nguyện chung" &&
+      after.rows[30].title === "Tiết mục thêm trên mobile" &&
+      after.rows.at(-1).title === "Đọc Lời Chúa",
+    "g5-program-import-and-edit-saved-together",
+  );
+  await page.getByRole("button", { name: "Chốt chương trình", exact: true }).click();
+  const finalize = page.getByRole("dialog", { name: "Xác nhận chốt chương trình", exact: true });
+  await finalize.waitFor();
+  const check = finalize.getByRole("checkbox", { name: /Tôi xác nhận còn/ });
+  if (await check.count()) await check.check();
+  await finalize.getByRole("button", { name: "Chốt phiên bản", exact: true }).click();
+  await finalize.waitFor({ state: "hidden" });
+  await grid.getByText("Đọc Lời Chúa", { exact: true }).waitFor();
+  assert(
+    (await ownerClient.call(g5Path)).payload.data.state === "finalized",
+    "g5-program-finalized-through-preview",
+  );
+  assert(
+    (await grid.getByRole("button", { name: /Bỏ tiết mục/ }).count()) === 0,
+    "g5-program-edition-read-only",
+  );
+  assert(
+    (await page.getByRole("button", { name: "Thêm dòng", exact: true }).count()) === 0,
+    "add-program-absent-for-edition",
+  );
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await assertComposition(page, `g5-program-desktop-${theme}`, assert, evidence);
+    await page.screenshot({ path: `${evidence}/g5-program-desktop-${theme}.png` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const card = page.locator(".profile-workbook-mobile .card").filter({ hasText: "Đọc Lời Chúa" });
+    await card.waitFor();
+    assert(
+      (await card.locator("dt").count()) === cols.length &&
+        (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)),
+      `g5-program-mobile-fields-${theme}`,
+    );
+    await assertComposition(page, `g5-program-mobile-${theme}`, assert, evidence);
+    await page.screenshot({ path: `${evidence}/g5-program-mobile-${theme}.png` });
+    await card.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: `${evidence}/g5-program-mobile-card-${theme}.png` });
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.emulateMedia({ colorScheme: "light" });
   const church = await p42Fixture(db, ownerClient, fixture.employeeId, 70);
   const target = `${conf.origin}/owner/churches/${church.id}/worship?programUnit=${church.unit}&programOccurrence=${church.occurrence}`;
   await page.goto(target);
@@ -472,18 +663,17 @@ try {
   await page.getByLabel("Tiết mục 1 · tên", { exact: true }).fill("Bản hai synthetic");
   // Real commit, then drop the browser response and reconcile the identical frozen intent.
   const lostPath = `**/api/v1/owner/churches/${church.id}/programs/drafts/${programId}`;
+  let lostKey = "";
   await page.route(lostPath, async (route) => {
     if (route.request().method() === "PATCH") {
+      lostKey = route.request().headers()["idempotency-key"] ?? "";
       const committed = await route.fetch();
       const payload = await committed.json();
-      await route.fulfill({
-        status: 503,
-        contentType: "application/json",
-        body: JSON.stringify({
-          error: { code: "OUTCOME_UNKNOWN", message: "Mất phản hồi synthetic" },
-          meta: { operationId: payload.data.operationId },
-        }),
-      });
+      assert(
+        committed.ok() && typeof payload.data?.operationId === "string",
+        `lost-response-was-committed-${committed.status()}`,
+      );
+      await route.abort("failed");
     } else await route.continue();
   });
   await page.getByRole("button", { name: "Lưu nháp", exact: true }).click();
@@ -508,12 +698,43 @@ try {
   } catch (error) {
     if (!(await page.getByLabel("Mật khẩu", { exact: true }).isVisible())) throw error;
   }
-  await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
-  await page
+  const reauthHeading = page.getByRole("heading", { name: "Xác thực lại", exact: true });
+  const loginHeading = page.getByRole("heading", { name: "Đăng nhập", exact: true });
+  const retryProgram = page
     .getByRole("button", { name: "Đối soát chương trình / thử lại cùng yêu cầu", exact: true })
-    .first()
-    .click();
+    .first();
+  await reauthHeading.or(loginHeading).waitFor();
+  const programListReady = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname.endsWith("/programs/drafts") &&
+      response.request().method() === "GET" &&
+      response.ok(),
+  );
+  if (await loginHeading.isVisible()) {
+    await page.getByLabel("Email", { exact: true }).fill(fixture.email);
+    await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+    await reauthHeading.or(retryProgram).waitFor();
+  }
+  if (await reauthHeading.isVisible()) {
+    await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Tiếp tục", exact: true }).click();
+  }
+  await retryProgram.waitFor();
+  await programListReady;
+  await page.waitForLoadState("networkidle");
+  const replayResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/programs/drafts/${programId}`) &&
+      response.request().method() === "PATCH" &&
+      response.ok(),
+  );
+  await retryProgram.click();
+  const replayed = await replayResponse;
+  assert(
+    !!lostKey && lostKey === replayed.request().headers()["idempotency-key"],
+    "reconciliation-replays-identical-intent",
+  );
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   // Receipt reconciliation closes the modal before the program/editions refetch settles.
   // Wait for that observable network work before entering the next independent intent.
@@ -670,7 +891,10 @@ try {
     `${evidence}/browser-failure.json`,
     JSON.stringify({ error: safe, errors, checks: result, spacing: spacingEvidence }, null, 2),
   );
-  await page.screenshot({ path: `${evidence}/browser-failure.png` });
+  await page.screenshot({
+    path: `${evidence}/browser-failure.png`,
+    style: "input[type=password] { visibility: hidden !important; }",
+  });
   throw new Error(safe);
 } finally {
   await context.close();

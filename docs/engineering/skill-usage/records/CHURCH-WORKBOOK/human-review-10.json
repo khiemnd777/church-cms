@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g7-finance/human-review/10",
+  "event_type": "evaluation",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g7-finance",
+  "recorded_at": "2026-12-29T10:54:07+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "CHURCH-WORKBOOK/g7-finance/implementation/17",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "findings": [],
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "output/workbook/g7/browser/g7-finance-desktop-light.png",
+    "output/workbook/g7/browser/browser-results.json",
+    "output/workbook/g7/regression.log"
+  ]
+}

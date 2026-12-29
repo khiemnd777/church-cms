@@ -55,13 +55,14 @@ Tất cả caller nhập từ `web/ui/components`; biểu tượng từ cùng ex
 | Nội dung | Card, SectionHeader, Badge, KeyValueList | label/value/tone đã xác định; hiển thị `null` theo nghiệp vụ |
 | Số liệu | StatCard, Stats | giá trị thật; unavailable hiển thị “—”, không đổi null thành0 |
 | Danh sách | Toolbar, TableFrame, PaginationControl | semantic table, tìm/lọc/paging tại API; kit không tải/lọc dữ liệu |
-| Phản hồi | Feedback, EmptyState, Loading | thông báo có nghĩa, trạng thái thật; không giả thành công |
+| Phản hồi | Feedback, ActionFeedbackProvider, useActionFeedback, EmptyState, Loading | lỗi trường, lỗi tải và trạng thái đối soát theo ngữ cảnh. Kết quả thao tác nhất thời phát qua popup dùng chung |
 | Tương tác | Tabs, Modal, Drawer, DialogActions | state mở/chọn, quyền, pending/locked, submit/cancel. Native dialog + vòng Tab giữ focus/Escape; locked không cho đóng |
 
 Tabs nhận id riêng, caller nối panel bằng `${id}-panel-${item.id}`/`${id}-tab-${item.id}` để tránh trùng và giữ aria-controls/labelledby. Tabs dùng keyboard Left/Right/Home/End, bỏ qua disabled. Caller cung cấp nội dung theo tab được chọn. Không dựng abstraction data-grid/form engine mới. Modal dùng native `<dialog>` với CSS nguồn; không đóng khi click backdrop để tránh mất intent trong luồng CRUD. Khi đóng trả focus về trigger còn tồn tại. Drawer điều hướng có Escape/Tab vòng/khôi phục focus, background inert và tự đóng khi sang desktop.
 
 ## Adaptations có chủ đích
 
+- Popup kết quả thao tác hiện từng thông báo ở góc trên bên phải vùng nhìn. Trên desktop, nếu màn hình có thanh đầu, popup nằm cách mép dưới thanh đầu một khoảng `--space-2` để người dùng vẫn thao tác được trên thanh. Popup dùng lớp nổi của trình duyệt và vùng thông báo thuộc hộp thoại đang mở khi có `Modal` hoặc `Drawer`. Thành công tự đóng sau 5 giây, lỗi và cảnh báo đợi người dùng đóng. Vùng thông báo kế thừa token sáng/tối, giữ focus khi xuất hiện và bị xóa khi phiên hoặc Hội Thánh đổi. [Kế hoạch UI-FEEDBACK-01](project-plan.md#ui-feedback-01).
 - Native dialog thay demo div+scrim: giữ geometry/theme nguồn, bỏ UA margin/max-width/border để tránh lệch; mở focus vào field đầu tiên, vòng Tab tường minh và trả focus khi đóng. Heading được focus để định hướng nhưng không vẽ viền control quanh tiêu đề.
 - Header action căn phải kế thừa `.card-h .link` của nguồn và mockup owner; caller có thể dùng nút Sửa secondary. Fixture source chỉ dùng common CSS nguyên bản, không tuyên bố pixel-match toàn bộ owner header.
 - Tooltip theo token nguồn, tự giới hạn vị trí trong viewport, chỉ xuất hiện khi hover/focus và đóng bằng Escape; không tạo overflow khi ẩn. Wrapper không nhận thao tác thay button.

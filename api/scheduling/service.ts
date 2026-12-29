@@ -1,4 +1,4 @@
-import { type ClientSession, type Filter, ObjectId } from "mongodb";
+import { type ClientSession, type Document, type Filter, ObjectId } from "mongodb";
 import type { Audit } from "../audit/service";
 import type { TenantGrant } from "../authorization/tenant-grant";
 import { requireCondition } from "../errors";
@@ -6,6 +6,8 @@ import { objectId, parse, version } from "../http-validation";
 import { digest } from "../identity/crypto";
 import type { Database } from "../infrastructure/database";
 import { businessDay, shiftDay, validDay } from "../members/dates";
+import { searchName } from "../members/models";
+import { escaped } from "../members/queries";
 import type { SchedulingMembers } from "../members/scheduling";
 import { canonical, type Operations } from "../operations/service";
 import type { Organization } from "../organization/service";
@@ -23,8 +25,24 @@ import {
   expand,
   type ScheduleCommand,
   type ScheduleInput,
+  scheduleInput,
   times,
 } from "./validation";
+
+const workbookSortFields = {
+  label: "input.label",
+  startAt: "startAt",
+  endAt: "endAt",
+  speaker: "speakerName",
+  theme: "input.theme",
+  state: "state",
+  scripture: "input.scripture",
+  leader: "leaderName",
+  choir: "choirName",
+  location: "input.location",
+  communion: "input.communion",
+  unit: "unitName",
+} as const;
 export class Scheduling {
   private query: TenantQueries;
   constructor(
@@ -167,7 +185,7 @@ export class Scheduling {
       return scheduleDto(await this.raw(g, id, tx));
     });
   }
-  async list(g: ScheduleGrant, q: URLSearchParams) {
+  async list(g: ScheduleGrant, q: URLSearchParams, exportLimit?: number) {
     this.query.allow(q, [
       "from",
       "to",
@@ -175,9 +193,12 @@ export class Scheduling {
       "unitId",
       "state",
       "kind",
-      "limit",
-      "cursor",
       "sundays",
+      "q",
+      "id",
+      "sort",
+      "direction",
+      ...(exportLimit ? [] : ["limit", "cursor"]),
     ]);
     requireCondition(!q.has("sundays") || q.get("sundays") === "true", 400, "INVALID_REQUEST");
     const from = q.get("from") ?? businessDay(this.now());
@@ -187,7 +208,19 @@ export class Scheduling {
       unit = q.get("unitId"),
       state = q.get("state"),
       kind = q.get("kind"),
-      limit = this.query.limit(q);
+      limit = exportLimit ?? this.query.limit(q),
+      id = q.get("id"),
+      term = searchName(q.get("q") ?? ""),
+      sort = q.get("sort") ?? "startAt",
+      direction = q.get("direction") ?? "asc";
+    requireCondition(
+      Object.hasOwn(workbookSortFields, sort) &&
+        (direction === "asc" || direction === "desc") &&
+        term.length <= 100,
+      400,
+      "INVALID_REQUEST",
+    );
+    const column = workbookSortFields[sort as keyof typeof workbookSortFields];
     requireCondition(
       validDay(from) && validDay(to) && to >= from && to <= shiftDay(from, 91),
       400,
@@ -212,22 +245,30 @@ export class Scheduling {
           state,
           kind,
           q.get("sundays"),
+          id,
+          term,
+          sort,
+          direction,
           revision,
           g.unitScope ?? null,
         ]);
       const after = q.has("cursor") ? this.query.decode(q.get("cursor") as string, context) : null;
       const filter: Filter<ScheduleRow> = {
         churchId: g.churchId,
-        startAt: {
-          $gte: new Date(`${from}T00:00:00+07:00`),
-          $lt: new Date(`${shiftDay(to, 1)}T00:00:00+07:00`),
-        },
+        ...(id
+          ? { _id: objectId(id) }
+          : {
+              startAt: {
+                $gte: new Date(`${from}T00:00:00+07:00`),
+                $lt: new Date(`${shiftDay(to, 1)}T00:00:00+07:00`),
+              },
+            }),
         ...(scope ? { "input.scope": scope } : {}),
         ...(unit ? { "input.unitId": unit } : {}),
         ...(kind ? { "input.kind": kind } : {}),
         ...(state ? { state: state as ScheduleRow["state"] } : {}),
       };
-      if (q.has("sundays"))
+      if (!id && q.has("sundays"))
         filter.$expr = {
           $eq: [{ $dayOfWeek: { date: "$startAt", timezone: "Asia/Ho_Chi_Minh" } }, 1],
         };
@@ -240,26 +281,48 @@ export class Scheduling {
         filter.state = state && state !== "scheduled" ? { $in: [] } : "scheduled";
         if (scope === "church") filter["input.unitId"] = { $in: [] };
       }
-      if (after) {
+      if (term) {
+        const regex = { $regex: escaped(term), $options: "i" };
+        filter.$and = [
+          {
+            $or: [
+              "input.label",
+              "input.theme",
+              "input.scripture",
+              "speakerName",
+              "leaderName",
+              "unitName",
+            ].map((field) => ({ [field]: regex })),
+          },
+        ];
+      }
+      const calendarOrder = column === "startAt" && direction === "asc";
+      if (after && calendarOrder) {
         requireCondition(Number.isFinite(Date.parse(after.key)), 400, "INVALID_CURSOR");
         filter.$or = [
           { startAt: { $gt: new Date(after.key) } },
           { startAt: new Date(after.key), _id: { $gt: objectId(after.id) } },
         ];
       }
-      const rows = await this.rows
-          .find(filter, { session: tx })
-          .sort({ startAt: 1, _id: 1 })
-          .limit(limit + 1)
-          .toArray(),
-        more = rows.length > limit;
+      const rows = calendarOrder
+        ? await this.rows
+            .find(filter, { session: tx })
+            .sort({ startAt: 1, _id: 1 })
+            .limit(limit + 1)
+            .toArray()
+        : await this.workbookSorted(filter, column, direction, after, limit + 1, tx);
+      const more = rows.length > limit;
       rows.splice(limit);
       const last = rows.at(-1);
       return {
         items: rows.map(scheduleDto),
         nextCursor:
           more && last
-            ? this.query.encode(context, last.startAt.toISOString(), last._id.toHexString())
+            ? this.query.encode(
+                context,
+                "workbookOrder" in last ? String(last.workbookOrder) : last.startAt.toISOString(),
+                last._id.toHexString(),
+              )
             : null,
         revision,
         from,
@@ -269,6 +332,40 @@ export class Scheduling {
         scope: g.unitScope ?? null,
       };
     });
+  }
+  private workbookSorted(
+    filter: Filter<ScheduleRow>,
+    column: string,
+    direction: "asc" | "desc",
+    after: { key: string; id: string } | null,
+    limit: number,
+    tx: ClientSession,
+  ) {
+    const sign = direction === "asc" ? 1 : -1;
+    const compare = sign === 1 ? "$gt" : "$lt";
+    const stages: Document[] = [
+      { $match: filter },
+      {
+        $set: {
+          workbookOrder: {
+            $substrCP: [{ $toLower: { $toString: { $ifNull: [`$${column}`, ""] } } }, 0, 400],
+          },
+        },
+      },
+    ];
+    if (after)
+      stages.push({
+        $match: {
+          $or: [
+            { workbookOrder: { [compare]: after.key } },
+            { workbookOrder: after.key, _id: { [compare]: objectId(after.id) } },
+          ],
+        },
+      });
+    stages.push({ $sort: { workbookOrder: sign, _id: sign } }, { $limit: limit });
+    return this.rows
+      .aggregate<ScheduleRow & { workbookOrder: string }>(stages, { session: tx, maxTimeMS: 10000 })
+      .toArray();
   }
   async people(g: ScheduleGrant, q: URLSearchParams) {
     this.manager(g);
@@ -594,9 +691,40 @@ export class Scheduling {
     match: string | null,
     requestId: string,
   ) {
+    return this.persist(g, id, parse(commandInput, raw), key, match, requestId, false);
+  }
+  async addWorkbookDraft(g: ScheduleGrant, raw: unknown, key: string, requestId: string) {
+    const input = parse(scheduleInput, raw);
+    requireCondition(input.repeat.kind === "once", 422, "VALIDATION_FAILED");
+    return this.persist(
+      g,
+      null,
+      {
+        input,
+        state: "draft",
+        range: "one",
+        reason: null,
+        preview: null,
+        conflictsConfirmed: false,
+        exceptionsConfirmed: false,
+      },
+      key,
+      null,
+      requestId,
+      true,
+    );
+  }
+  private async persist(
+    g: ScheduleGrant,
+    id: string | null,
+    b: ScheduleCommand,
+    key: string | null,
+    match: string | null,
+    requestId: string,
+    workbookDraft: boolean,
+  ) {
     this.manager(g);
-    const b = parse(commandInput, raw),
-      expected = id ? version(match) : null;
+    const expected = id ? version(match) : null;
     const guarded = {
       ...g,
       fence: async (tx: ClientSession) => {
@@ -616,7 +744,7 @@ export class Scheduling {
         const old = id ? await this.raw(g, id, tx) : null;
         requireCondition(!old || old.version === expected, 412, "VERSION_CONFLICT");
         const p = await this.proposal(g, b, old, tx);
-        requireCondition(b.preview === p.context, 412, "SCHEDULE_PREVIEW_STALE");
+        requireCondition(workbookDraft || b.preview === p.context, 412, "SCHEDULE_PREVIEW_STALE");
         requireCondition(
           !p.conflicts.length || (b.conflictsConfirmed && !!b.reason),
           422,

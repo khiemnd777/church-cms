@@ -56,7 +56,6 @@ export function QrAttendance({
   const [active, setActive] = useState(false),
     [resolving, setResolving] = useState(false),
     [facing, setFacing] = useState<"environment" | "user">("environment"),
-    [message, setMessage] = useState(""),
     [resolutionError, setResolutionError] = useState("");
   function stop() {
     camera.current?.stop();
@@ -77,12 +76,9 @@ export function QrAttendance({
     onAuthError: authFailure,
     prefix,
     operationPath: `${prefix}/operations`,
-    onSuccess: () => {
-      setMessage(
-        `${person.current || "Thao tác"}: đã ghi nhận có mặt. Người đã có mặt được giữ nguyên.`,
-      );
-      onChanged();
-    },
+    successMessage: () =>
+      `${person.current || "Thao tác"}: đã ghi nhận có mặt. Người đã có mặt được giữ nguyên.`,
+    onSuccess: onChanged,
   });
   const blocked = mutation.busy || !!pending;
   const blockedRef = useRef(blocked);
@@ -95,7 +91,6 @@ export function QrAttendance({
     inflight.current = true;
     setResolving(true);
     setResolutionError("");
-    setMessage("");
     const controller = new AbortController();
     request.current = controller;
     void tenantRequest<Resolution>(realm, `${path}/qr-resolutions`, {
@@ -189,9 +184,8 @@ export function QrAttendance({
         </Stack>
         <QrVideo videoRef={video} />
         {resolving && <Feedback>Đang xác minh thẻ…</Feedback>}
-        {message && <Feedback>{message}</Feedback>}
         {resolutionError && <Feedback tone="error">{resolutionError}</Feedback>}
-        {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+        {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
         {pending && (
           <Feedback tone="warning">
             <p>Kết quả đang chờ đối soát. Camera dừng nhận mã mới.</p>

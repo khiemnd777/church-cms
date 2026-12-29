@@ -87,6 +87,7 @@ export function PaymentDetail({
     prefix: base,
     acceptPath: (p) => p === `${base}/void`,
     intentResource: { kind: "payment-void", paymentId: id },
+    successMessage: false,
     onSuccess: () => {
       if (lostRef.current) return;
       setEditor(false);
@@ -147,7 +148,7 @@ export function PaymentDetail({
   const feedback = (
     <>
       {error && <Feedback tone="error">{error}</Feedback>}
-      {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
       {ownPending && (
         <Card spacing="content">
           <Feedback>
