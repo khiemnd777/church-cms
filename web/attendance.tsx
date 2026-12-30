@@ -452,7 +452,7 @@ export function AttendanceView({
   }
   const feedback = (
     <>
-      {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
       {pending && (
         <Feedback tone="warning">
           <p>Kết quả thao tác đang chờ đối soát. Chưa tạo thao tác mới.</p>
@@ -510,7 +510,6 @@ export function AttendanceView({
           </Button>
         </Feedback>
       )}
-      {mutation.notice && <Feedback>{mutation.notice}</Feedback>}
       {!dialog && feedback}
       <Toolbar>
         <Field label="Từ ngày">

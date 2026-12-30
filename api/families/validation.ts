@@ -6,7 +6,11 @@ const text = (max: number) => z.string().transform(normalized).pipe(z.string().m
 export const familyFields = {
   name: text(200).nullable(),
   address: text(500).nullable(),
-  notes: text(1000).nullable(),
+  notes: z
+    .string()
+    .transform((value) => value.normalize("NFC").replace(/\r\n?/g, "\n").trim())
+    .pipe(z.string().min(1).max(1000))
+    .nullable(),
   sinceYear: z.number().int().min(1).max(9999).nullable(),
   areaId: idSchema.nullable(),
 };

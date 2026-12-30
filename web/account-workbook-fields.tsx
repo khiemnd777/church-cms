@@ -12,6 +12,7 @@ import {
   PaginationControl,
   Stack,
   TextInput,
+  useActionFeedback,
 } from "./ui/components";
 
 export function AccountUnitPicker({
@@ -134,8 +135,7 @@ export function AccountCredential({
   credential: CredentialInfo;
   close: () => void;
 }) {
-  const [message, setMessage] = useState("");
-  const [failed, setFailed] = useState(false);
+  const publish = useActionFeedback();
   const login = `${location.origin}${credential.loginPath}`;
   const expires = new Date(credential.expiresAt).toLocaleString("vi-VN");
   async function copy() {
@@ -143,11 +143,9 @@ export function AccountCredential({
       await navigator.clipboard.writeText(
         `${login}\nEmail: ${email}\nMật khẩu tạm: ${credential.password}\nHết hạn: ${expires}`,
       );
-      setFailed(false);
-      setMessage("Đã sao chép thông tin đăng nhập.");
+      publish("success", "Đã sao chép thông tin đăng nhập.");
     } catch {
-      setFailed(true);
-      setMessage("Không sao chép được. Chọn và sao chép thông tin đang hiển thị.");
+      publish("error", "Không sao chép được. Chọn và sao chép thông tin đang hiển thị.");
     }
   }
   return (
@@ -162,7 +160,6 @@ export function AccountCredential({
       <Field label="Mật khẩu tạm" hint="Thông tin chỉ hiển thị ở bước này.">
         <TextInput readOnly autoComplete="off" value={credential.password} />
       </Field>
-      {message && <Feedback tone={failed ? "error" : "success"}>{message}</Feedback>}
       <DialogActions>
         <Button onClick={() => void copy()}>Sao chép thông tin đăng nhập</Button>
         <Button onClick={close}>Xong</Button>

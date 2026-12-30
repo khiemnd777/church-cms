@@ -51,6 +51,7 @@ import {
   TextArea,
   TextInput,
   Toolbar,
+  useActionFeedback,
 } from "./ui/components";
 import { PresenceDots } from "./ui/components/presence";
 import "./members-management.css";
@@ -112,6 +113,7 @@ export function MembersManagement({
   initialCreate,
 }: Props) {
   const base = `${realm === "owner" ? "owner/" : ""}churches/${churchId}`;
+  const publish = useActionFeedback();
   const [ctx, setCtx] = useState<Context | null>(null),
     [options, setOptions] = useState<MemberOptions | null>(null),
     [units, setUnits] = useState<UnitDto[]>([]),
@@ -176,7 +178,7 @@ export function MembersManagement({
       void open(result.member.id);
     },
   });
-  const { busy, error, fields, notice, fail, setError, setFields, setNotice } = mutation,
+  const { busy, inlineError, fields, fail, setError, setFields } = mutation,
     locked = busy || !!pending,
     currentPending =
       pending?.realm === realm &&
@@ -459,8 +461,7 @@ export function MembersManagement({
           ← Chi tiết Hội Thánh
         </Button>
       )}
-      {error && <Feedback tone="error">{error}</Feedback>}
-      {notice && <Feedback>{notice}</Feedback>}
+      {inlineError && <Feedback tone="error">{inlineError}</Feedback>}
       {currentPending && (
         <Card spacing="content">
           <SectionHeader title="Thao tác chưa được đối soát" />
@@ -481,7 +482,7 @@ export function MembersManagement({
           </DialogActions>
         </Card>
       )}
-      {!ctx && !error && <Loading />}
+      {!ctx && !inlineError && <Loading />}
       {ctx && (
         <>
           <DataExchangePanel
@@ -517,7 +518,6 @@ export function MembersManagement({
                     setFormSeed((v) => v + 1);
                     setFields({});
                     setError("");
-                    setNotice("");
                   }}
                 />
               )}
@@ -799,7 +799,7 @@ export function MembersManagement({
               {page?.nextCursor && (
                 <PaginationControl loading={more || locked} onMore={() => void loadMore()} />
               )}
-              {error && !loading && (
+              {inlineError && !loading && (
                 <Button disabled={locked} onClick={() => setRefresh((v) => v + 1)}>
                   Tải lại danh sách
                 </Button>
@@ -1082,7 +1082,7 @@ export function MembersManagement({
             realm={realm}
             base={base}
             locked={locked}
-            error={error}
+            error={inlineError}
             fields={fields}
             onClose={() => setProfile(null)}
             onReload={() => void reloadForm()}
@@ -1171,7 +1171,7 @@ export function MembersManagement({
               />
             </Field>
           )}
-          {error && <Feedback tone="error">{error}</Feedback>}
+          {inlineError && <Feedback tone="error">{inlineError}</Feedback>}
           {currentPending && <Feedback tone="warning">Thao tác chưa được đối soát.</Feedback>}
           <DialogActions>
             {currentPending ? (
@@ -1191,7 +1191,7 @@ export function MembersManagement({
                 <Button disabled={locked} onClick={() => setChange(null)}>
                   Hủy
                 </Button>
-                {error && selected && (
+                {inlineError && selected && (
                   <Button disabled={locked} onClick={() => void open(selected.id)}>
                     Tải bản mới
                   </Button>
@@ -1225,7 +1225,7 @@ export function MembersManagement({
               setReconcile(false);
               setFilters({ ...blankFilters, participation: "all" });
               setRefresh((v) => v + 1);
-              setNotice("Đối soát dữ liệu hiện tại trước thao tác mới.");
+              publish("warning", "Đối soát dữ liệu hiện tại trước thao tác mới.");
             }}
           >
             Về danh sách để đối soát

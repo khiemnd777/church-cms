@@ -83,10 +83,21 @@ import { CertificateVisits } from "./visitation/certificates";
 import { Visitation } from "./visitation/service";
 import { VisitationSources } from "./visitation/sources";
 import { AccountWorkbook } from "./workbook/accounts";
-import { workbookTables } from "./workbook/columns";
+import { workbookPermission, workbookTables } from "./workbook/columns";
 import { WorkbookRead } from "./workbook/read";
 import { Workbook, type WorkbookGrant } from "./workbook/service";
 import { importKey, WorkbookTransfer } from "./workbook/transfer";
+import {
+  importScheduleRow,
+  previewProgramFile,
+  previewScheduleFile,
+  programFile,
+  programTemplate,
+  scheduleFile,
+  workbookDownload,
+  workbookFileQuery,
+  workbookFormat,
+} from "./workbook/worship-files";
 export interface RequestInfo {
   ip: string;
 }
@@ -262,7 +273,7 @@ const messages: Record<string, string> = {
   IMPORT_ALREADY_STARTED:
     "Phiên đã ghi dữ liệu; chỉ được đối chiếu phần chưa ghi, không thay file hoặc ánh xạ.",
   UNIT_NOT_AVAILABLE: "Ban hoặc khu vực không khả dụng. Tải lại danh mục để kiểm tra.",
-  FAMILY_MERGED: "Hộ đã được gộp. Mở hộ đích để tiếp tục.",
+  FAMILY_MERGED: "Gia đình này đã được gộp. Mở gia đình đang sinh hoạt để tiếp tục.",
   FAMILY_COMMAND_LIMIT:
     "Mỗi lệnh tối đa100 hồ sơ; không xử lý một phần. Giảm số người được chọn hoặc đối soát trước khi tiếp tục.",
   FAMILY_MEMBER_MISMATCH: "Thành viên hoặc hộ đích không khớp. Tải lại để kiểm tra.",
@@ -575,9 +586,9 @@ export function createApp(
     conf.csrfKey,
     identity.now,
   );
-  const workbookRead = new WorkbookRead(identity.db, conf.csrfKey, identity.now);
-  const workbook = new Workbook(workbookRead, visitation, care, rites);
-  const workbookTransfer = new WorkbookTransfer(workbookRead);
+  const workbookRead = new WorkbookRead(identity.db, conf.csrfKey, identity.now, familyApp);
+  const workbook = new Workbook(workbookRead, visitation, care, rites, familyApp);
+  const workbookTransfer = new WorkbookTransfer(workbookRead, familyApp);
   const churchReports = new Reports(
     identity.db,
     new ReportSource(
@@ -781,7 +792,7 @@ export function createApp(
             );
           }
         } else if (
-          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/finance\/(?:expense-proposals\/[^/]+\/(?:payment-preview|payment)|payments\/(?:operations\/[^/]+|[^/]+(?:\/(?:history|void-preview|void))?))$/.test(
+          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/finance\/(?:expense-proposals\/[^/]+\/(?:payment-preview|payment)|payments(?:\/(?:operations\/[^/]+|[^/]+(?:\/(?:history|void-preview|void))?))?)$/.test(
             path,
           )
         ) {
@@ -854,7 +865,8 @@ export function createApp(
               headers.set("ETag", `"${result.data.version}"`);
               response = json(result.data, result.status, { replayed: result.replayed });
             }
-          } else if (id === "operations") {
+          } else if (!id) response = json(await payments.list(grant, url.searchParams));
+          else if (id === "operations") {
             requireCondition(!url.search, 400, "INVALID_REQUEST");
             response = json(await payments.operation(grant, action as string));
           } else if (action === "history")
@@ -1385,18 +1397,7 @@ export function createApp(
             "METHOD_NOT_ALLOWED",
           );
           const manage = (writing && !preview) || operations || importing;
-          const capability =
-            table === "cases" || table === "entries"
-              ? manage
-                ? "visitation:manage"
-                : "visitation:read"
-              : table === "needs" || table === "suggestions"
-                ? manage
-                  ? "care:manage"
-                  : "care:read"
-                : manage
-                  ? "rites:manage"
-                  : "rites:read";
+          const capability = `${workbookPermission(table)}:${manage ? "manage" : "read"}` as const;
           const transferCapability = importing ? "data:import" : exporting ? "data:export" : null;
           const caseCapability =
             table === "suggestions" && (options || (writing && !preview))
@@ -1406,7 +1407,7 @@ export function createApp(
               : null;
           requestRealm = isOwner ? "owner" : "church";
           targetChurchId = churchId;
-          route = `G2.${requestRealm}.${table}.${segment && !id ? segment : "rows"}.${req.method}`;
+          route = `${table === "families" ? "G4" : "G2"}.${requestRealm}.${table}.${segment && !id ? segment : "rows"}.${req.method}`;
           let grant: WorkbookGrant;
           if (isOwner) {
             const ctx = await identity.authorize(ownerToken, "owner", false, true);
@@ -2394,7 +2395,7 @@ export function createApp(
             }
           }
         } else if (
-          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/care\/prayers(?:\/(?:people|preview|operations\/[^/]+|[^/]+(?:\/(?:preview|history))?))?$/.test(
+          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/care\/prayers(?:\/(?:workbook|people|preview|operations\/[^/]+|[^/]+(?:\/(?:preview|history))?))?$/.test(
             path,
           )
         ) {
@@ -2404,14 +2405,19 @@ export function createApp(
             churchId = objectId(parts[4 + offset] as string),
             tail = parts[7 + offset],
             action = parts[8 + offset],
-            reserved = ["people", "operations", "preview"].includes(tail ?? ""),
+            workbook = tail === "workbook",
+            reserved = ["workbook", "people", "operations", "preview"].includes(tail ?? ""),
             id = tail && !reserved ? tail : undefined,
             preview = tail === "preview" || action === "preview",
             writing = req.method !== "GET";
-          requireCondition(!(tail === "people" || tail === "preview") || !action, 404, "NOT_FOUND");
+          requireCondition(
+            !(workbook || tail === "people" || tail === "preview") || !action,
+            404,
+            "NOT_FOUND",
+          );
           requireCondition(tail !== "operations" || !!action, 404, "NOT_FOUND");
           requireCondition(
-            preview
+            preview || workbook
               ? req.method === "POST"
               : !tail || (id && !action)
                 ? (id ? ["GET", "PATCH"] : ["GET", "POST"]).includes(req.method)
@@ -2427,7 +2433,7 @@ export function createApp(
             const ctx = await identity.authorize(ownerToken, "owner", false, true),
               auth = identity.ownerGrant(
                 ctx,
-                writing || tail === "operations" ? "prayers:manage" : "prayers:read",
+                (writing && !workbook) || tail === "operations" ? "prayers:manage" : "prayers:read",
               );
             actorId = ctx.owner._id;
             grant = {
@@ -2448,7 +2454,9 @@ export function createApp(
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(actorChurchId), 404, "NOT_FOUND");
             const auth = churchIdentity.grant(ctx);
-            auth.require(writing || tail === "operations" ? "prayers:manage" : "prayers:read");
+            auth.require(
+              (writing && !workbook) || tail === "operations" ? "prayers:manage" : "prayers:read",
+            );
             grant = {
               actorKind: "church_user",
               actorId,
@@ -2482,7 +2490,9 @@ export function createApp(
             );
             const body = await readJson(req),
               match = req.headers.get("if-match");
-            if (preview) response = json(await prayers.preview(grant, id ?? null, body, match));
+            if (workbook) response = json(await prayers.workbook(grant, body));
+            else if (preview)
+              response = json(await prayers.preview(grant, id ?? null, body, match));
             else {
               const r = await prayers.save(
                 grant,
@@ -2599,7 +2609,7 @@ export function createApp(
             }
           }
         } else if (
-          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/programs\/(?:units|occurrences|people|operations\/[^/]+|drafts(?:\/preview|\/[^/]+(?:\/(?:preview|history|editions|print|print-script))?)?)$/.test(
+          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/programs\/(?:units|occurrences|people|operations\/[^/]+|drafts(?:\/preview|\/[^/]+(?:\/(?:preview|history|editions|print|print-script|preview-import|template|export))?)?)$/.test(
             path,
           )
         ) {
@@ -2613,9 +2623,11 @@ export function createApp(
             id = section === "drafts" && tail !== "preview" ? tail : undefined,
             preview = tail === "preview" || action === "preview",
             print = action === "print" || action === "print-script",
+            importing = action === "preview-import" || action === "template",
+            exporting = action === "export",
             writing = req.method !== "GET";
           requireCondition(
-            preview
+            preview || action === "preview-import"
               ? req.method === "POST"
               : section === "drafts" && !action
                 ? (id ? ["GET", "PATCH"] : ["GET", "POST"]).includes(req.method)
@@ -2634,10 +2646,12 @@ export function createApp(
             actorId = ctx.owner._id;
             const auth = identity.ownerGrant(
               ctx,
-              writing || section === "people" || section === "operations"
+              writing || importing || section === "people" || section === "operations"
                 ? "programs:manage"
                 : "programs:read",
             );
+            if (importing || exporting)
+              identity.ownerGrant(ctx, importing ? "data:import" : "data:export");
             grant = {
               actorKind: "owner",
               actorId,
@@ -2657,10 +2671,11 @@ export function createApp(
             requireCondition(churchId.equals(actorChurchId), 404, "NOT_FOUND");
             const auth = churchIdentity.grant(ctx);
             auth.require(
-              writing || section === "people" || section === "operations"
+              writing || importing || section === "people" || section === "operations"
                 ? "programs:manage"
                 : "programs:read",
             );
+            if (importing || exporting) auth.require(importing ? "data:import" : "data:export");
             grant = {
               actorKind: "church_user",
               actorId,
@@ -2689,7 +2704,36 @@ export function createApp(
               response = json(await programs.editionsPage(grant, id as string, url.searchParams));
             else if (action === "history")
               response = json(await programs.historyPage(grant, id as string, url.searchParams));
-            else if (print) {
+            else if (exporting || action === "template") {
+              const { format, params } = workbookFileQuery(url.searchParams);
+              let bytes: Uint8Array;
+              if (action === "template") {
+                requireCondition(!params.size, 400, "INVALID_REQUEST");
+                bytes = (await programTemplate(programs, grant, id as string, format)).bytes;
+              } else {
+                requireCondition(
+                  [...params.keys()].every(
+                    (key) =>
+                      ["version", "revision"].includes(key) && params.getAll(key).length === 1,
+                  ),
+                  400,
+                  "INVALID_REQUEST",
+                );
+                const expected = Number(params.get("version")),
+                  revision = params.has("revision") ? Number(params.get("revision")) : null;
+                requireCondition(
+                  Number.isSafeInteger(expected) &&
+                    expected > 0 &&
+                    (revision === null || (Number.isSafeInteger(revision) && revision > 0)),
+                  400,
+                  "INVALID_REQUEST",
+                );
+                bytes = (
+                  await programFile(programs, grant, id as string, format, expected, revision)
+                ).bytes;
+              }
+              response = workbookDownload(headers, bytes, format, "chuong-trinh-ban");
+            } else if (print) {
               requireCondition(
                 [...url.searchParams.keys()].every((k) => k === "version" || k === "revision") &&
                   url.searchParams.getAll("version").length === 1 &&
@@ -2744,23 +2788,36 @@ export function createApp(
               requestRealm,
               req.headers.get("x-csrf-token"),
             );
-            const body = await readJson(req),
-              match = req.headers.get("if-match");
-            if (preview) response = json(await programs.preview(grant, id ?? null, body, match));
-            else {
-              const r = await programs.save(
-                grant,
-                id ?? null,
-                body,
-                req.headers.get("idempotency-key"),
-                match,
-                requestId,
+            if (action === "preview-import") {
+              const format = workbookFormat(req.headers.get("x-file-format"), 415);
+              response = json(
+                await previewProgramFile(
+                  programs,
+                  grant,
+                  id as string,
+                  await readFileBody(req, limits.fileBytes),
+                  format,
+                ),
               );
-              response = json(r.data, r.status, { replayed: r.replayed });
+            } else {
+              const body = await readJson(req),
+                match = req.headers.get("if-match");
+              if (preview) response = json(await programs.preview(grant, id ?? null, body, match));
+              else {
+                const r = await programs.save(
+                  grant,
+                  id ?? null,
+                  body,
+                  req.headers.get("idempotency-key"),
+                  match,
+                  requestId,
+                );
+                response = json(r.data, r.status, { replayed: r.replayed });
+              }
             }
           }
         } else if (
-          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/scheduling\/(?:people|units|operations\/[^/]+|occurrences(?:\/preview|\/[^/]+(?:\/(?:preview|history))?)?)$/.test(
+          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/scheduling\/(?:people|units|preview-import|template|export|import-row|operations\/[^/]+|occurrences(?:\/preview|\/[^/]+(?:\/(?:preview|history))?)?)$/.test(
             path,
           )
         ) {
@@ -2772,11 +2829,16 @@ export function createApp(
             tail = parts[7 + offset],
             action = parts[8 + offset],
             id = section === "occurrences" && tail !== "preview" ? tail : undefined,
-            preview = tail === "preview" || action === "preview";
+            preview = tail === "preview" || action === "preview",
+            importing =
+              section === "preview-import" || section === "template" || section === "import-row",
+            exporting = section === "export";
           const writing = req.method !== "GET",
-            managing = writing || section !== "occurrences" || action === "history";
+            managing = writing || (section !== "occurrences" && !exporting) || action === "history";
           requireCondition(
-            section === "occurrences" && preview
+            (section === "occurrences" && preview) ||
+              section === "preview-import" ||
+              section === "import-row"
               ? req.method === "POST"
               : section === "occurrences" && !action
                 ? (id ? ["GET", "PATCH"] : ["GET", "POST"]).includes(req.method)
@@ -2792,6 +2854,8 @@ export function createApp(
             const ctx = await identity.authorize(ownerToken, "owner", false, true);
             actorId = ctx.owner._id;
             const auth = identity.ownerGrant(ctx, managing ? "schedule:manage" : "schedule:read");
+            if (importing || exporting)
+              identity.ownerGrant(ctx, importing ? "data:import" : "data:export");
             grant = {
               actorKind: "owner",
               actorId,
@@ -2811,6 +2875,7 @@ export function createApp(
             requireCondition(churchId.equals(actorChurchId), 404, "NOT_FOUND");
             const auth = churchIdentity.grant(ctx);
             auth.require(managing ? "schedule:manage" : "schedule:read");
+            if (importing || exporting) auth.require(importing ? "data:import" : "data:export");
             grant = {
               actorKind: "church_user",
               actorId,
@@ -2825,7 +2890,15 @@ export function createApp(
             };
           }
           if (!writing) {
-            if (section === "people")
+            if (section === "template" || exporting) {
+              const { format, params } = workbookFileQuery(url.searchParams);
+              const template = section === "template";
+              requireCondition(!template || !params.size, 400, "INVALID_REQUEST");
+              if (template)
+                await identity.db.readSnapshot(churchId.toHexString(), (tx) => grant.fence(tx));
+              const file = await scheduleFile(scheduling, grant, format, params, template);
+              response = workbookDownload(headers, file.bytes, format, "lich-giang-va-sinh-hoat");
+            } else if (section === "people")
               response = json(await scheduling.people(grant, url.searchParams));
             else if (section === "units")
               response = json(await scheduling.units(grant, url.searchParams));
@@ -2848,19 +2921,37 @@ export function createApp(
               requestRealm,
               req.headers.get("x-csrf-token"),
             );
-            const body = await readJson(req),
-              match = req.headers.get("if-match");
-            if (preview) response = json(await scheduling.preview(grant, id ?? null, body, match));
-            else {
-              const r = await scheduling.save(
-                grant,
-                id ?? null,
-                body,
-                req.headers.get("idempotency-key"),
-                match,
-                requestId,
+            if (section === "preview-import") {
+              const format = workbookFormat(req.headers.get("x-file-format"), 415);
+              await identity.db.readSnapshot(churchId.toHexString(), (tx) => grant.fence(tx));
+              response = json(
+                await previewScheduleFile(
+                  scheduling,
+                  grant,
+                  await readFileBody(req, limits.fileBytes),
+                  format,
+                  identity.now(),
+                ),
               );
+            } else if (section === "import-row") {
+              const r = await importScheduleRow(scheduling, grant, await readJson(req), requestId);
               response = json(r.data, r.status, { replayed: r.replayed });
+            } else {
+              const body = await readJson(req),
+                match = req.headers.get("if-match");
+              if (preview)
+                response = json(await scheduling.preview(grant, id ?? null, body, match));
+              else {
+                const r = await scheduling.save(
+                  grant,
+                  id ?? null,
+                  body,
+                  req.headers.get("idempotency-key"),
+                  match,
+                  requestId,
+                );
+                response = json(r.data, r.status, { replayed: r.replayed });
+              }
             }
           }
         } else if (

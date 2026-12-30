@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "event_id": "UI-FEEDBACK-01/popup-ket-qua-thao-tac/implementation/3",
+  "event_type": "phase_handoff",
+  "task_id": "UI-FEEDBACK-01",
+  "scope_id": "popup-ket-qua-thao-tac",
+  "recorded_at": "2026-12-28T21:48:09+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 3,
+  "classification": {
+    "delivery": "one_time",
+    "complexity": "Chỉnh vị trí popup desktop theo mép dưới thanh đầu trong UI-FEEDBACK-01.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm yêu cầu dời popup desktop xuống ngay dưới thanh đầu để nút Thêm dòng không bị che.",
+    "scope": "Chỉnh vị trí popup desktop và kiểm thử lại local với dữ liệu tổng hợp. Chưa deploy."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Neo popup theo kích thước thực của thanh đầu và kiểm tra nút Thêm dòng, số popup, cuộn, bố cục sáng/tối và mốc 900/901 px.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc khi chỉnh vị trí."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_FIREFOX",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Phạm vi chạy lại là UI local trên Firefox. Thiết bị thật và Safari NOT_RUN."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha chỉnh vị trí."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha chỉnh vị trí."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha chỉnh vị trí."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha chỉnh vị trí."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha chỉnh vị trí."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha chỉnh vị trí."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha chỉnh vị trí."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha chỉnh vị trí."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-state.md#ui-feedback-01",
+    "docs/project-plan.md#ui-feedback-01",
+    "output/ui-feedback-01/desktop-below-header/members/browser-results.json",
+    "output/ui-feedback-01/desktop-below-header/scheduling/browser-results.json",
+    "output/ui-feedback-01/desktop-below-header/expenses/browser-results.json",
+    "output/ui-feedback-01/desktop-below-header/ui-standard/run.log",
+    "output/ui-feedback-01/desktop-below-header/members/popup-workbook-desktop-light.png"
+  ]
+}

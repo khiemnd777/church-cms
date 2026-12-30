@@ -17,6 +17,19 @@ import {
   useState,
 } from "react";
 import { Icon, type IconName } from "../icons";
+import {
+  DialogActionFeedback,
+  useActionFeedbackDialog,
+  useActionFeedbackHeader,
+} from "./action-feedback";
+
+export {
+  ActionFeedbackMessage,
+  ActionFeedbackProvider,
+  useActionFeedback,
+  useActionFeedbackHeader,
+  useClearActionFeedback,
+} from "./action-feedback";
 export { Icon };
 export type { IconName };
 const cx = (...names: (string | undefined | false)[]) => names.filter(Boolean).join(" ");
@@ -440,6 +453,7 @@ export function Modal({
   kind?: "modal" | "drawer";
   dialogRef?: RefObject<HTMLDialogElement | null>;
 }) {
+  const registerFeedbackDialog = useActionFeedbackDialog();
   const ownRef = useRef<HTMLDialogElement>(null),
     ref = dialogRef ?? ownRef,
     trigger = useRef<HTMLElement | null>(null),
@@ -455,11 +469,12 @@ export function Modal({
           "input:not(:disabled),select:not(:disabled),textarea:not(:disabled)",
         ) ?? ref.current?.querySelector<HTMLElement>("button:not(:disabled)");
       target?.focus();
+      if (ref.current?.open) return registerFeedbackDialog(ref.current);
     } else if (ref.current?.open) {
       ref.current.close();
       trigger.current?.focus();
     }
-  }, [open, title]);
+  }, [open, title, registerFeedbackDialog]);
   return (
     <dialog
       ref={ref}
@@ -495,6 +510,7 @@ export function Modal({
         </Button>
       </div>
       <Stack className="ui-dialog-content">{children}</Stack>
+      {open && <DialogActionFeedback dialogRef={ref} />}
     </dialog>
   );
 }
@@ -561,6 +577,7 @@ export function AppShell({
   busy: boolean;
   children: ReactNode;
 }) {
+  const feedbackHeader = useActionFeedbackHeader();
   const [nav, setNav] = useState(false),
     menuRef = useRef<HTMLButtonElement>(null),
     firstRef = useRef<HTMLButtonElement>(null),
@@ -644,7 +661,7 @@ export function AppShell({
         </div>
       </aside>
       <main className="main" inert={nav}>
-        <header className="top">
+        <header className="top" ref={feedbackHeader}>
           <Button
             className="menu-btn"
             ref={menuRef}

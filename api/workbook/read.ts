@@ -1,6 +1,8 @@
 import type { ClientSession, Document } from "mongodb";
 import type { TenantGrant } from "../authorization/tenant-grant";
 import { requireCondition } from "../errors";
+import type { FamilyApplication } from "../families/application";
+import { familyAreaStages, familyMemberStages } from "../families/workbook";
 import { objectId } from "../http-validation";
 import type { Database } from "../infrastructure/database";
 import { searchName } from "../members/models";
@@ -24,6 +26,7 @@ const dbTables: Record<WorkbookTable, string> = {
   rites: "rite_records",
   marriage: "rite_records",
   funeral: "rite_records",
+  families: "families",
 };
 const memberKinds = new Set<CellKind>(["person", "people", "member", "members", "target"]);
 type Expr = Document | string | number | null;
@@ -218,6 +221,13 @@ const evidenceLabel = {
 };
 function rowProjection(table: WorkbookTable): Document {
   switch (table) {
+    case "families":
+      return {
+        label: { $ifNull: ["$name", "Gia đình chưa đặt tên"] },
+        readOnly: { $ne: ["$status", "active"] },
+        areaId: 1,
+        cells: { name: "$name", sinceYear: "$sinceYear", address: "$address", notes: "$notes" },
+      };
     case "cases":
       return {
         label: targetName("$targetSnapshot"),
@@ -359,7 +369,7 @@ function orderValue(column: (typeof workbookColumns)[WorkbookTable][number]) {
     };
   }
   let key: Expr = value;
-  if (["person", "member", "target", "case"].includes(column.kind)) key = `${value}.label`;
+  if (["person", "member", "target", "case", "area"].includes(column.kind)) key = `${value}.label`;
   if (["people", "members"].includes(column.kind)) key = { $first: `${value}.label` };
   if (column.kind === "announcements") key = { $first: `${value}.date` };
   return { $substrCP: [{ $toLower: text(key) }, 0, 400] };
@@ -371,6 +381,7 @@ export class WorkbookRead {
     private db: Database,
     key: string,
     now: () => Date,
+    private families: FamilyApplication,
   ) {
     this.query = new TenantQueries(key, now, "workbook-care");
   }
@@ -400,10 +411,21 @@ export class WorkbookRead {
     const sign = direction === "asc" ? 1 : -1;
     const limit = exportLimit ?? this.query.limit(q);
     const context = this.query.context(g, table, [q.get("q"), q.get("id"), column.id, direction]);
+    const family = table === "families";
+    const id = q.get("id");
+    const term = family ? searchName(q.get("q") ?? "") : "";
+    requireCondition(term.length <= 100, 400, "INVALID_REQUEST");
     const stages: Document[] = [
-      { $match: criteria(table, g, q) },
+      {
+        $match: family
+          ? { churchId: g.churchId, ...(id ? { _id: objectId(id) } : { status: "active" }) }
+          : criteria(table, g, q),
+      },
+      ...(family ? this.families.workbookSearch(g, term) : []),
       ...(table === "entries" || table === "suggestions" ? joinCase(g.churchId) : []),
       { $project: { id: { $toString: "$_id" }, version: 1, ...rowProjection(table) } },
+      ...(family && column.id === "area" ? familyAreaStages(g.churchId) : []),
+      ...(family && column.id === "members" ? familyMemberStages(g.churchId) : []),
       { $set: { orderKey: orderValue(column) } },
     ];
     if (q.has("cursor")) {
@@ -419,6 +441,11 @@ export class WorkbookRead {
       });
     }
     stages.push({ $sort: { orderKey: sign, _id: sign } }, { $limit: limit + 1 });
+    if (family) {
+      if (column.id !== "area") stages.push(...familyAreaStages(g.churchId));
+      if (column.id !== "members") stages.push(...familyMemberStages(g.churchId));
+      stages.push({ $unset: "areaId" });
+    }
     return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
       await g.fence(tx);
       const rows = await this.db.db
@@ -449,7 +476,10 @@ export class WorkbookRead {
     const column = workbookColumns[table].find((c) => c.id === field);
     const value = searchName(query);
     requireCondition(
-      value.length <= 250 && (column?.kind === "case" || (column && memberKinds.has(column.kind))),
+      value.length <= 250 &&
+        (column?.kind === "case" ||
+          column?.kind === "area" ||
+          (column && memberKinds.has(column.kind))),
       400,
       "INVALID_REQUEST",
     );
@@ -457,6 +487,27 @@ export class WorkbookRead {
       const regex = value
         ? { $regex: `^${escaped(value)}${exact ? "$" : ""}`, $options: "i" }
         : null;
+      if (column.kind === "area") {
+        return this.db.db
+          .collection("organization_units")
+          .aggregate<SheetRef>(
+            [
+              {
+                $match: {
+                  churchId: g.churchId,
+                  kind: "area",
+                  status: "active",
+                  ...(regex ? { nameKey: regex } : {}),
+                },
+              },
+              { $sort: { nameKey: 1, _id: 1 } },
+              { $limit: 25 },
+              { $project: { _id: 0, id: { $toString: "$_id" }, label: "$name" } },
+            ],
+            { session: tx, maxTimeMS: 8000 },
+          )
+          .toArray();
+      }
       if (column.kind === "case") {
         const rows = await this.db.db
           .collection("visitation_cases")

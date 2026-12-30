@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "event_id": "UI-FEEDBACK-01/popup-ket-qua-thao-tac/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "UI-FEEDBACK-01",
+  "scope_id": "popup-ket-qua-thao-tac",
+  "recorded_at": "2026-12-28T14:10:48+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "complexity": "Prototype HTML độc lập của một hành vi UI trên desktop và mobile.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm yêu cầu prototype local sau khi xem kế hoạch và bản phác.",
+    "scope": "Bản mẫu với dữ liệu minh họa. Tích hợp ứng dụng chờ duyệt riêng."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Tái sử dụng bộ UI Church CMS, dựng popup và kiểm tra bố cục, cuộn, bàn phím, hộp thoại và hai chế độ màu.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc khi dựng prototype."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_CHROME",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Kết quả giới hạn ở Chrome desktop và viewport mobile mô phỏng. Kiểm thử tích hợp Church CMS và thiết bị thật NOT_RUN."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha dựng prototype."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha dựng prototype."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha dựng prototype."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha dựng prototype."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha dựng prototype."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha dựng prototype."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha dựng prototype."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha dựng prototype."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-state.md#ui-feedback-01",
+    "docs/project-plan.md#ui-feedback-01",
+    "docs/retro/workbook-inline-editor.md",
+    "docs/retro/workbook-columns-church-language.md",
+    "ui-feedback-01.html (prototype r1 SHA-256 a6a72b0d7ad56f80d1543d0e665dfba6e7a43f1d4ca6143cbf74979130174091)"
+  ]
+}

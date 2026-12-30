@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { businessDay, shiftDay, validDay } from "../api/members/dates";
+import { scheduleColumns, scheduleFileColumns } from "../api/workbook/worship-columns";
 import type { ChurchRef } from "./access-context";
 import { ApiError } from "./api";
 import { ProgramsView } from "./programs";
+import type { ProgramUnits } from "./programs-api";
 import {
   type ScheduleCommand,
   type ScheduleHistory,
@@ -38,9 +40,14 @@ import {
   Select,
   Stack,
   TableFrame,
+  Tabs,
   TextInput,
   Toolbar,
 } from "./ui/components";
+import { WorkbookCellText } from "./ui/components/workbook-cell-text";
+import { useWorkbookLayout, WorkbookSheetGrid } from "./workbook-sheet-grid";
+import { WorkbookTransfer } from "./workbook-transfer";
+import { type WorshipSheet, type WorshipWorkbookFrame, worshipLabels } from "./worship-workbook";
 import "./scheduling.css";
 type Props = {
   realm: TenantRealm;
@@ -50,6 +57,8 @@ type Props = {
   onAuthError: (e: unknown) => void;
   onTitle: (s: string, c?: string) => void;
   onChurch?: (c: ChurchRef) => void;
+  onWorkbook?: (sheet: WorshipSheet) => void;
+  workbook?: WorshipWorkbookFrame;
 };
 const sunday = (d: string, next = false) => {
   const n = new Date(`${d}T00:00:00Z`).getUTCDay();
@@ -73,8 +82,10 @@ export function SchedulingView(props: Props) {
     historyReplace(u);
     setReaderId(id);
   }
-  if (readerId !== null)
-    return <ScheduleReader {...props} id={readerId} onBack={() => changeView(null)} />;
+  if (readerId !== null) {
+    const reader = <ScheduleReader {...props} id={readerId} onBack={() => changeView(null)} />;
+    return props.workbook ? props.workbook.render(false, null, reader) : reader;
+  }
   return <ScheduleCalendar {...props} onRead={changeView} />;
 }
 
@@ -159,6 +170,13 @@ function ScheduleReader(props: Props & { id: string; onBack: () => void }) {
 }
 
 function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
+  const workbook = props.workbook;
+  const layout = useWorkbookLayout(scheduleColumns, "startAt");
+  const [section, setSection] = useState<"six" | "week">("six");
+  const [unit, setUnit] = useState("");
+  const [units, setUnits] = useState<ProgramUnits | null>(null);
+  const [unitCursor, setUnitCursor] = useState("");
+  const [transfer, setTransfer] = useState<"import" | "export" | null>(null);
   const params = new URLSearchParams(location.search),
     initial = params.get("from");
   const [from, setFrom] = useState(
@@ -173,8 +191,8 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
     [reload, setReload] = useState(0),
     [page, setPage] = useState<SchedulePage | null>(null),
     [weekly, setWeekly] = useState<SchedulePage | null>(null),
-    [cursor, setCursor] = useState<string | null>(null),
-    [weekCursor, setWeekCursor] = useState<string | null>(null),
+    [sixOffset, setSixOffset] = useState<{ query: string; cursor: string } | null>(null),
+    [weekOffset, setWeekOffset] = useState<{ query: string; cursor: string } | null>(null),
     [loading, setLoading] = useState(false),
     [principal, setPrincipal] = useState(""),
     [row, setRow] = useState<ScheduleRow | null>(null),
@@ -203,35 +221,52 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
     },
   });
   const busy = locked || mutation.busy,
-    sequence = useRef(0),
-    sixQuery = useRef(""),
-    weekQuery = useRef("");
+    sequence = useRef(0);
+  const term = workbook?.selected?.q,
+    selectionId = workbook?.selected?.id;
+  const sort = workbook ? layout.view.sort : "",
+    direction = workbook ? layout.view.direction : "";
+  const sixKey = [from, scope, state, reload, term, selectionId, sort, direction, unit].join("|");
+  const weekKey = [week, scope, state, reload, term, selectionId, sort, direction, unit].join("|");
+  const cursor = sixOffset?.query === sixKey ? sixOffset.cursor : null;
+  const weekCursor = weekOffset?.query === weekKey ? weekOffset.cursor : null;
+  function setCursor(value: string | null) {
+    setSixOffset(value ? { query: sixKey, cursor: value } : null);
+  }
+  function setWeekCursor(value: string | null) {
+    setWeekOffset(value ? { query: weekKey, cursor: value } : null);
+  }
+  function interval(start: string, end: string, sundays = false) {
+    return new URLSearchParams({
+      from: term ? businessDay() : start,
+      to: term ? shiftDay(businessDay(), 41) : end,
+      ...(scope && !selectionId ? { scope } : {}),
+      ...(state && !selectionId ? { state } : {}),
+      ...(unit && !selectionId ? { unitId: unit } : {}),
+      ...(selectionId ? { id: selectionId } : {}),
+      ...(term ? { q: term } : {}),
+      ...(sort ? { sort, direction } : {}),
+      ...(sundays && !term ? { sundays: "true" } : {}),
+    });
+  }
+  const sixParams = interval(from, shiftDay(from, 35), true),
+    weekParams = interval(week, shiftDay(week, 6));
+  const exportQuery = section === "six" ? sixParams.toString() : weekParams.toString();
   useEffect(() => {
     const a = new AbortController(),
       seq = ++sequence.current;
     setLoading(true);
 
     mutation.setError("");
-    const q = (start: string, end: string, c: string | null, sundays = false) =>
-      new URLSearchParams({
-        from: start,
-        to: end,
-        ...(scope ? { scope } : {}),
-        ...(state ? { state } : {}),
-        ...(c ? { cursor: c } : {}),
-        ...(sundays ? { sundays: "true" } : {}),
-      });
+    if (cursor) sixParams.set("cursor", cursor);
+    if (weekCursor) weekParams.set("cursor", weekCursor);
     void Promise.all([
-      tenantRequest<SchedulePage>(
-        props.realm,
-        `${prefix}/occurrences?${q(from, shiftDay(from, 35), cursor, true)}`,
-        { signal: a.signal },
-      ),
-      tenantRequest<SchedulePage>(
-        props.realm,
-        `${prefix}/occurrences?${q(week, shiftDay(week, 6), weekCursor)}`,
-        { signal: a.signal },
-      ),
+      tenantRequest<SchedulePage>(props.realm, `${prefix}/occurrences?${sixParams}`, {
+        signal: a.signal,
+      }),
+      tenantRequest<SchedulePage>(props.realm, `${prefix}/occurrences?${weekParams}`, {
+        signal: a.signal,
+      }),
       tenantRequest<{
         church: ChurchRef;
         principal: { principalKind: string };
@@ -244,14 +279,10 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
     ])
       .then(([r, w, c]) => {
         if (a.signal.aborted || seq !== sequence.current) return;
-        const sixKey = [from, scope, state, reload].join("|"),
-          weekKey = [week, scope, state, reload].join("|");
         setPage((old) => {
-          const append = !!cursor && sixQuery.current === sixKey;
-          sixQuery.current = sixKey;
           return {
             ...r.data,
-            items: append
+            items: cursor
               ? [
                   ...new Map(
                     [...(old?.items ?? []), ...r.data.items].map((row) => [row.id, row]),
@@ -261,11 +292,9 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
           };
         });
         setWeekly((old) => {
-          const append = !!weekCursor && weekQuery.current === weekKey;
-          weekQuery.current = weekKey;
           return {
             ...w.data,
-            items: append
+            items: weekCursor
               ? [
                   ...new Map(
                     [...(old?.items ?? []), ...w.data.items].map((row) => [row.id, row]),
@@ -289,7 +318,27 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
         if (!a.signal.aborted) setLoading(false);
       });
     return () => a.abort();
-  }, [from, week, scope, state, cursor, weekCursor, reload, prefix, props.realm]);
+  }, [sixKey, weekKey, cursor, weekCursor, prefix, props.realm]);
+  useEffect(() => {
+    if (!workbook) return;
+    const a = new AbortController();
+    const base = prefix.replace(/\/scheduling$/, "");
+    const q = new URLSearchParams({ limit: "50", ...(unitCursor ? { cursor: unitCursor } : {}) });
+    void tenantRequest<ProgramUnits>(props.realm, `${base}/programs/units?${q}`, {
+      signal: a.signal,
+    })
+      .then(({ data }) => {
+        if (!a.signal.aborted)
+          setUnits((before) => ({
+            ...data,
+            items: unitCursor ? [...(before?.items ?? []), ...data.items] : data.items,
+          }));
+      })
+      .catch((e) => {
+        if (!a.signal.aborted) mutation.fail(e);
+      });
+    return () => a.abort();
+  }, [!!workbook, prefix, props.realm, unitCursor]);
   useEffect(() => {
     const u = new URL(location.href);
     u.searchParams.set("from", from);
@@ -303,13 +352,26 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
     }
     historyReplace(u);
   }, [from, week, scope, state]);
-  async function open(id: string) {
+  function editRow(item: ScheduleRow) {
+    setHistory(null);
+    setEdit({
+      input: item.input,
+      state: item.state,
+      range: "one",
+      reason: null,
+      preview: null,
+      conflictsConfirmed: false,
+      exceptionsConfirmed: false,
+    });
+  }
+  async function open(id: string, startEdit = false) {
     if (mutation.busy || props.pending) return;
     mutation.setBusy(true);
     try {
       const r = await tenantRequest<ScheduleRow>(props.realm, `${prefix}/occurrences/${id}`);
       setRow(r.data);
-      setEdit(null);
+      if (startEdit && canWrite && r.data.state !== "cancelled") editRow(r.data);
+      else setEdit(null);
       setPreview(null);
       setHistory(null);
       const u = new URL(location.href);
@@ -439,32 +501,202 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
         {!p.items.length && <EmptyState message="Chưa có lịch phù hợp trong khoảng đã chọn." />}
       </>
     );
-  return (
-    <div className="schedule-section">
-      <div className="schedule-actions">
-        <IconButton
-          icon="plus"
-          label="Tạo lịch"
-          disabled={!canWrite || busy}
-          onClick={() => {
-            setRow(null);
-            setEdit(newSchedule());
-            setPreview(null);
-          }}
+  const current = section === "six" ? page : weekly;
+  function start() {
+    setRow(null);
+    setEdit(newSchedule());
+    setPreview(null);
+  }
+  const workbookBusy = busy || !!edit || !!row || !!transfer;
+  const rows = (current?.items ?? []).map((item) => {
+    const values: Record<string, string> = {
+      label: item.input.label,
+      startAt: scheduleDate(item.startAt),
+      endAt: scheduleDate(item.endAt),
+      speaker: item.speakerName ?? "Chưa phân công",
+      theme: item.input.theme ?? "—",
+      state: scheduleStates[item.state],
+      scripture: item.input.scripture ?? "—",
+      leader: item.leaderName ?? "Chưa phân công",
+      choir: item.choirName ?? "Chưa phân công",
+      location: item.input.location ?? "—",
+      communion: item.input.communion ? "Có" : "—",
+    };
+    return {
+      id: item.id,
+      title: item.input.label,
+      cell: (id: string) => <WorkbookCellText value={values[id] ?? "—"} />,
+      canEdit: () => canWrite && item.state !== "cancelled",
+      action: () => (
+        <div className="profile-workbook-row-actions">
+          {canWrite && item.state !== "cancelled" && (
+            <IconButton
+              icon="pencil"
+              label={`Sửa lịch ${item.input.label}`}
+              disabled={workbookBusy}
+              onClick={() => void open(item.id, true)}
+            />
+          )}
+          <IconButton
+            icon="search"
+            label={`Mở buổi ${item.input.label}`}
+            disabled={workbookBusy}
+            onClick={() => void open(item.id)}
+          />
+        </div>
+      ),
+    };
+  });
+  const workbookTable = workbook && (
+    <Stack space="content">
+      <Tabs
+        id="schedule-workbook-period"
+        value={section}
+        items={[
+          { id: "six", label: "Sáu Chúa nhật", disabled: workbookBusy },
+          { id: "week", label: "Lịch tuần", disabled: workbookBusy },
+        ]}
+        onChange={(id) => setSection(id === "week" ? "week" : "six")}
+      />
+      <Toolbar>
+        <Field label={section === "six" ? "Sáu Chúa nhật từ" : "Tuần từ Chúa nhật"}>
+          <TextInput
+            type="date"
+            value={section === "six" ? from : week}
+            disabled={workbookBusy}
+            onChange={(event) => {
+              if (!validDay(event.target.value)) return;
+              if (section === "six") {
+                setCursor(null);
+                setFrom(sunday(event.target.value, true));
+              } else {
+                setWeekCursor(null);
+                setWeek(sunday(event.target.value));
+              }
+            }}
+          />
+        </Field>
+        <Field label="Ban">
+          <Select
+            value={unit}
+            disabled={workbookBusy || !!selectionId}
+            onChange={(event) => setUnit(event.target.value)}
+          >
+            <option value="">Tất cả buổi được xem</option>
+            {units?.items.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {units?.nextCursor && (
+          <Button disabled={workbookBusy} onClick={() => setUnitCursor(units.nextCursor ?? "")}>
+            Xem thêm ban
+          </Button>
+        )}
+        {canWrite && (
+          <Field label="Tình trạng">
+            <Select
+              value={state}
+              disabled={workbookBusy || !!selectionId}
+              onChange={(event) => setState(event.target.value)}
+            >
+              <option value="">Tất cả</option>
+              {Object.entries(scheduleStates).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+      </Toolbar>
+      {workbook.selected && (
+        <div className="profile-workbook-actions">
+          <span>{workbook.selected.label}</span>
+          <IconButton
+            icon="close"
+            label="Bỏ lọc bảng"
+            disabled={workbookBusy}
+            onClick={workbook.clearSelection}
+          />
+        </div>
+      )}
+      {!loading && current && !rows.length && (
+        <EmptyState message="Chưa có buổi phù hợp trong khoảng đã chọn." />
+      )}
+      {current && (
+        <WorkbookSheetGrid
+          label={worshipLabels.schedule}
+          layout={layout}
+          rows={rows}
+          locked={workbookBusy}
+          onEdit={(id) => void open(id, true)}
         />
-        <Button
-          disabled={busy}
-          onClick={() => {
+      )}
+      {current?.nextCursor && (
+        <PaginationControl
+          loading={busy}
+          onMore={() => (section === "six" ? setCursor : setWeekCursor)(current.nextCursor)}
+        />
+      )}
+      {layout.settingsDialog}
+      {transfer && (
+        <WorkbookTransfer
+          layout={{
+            label: worshipLabels.schedule,
+            columns: scheduleFileColumns,
+            importHint:
+              "Mỗi dòng tạo một buổi một lần ở trạng thái Bản nháp. Phân công sau khi nhập.",
+          }}
+          realm={props.realm}
+          path={prefix}
+          query={exportQuery}
+          mode={transfer}
+          find={async (_field, q, signal) =>
+            (
+              await tenantRequest<{ items: { id: string; name: string }[] }>(
+                props.realm,
+                `${prefix}/units?${new URLSearchParams({ q })}`,
+                { signal },
+              )
+            ).data.items.map(({ id, name }) => ({ id, label: name }))
+          }
+          close={() => setTransfer(null)}
+          refresh={() => {
             setCursor(null);
             setWeekCursor(null);
-            setReload((n) => n + 1);
+            setReload((value) => value + 1);
           }}
-        >
-          Làm mới
-        </Button>
-      </div>
-      {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
-      {mutation.notice && <Feedback tone="success">{mutation.notice}</Feedback>}
+          errorText={(error) => (error instanceof Error ? error.message : "Không thể đọc tệp.")}
+        />
+      )}
+    </Stack>
+  );
+  const content = (
+    <>
+      {!workbook && (
+        <div className="schedule-actions">
+          <IconButton icon="plus" label="Tạo lịch" disabled={!canWrite || busy} onClick={start} />
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setCursor(null);
+              setWeekCursor(null);
+              setReload((n) => n + 1);
+            }}
+          >
+            Làm mới
+          </Button>
+          {props.onWorkbook && (
+            <Button disabled={busy} onClick={() => props.onWorkbook?.("schedule")}>
+              Mở bảng tính
+            </Button>
+          )}
+        </div>
+      )}
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
       {props.pending?.path.startsWith(`${prefix}/`) && (
         <Feedback tone="warning">
           Thao tác đang chờ đối soát.{" "}
@@ -476,115 +708,122 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
           </Button>
         </Feedback>
       )}
-      <Toolbar>
-        <Field label="Sáu Chúa nhật từ">
-          <TextInput
-            type="date"
-            value={from}
-            disabled={busy}
-            onChange={(e) => {
-              if (validDay(e.target.value)) {
-                setCursor(null);
-                setWeekCursor(null);
-                setFrom(sunday(e.target.value, true));
-              }
-            }}
-          />
-        </Field>
-        <Field label="Phạm vi">
-          <Select
-            value={scope}
-            disabled={busy}
-            onChange={(e) => {
-              setScope(e.target.value);
-              setCursor(null);
-              setWeekCursor(null);
-            }}
-          >
-            <option value="">Trong quyền hiện tại</option>
-            {!page?.scope && <option value="church">Hội Thánh</option>}
-            <option value="unit">Đơn vị</option>
-          </Select>
-        </Field>
-        {canWrite && (
-          <Field label="Trạng thái">
-            <Select
-              value={state}
-              disabled={busy}
-              onChange={(e) => {
-                setState(e.target.value);
-                setCursor(null);
-                setWeekCursor(null);
-              }}
-            >
-              <option value="">Tất cả</option>
-              {Object.entries(scheduleStates).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
-      </Toolbar>
       {loading && <Loading />}
-      <Card spacing="content">
-        <SectionHeader title="Phân công sáu Chúa nhật" />
-        {table(page, "Phân công sáu Chúa nhật")}
-        {page?.nextCursor && (
-          <PaginationControl loading={busy} onMore={() => setCursor(page.nextCursor)} />
-        )}
-      </Card>
-      <Card>
-        <SectionHeader title="Lịch sinh hoạt trong tuần" />
-        <div className="schedule-section">
-          <div className="schedule-actions">
-            <Button
-              disabled={busy}
-              onClick={() => {
-                setWeekCursor(null);
-                setWeek(shiftDay(week, -7));
-              }}
-            >
-              Trước
-            </Button>
-            <Field label="Tuần từ Chúa nhật">
+      {workbook ? (
+        workbookTable
+      ) : (
+        <>
+          <Toolbar>
+            <Field label="Sáu Chúa nhật từ">
               <TextInput
                 type="date"
-                value={week}
+                value={from}
                 disabled={busy}
                 onChange={(e) => {
                   if (validDay(e.target.value)) {
+                    setCursor(null);
                     setWeekCursor(null);
-                    setWeek(sunday(e.target.value));
+                    setFrom(sunday(e.target.value, true));
                   }
                 }}
               />
             </Field>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                setWeekCursor(null);
-                setWeek(shiftDay(week, 7));
-              }}
-            >
-              Tiếp
-            </Button>
-          </div>
-          {table(weekly, "Lịch tuần")}
-          {weekly?.nextCursor && (
-            <PaginationControl loading={busy} onMore={() => setWeekCursor(weekly.nextCursor)} />
-          )}
-        </div>
-      </Card>
-      <ProgramsView
-        realm={props.realm}
-        churchId={props.churchId}
-        pending={props.pending}
-        onPending={props.onPending}
-        onAuthError={props.onAuthError}
-        refreshKey={reload}
-      />
+            <Field label="Phạm vi">
+              <Select
+                value={scope}
+                disabled={busy}
+                onChange={(e) => {
+                  setScope(e.target.value);
+                  setCursor(null);
+                  setWeekCursor(null);
+                }}
+              >
+                <option value="">Trong quyền hiện tại</option>
+                {!page?.scope && <option value="church">Hội Thánh</option>}
+                <option value="unit">Đơn vị</option>
+              </Select>
+            </Field>
+            {canWrite && (
+              <Field label="Trạng thái">
+                <Select
+                  value={state}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setState(e.target.value);
+                    setCursor(null);
+                    setWeekCursor(null);
+                  }}
+                >
+                  <option value="">Tất cả</option>
+                  {Object.entries(scheduleStates).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
+          </Toolbar>
+          <Card spacing="content">
+            <SectionHeader title="Phân công sáu Chúa nhật" />
+            {table(page, "Phân công sáu Chúa nhật")}
+            {page?.nextCursor && (
+              <PaginationControl loading={busy} onMore={() => setCursor(page.nextCursor)} />
+            )}
+          </Card>
+          <Card>
+            <SectionHeader title="Lịch sinh hoạt trong tuần" />
+            <div className="schedule-section">
+              <div className="schedule-actions">
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    setWeekCursor(null);
+                    setWeek(shiftDay(week, -7));
+                  }}
+                >
+                  Trước
+                </Button>
+                <Field label="Tuần từ Chúa nhật">
+                  <TextInput
+                    type="date"
+                    value={week}
+                    disabled={busy}
+                    onChange={(e) => {
+                      if (validDay(e.target.value)) {
+                        setWeekCursor(null);
+                        setWeek(sunday(e.target.value));
+                      }
+                    }}
+                  />
+                </Field>
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    setWeekCursor(null);
+                    setWeek(shiftDay(week, 7));
+                  }}
+                >
+                  Tiếp
+                </Button>
+              </div>
+              {table(weekly, "Lịch tuần")}
+              {weekly?.nextCursor && (
+                <PaginationControl loading={busy} onMore={() => setWeekCursor(weekly.nextCursor)} />
+              )}
+            </div>
+          </Card>
+          <ProgramsView
+            realm={props.realm}
+            churchId={props.churchId}
+            pending={props.pending}
+            onPending={props.onPending}
+            onAuthError={props.onAuthError}
+            refreshKey={reload}
+            onWorkbook={props.onWorkbook ? () => props.onWorkbook?.("programs") : undefined}
+          />
+        </>
+      )}
       <Modal
         open={!!row || !!edit}
         title={
@@ -593,7 +832,7 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
         locked={mutation.busy || !!props.pending}
         onClose={close}
       >
-        {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+        {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
         {props.pending?.path.startsWith(`${prefix}/`) && (
           <Feedback tone="warning">
             Thao tác đang chờ đối soát.{" "}
@@ -609,8 +848,11 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
           <div className="schedule-section">
             <KeyValueList
               items={[
-                { label: "Tên lịch", value: preview.after.input.label },
-                { label: "Trạng thái", value: scheduleStates[preview.after.state] },
+                { label: workbook ? "Buổi" : "Tên lịch", value: preview.after.input.label },
+                {
+                  label: workbook ? "Tình trạng" : "Trạng thái",
+                  value: scheduleStates[preview.after.state],
+                },
                 {
                   label: "Phạm vi thay đổi",
                   value: !row
@@ -618,8 +860,12 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
                       ? "Tạo lịch một lần"
                       : "Tạo chuỗi lịch"
                     : edit.range === "one"
-                      ? "Chỉ lần này"
-                      : "Từ lần này trở đi",
+                      ? workbook
+                        ? "Chỉ buổi này"
+                        : "Chỉ lần này"
+                      : workbook
+                        ? "Từ buổi này trở đi"
+                        : "Từ lần này trở đi",
                 },
                 { label: "Hủy", value: String(preview.cancelled.length) },
                 { label: "Lưu / tạo", value: String(preview.created.length) },
@@ -735,12 +981,13 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
             prefix={prefix}
             onFail={mutation.fail}
             onPreview={(b) => void prepare(b)}
+            workbook={!!workbook}
           />
         ) : row ? (
           <div className="schedule-section">
             <KeyValueList
               items={[
-                { label: "Tên lịch", value: row.input.label },
+                { label: workbook ? "Buổi" : "Tên lịch", value: row.input.label },
                 { label: "Phạm vi", value: row.unitName ?? "Hội Thánh" },
                 { label: "Bắt đầu", value: scheduleDate(row.startAt) },
                 { label: "Kết thúc", value: scheduleDate(row.endAt) },
@@ -750,7 +997,7 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
                 { label: "Người giảng", value: row.speakerName ?? "Chưa phân công" },
                 { label: "Hướng dẫn", value: row.leaderName ?? "Chưa phân công" },
                 { label: "Ban hát", value: row.choirName ?? "Chưa phân công" },
-                { label: "Trạng thái", value: scheduleStates[row.state] },
+                { label: workbook ? "Tình trạng" : "Trạng thái", value: scheduleStates[row.state] },
                 { label: "Lần đã chỉnh riêng", value: row.exception ? "Có" : "Không" },
               ]}
             />
@@ -770,18 +1017,7 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
                   <>
                     <Button
                       disabled={busy || row.state === "cancelled"}
-                      onClick={() => {
-                        setHistory(null);
-                        setEdit({
-                          input: row.input,
-                          state: row.state,
-                          range: "one",
-                          reason: null,
-                          preview: null,
-                          conflictsConfirmed: false,
-                          exceptionsConfirmed: false,
-                        });
-                      }}
+                      onClick={() => editRow(row)}
                     >
                       Sửa lịch
                     </Button>
@@ -832,7 +1068,26 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
           </div>
         ) : null}
       </Modal>
-    </div>
+    </>
+  );
+  return workbook ? (
+    workbook.render(
+      workbookBusy,
+      {
+        add: canWrite ? { run: start, disabled: workbookBusy } : undefined,
+        importFile:
+          canWrite && workbook.capabilities.includes("data:import")
+            ? { run: () => setTransfer("import"), disabled: workbookBusy }
+            : undefined,
+        exportFile: workbook.capabilities.includes("data:export")
+          ? { run: () => setTransfer("export"), disabled: workbookBusy || !current }
+          : undefined,
+        settings: { run: layout.openSettings, disabled: workbookBusy },
+      },
+      <Stack space="content">{content}</Stack>,
+    )
+  ) : (
+    <div className="schedule-section">{content}</div>
   );
 }
 function historyReplace(u: URL) {

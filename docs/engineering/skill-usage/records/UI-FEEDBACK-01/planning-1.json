@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "event_id": "UI-FEEDBACK-01/popup-ket-qua-thao-tac/planning/1",
+  "event_type": "phase_handoff",
+  "task_id": "UI-FEEDBACK-01",
+  "scope_id": "popup-ket-qua-thao-tac",
+  "recorded_at": "2026-12-28T13:57:25+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "planning",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "complexity": "Một hành vi UI dùng chung trên các màn có thông báo kết quả thao tác.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm yêu cầu ghi backlog và lập kế hoạch, dừng trước khi sửa code.",
+    "scope": "Hồ sơ backlog, kế hoạch và trạng thái. Phần triển khai chờ Khiêm duyệt."
+  },
+  "skills": [
+    {
+      "skill_id": "planning-and-task-breakdown",
+      "contribution_summary": "Xác định phạm vi thông báo, phác desktop/mobile và lập thứ tự triển khai cùng tiêu chí kiểm tra.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/planning-and-task-breakdown/SKILL.md",
+        "version": null,
+        "sha256": "fb768e0a3d3a77f733eb613c078fb61dde0845a438c65cc095fc6448dc166d4c",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc khi lập kế hoạch."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "SOURCE_REVIEW",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Mới khảo sát nguồn và ghi tài liệu. Kiểm thử ứng dụng NOT_RUN."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha lập kế hoạch."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha lập kế hoạch."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha lập kế hoạch."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha lập kế hoạch."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha lập kế hoạch."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha lập kế hoạch."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha lập kế hoạch."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho pha lập kế hoạch."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-plan.md#ui-feedback-01",
+    "docs/project-state.md#ui-feedback-01",
+    "docs/retro/workbook-inline-editor.md",
+    "web/ui/components/index.tsx",
+    "web/tenant-mutation.ts",
+    "web/profile-workbook.tsx"
+  ]
+}

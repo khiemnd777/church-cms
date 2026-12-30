@@ -190,3 +190,93 @@ Khiêm duyệt đưa cột thao tác lên đầu mọi lưới dùng chung trên
 Mở DateTime hoặc danh sách tìm chọn bằng `Enter` hay nhấp đúp dùng khung sửa của đúng ô. Chuyển từ ngày sang giờ hoặc chọn một kết quả vẫn ở trong khung. Giá trị hợp lệ và đã đổi tự lưu một lần khi rời khung. Các nút cấp dòng giữ nguyên trong lúc sửa ô. Khi phát sinh xung đột phiên bản, danh sách tìm chọn giữ lựa chọn đang sửa và `↶` đọc lại giá trị mới nhất.
 
 Đã kiểm 11 bài tập trung và 803 kiểm tra Firefox với dữ liệu tổng hợp. Đã đo cuộn ngang với 0 hoặc 1 cột dữ liệu ghim, kiểm điều hướng bàn phím, tên gia đình kèm khu vực, tự lưu DateTime, lựa chọn người phụ trách và Hoàn tác khi xung đột. Typecheck, lint, chuẩn UI, build và diff check đạt. Bản sửa chờ Khiêm nghiệm thu. [Báo cáo Firefox](../../output/workbook/frozen-actions-inline-fields/verified/browser-results.json) · [Cột thao tác đã ghim](../../output/workbook/frozen-actions-inline-fields/verified/workbook-actions-frozen.png) · [DateTime](../../output/workbook/frozen-actions-inline-fields/verified/workbook-inline-datetime.png) · [Danh sách tìm chọn](../../output/workbook/frozen-actions-inline-fields/verified/workbook-inline-custom-ddl.png).
+
+## G4 · Gia đình
+
+Khiêm duyệt bản phác năm sheet và mở triển khai G4 trước. Phạm vi nghiệm thu lần này là **Gia đình** trên local với dữ liệu tổng hợp. Sau bàn giao, chờ Khiêm nghiệm thu và cho phép mở G5.
+
+- Nút **Mở bảng tính** ở màn Gia đình mở thẳng tab **Gia đình**. Ô tìm chung tìm theo tên gia đình hoặc tên thành viên và mở đúng dòng. Bảng có sáu cột dữ liệu **Tên gia đình**, **Khu vực**, **Thành viên**, **Sinh hoạt từ năm**, **Địa chỉ** và **Ghi chú**. Cột thao tác ghim bên trái và có lệnh **Mở gia đình**.
+- Thành viên hiển thị tối đa sáu tên và dấu `…` khi còn người. Mở gia đình để xem đầy đủ. Sửa ô trên desktop, sửa dòng trên mobile. Ô Khu vực dùng danh sách tìm chọn. Ghi chú giữ ngắt dòng. Sửa ô hợp lệ dùng đúng phiên bản và chỉ ghi trường vừa đổi. Hoàn tác khi bị từ chối đọc lại giá trị đã lưu.
+- `/api/v1/(owner/)?churches/:churchId/workbook/families` dùng quyền `families:read/manage` của Families. Nhập và xuất áp dụng thêm `data:import/export` tương ứng. Danh sách và bản xem trước áp dụng quyền tại máy chủ. Dữ liệu được sắp xếp và phân trang tại MongoDB. Các lệnh thêm/sửa dùng giao dịch và lịch sử Families hiện có.
+- CSV/XLSX dùng cùng luồng tệp của Bảng tính. Tệp mẫu có năm cột có thể nhập. Xem trước kiểm năm sinh hoạt và đối chiếu tên khu vực. Xác nhận chỉ thêm gia đình. Gửi lại cùng tệp và dòng dùng cùng khóa thao tác. Tệp xuất có sáu cột hiển thị theo bộ lọc và thứ tự đang dùng.
+- Áp dụng [RETRO-WORKBOOK-001](../retro/workbook-inline-editor.md) để đo ô Ghi chú trước/sau xung đột và với tooltip. Áp dụng [RETRO-WORKBOOK-002](../retro/workbook-columns-church-language.md) để rà cột, tên dòng, kết quả tìm, nút mở gia đình và tệp xuất.
+
+### Bằng chứng G4
+
+- Kiểm thử Bảng tính đạt 10 bài với 161 assertions. Đã kiểm hai Hội Thánh, quyền Thư ký Ban Chấp sự và Thủ quỹ, sắp xếp qua nhiều trang, xung đột phiên bản, lịch sử Families và nhập lại CSV/XLSX. [Kết quả API](../../output/workbook/g4/integration.log)
+- Hồi quy 42 tệp kiểm thử được Git theo dõi đạt 519 bài, 0 lỗi, 1 bài TTL và backup/restore ảnh chứng từ P7.2 bỏ qua theo điều kiện. Phép kiểm HTTPS đạt với CA tạm riêng, do chứng chỉ local cũ hết hạn. [Hồi quy](../../output/workbook/g4/regression.log)
+- Firefox đạt 821 kiểm tra trên bundle local, trong đó có các luồng hiện có của cả bảy sheet. G4 đã kiểm thêm dòng, ô tìm chọn Khu vực, tìm chung, mở gia đình, sửa trên mobile, nhập và tải tệp. Lưới desktop, danh sách mobile và CSV dùng tên/nhãn hiển thị theo `RETRO-WORKBOOK-002`. [Báo cáo Firefox](../../output/workbook/g4/browser/browser-results.json) · [Desktop](../../output/workbook/g4/browser/g4-family-desktop-light.png) · [Mobile](../../output/workbook/g4/browser/g4-family-mobile-dark.png)
+- Theo `RETRO-WORKBOOK-001`, ở 1440 px, vùng nhập Ghi chú đo được 276 × 37 px và hàng cao 49 px. Ba trạng thái thường, có lỗi và mở tooltip giữ các số đo. Hoàn tác đọc lại bản đã lưu từ phiên khác. [Ô Ghi chú khi có xung đột](../../output/workbook/g4/browser/g4-family-cell-error.png)
+- Build ứng dụng và mẫu UI, typecheck, lint, `ui:check` và `git diff --check` đạt. Build chạy bằng Bun vì Node đi kèm ứng dụng desktop không nạp được Rollup native. Lint ghi 10 cảnh báo CSS có sẵn. Kiểm chứng dùng dữ liệu tổng hợp và Firefox giả lập kích thước mobile. Thiết bị thật, Safari, UAT và production chưa kiểm chứng.
+
+### Nghiệm thu G4
+
+Khiêm nghiệm thu G4 và cho triển khai G5 · Lịch giảng và sinh hoạt, Chương trình ban. Yêu cầu tiếp tục dùng Bảng tính hiện có, giữ mã trong dữ liệu nội bộ và dùng cách gọi của Hội Thánh. G6 chờ nghiệm thu G5. [Biên bản nghiệm thu G4](../engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-6.json).
+
+## G5 · Lịch giảng và sinh hoạt, Chương trình ban
+
+Hai sheet dùng chung tìm kiếm, tab cuối trang, cột thao tác ghim với tiêu đề trống, sắp xếp, kéo đổi cột và bố cục theo dòng trên mobile. Tìm kiếm, danh sách và tệp dùng quyền của Hội Thánh và ban hiện hành. Cột hiển thị và tệp dùng tên, nhãn và ngày giờ. Khóa nội bộ phục vụ liên kết, kiểm tra phiên bản và lưu lịch sử.
+
+- **Lịch giảng và sinh hoạt** có **Sáu Chúa nhật** và **Lịch tuần**. Một dòng là một buổi. Các cột gồm **Buổi**, **Bắt đầu**, **Kết thúc**, **Người giảng**, **Chủ đề**, **Tình trạng**, **Kinh Thánh**, **Người hướng dẫn**, **Ban hát**, **Địa điểm** và **Dự kiến Tiệc Thánh**. Bộ lọc Ban chọn các buổi của ban. Sửa buổi qua bản xem trước. Sửa chuỗi lặp chọn **Chỉ buổi này** hoặc **Từ buổi này trở đi**. File CSV/XLSX nhập thành buổi một lần ở **Bản nháp**. Người dùng phân công sau khi nhập. Tệp có thể mang tên Ban để nhập buổi cho đúng ban. Tệp xuất lấy các buổi theo bộ lọc đang xem.
+- **Chương trình ban** chọn ban và buổi đã xếp lịch. Một dòng là một tiết mục với **Thứ tự**, **Tiết mục**, **Người phụ trách** và **Nội dung**. Nhập tệp và sửa ô cập nhật bản nháp đang soạn. **Lưu nháp** ghi thay đổi qua bản xem trước. **Chốt chương trình** tạo bản chốt theo quyền và nguồn lịch hiện hành. File xuất dùng bản nháp đã lưu hoặc bản chốt đang chọn.
+
+### Bàn giao G5
+
+- Hồi quy local dùng 42 tệp theo dõi trong Git đạt 521 bài, 0 lỗi. Một bài TTL và backup/restore ảnh chứng từ P7.2 bỏ qua theo điều kiện. Lượt API cuối đạt 45 bài, gồm lọc và sắp xếp lịch, phạm vi được xem, nhập CSV/XLSX, gửi lại cùng dòng và xuất đúng bản chương trình. [Hồi quy](../../output/workbook/g5/regression.log) · [Kiểm thử API](../../output/workbook/g5/integration.log)
+- Playwright đạt 579 kiểm tra Lịch, 383 kiểm tra Chương trình và 821 kiểm tra Bảng tính hiện có. Đã kiểm tìm trong các sheet, sửa chuỗi từ buổi đã chọn, nhập buổi nháp, sửa tiết mục trên desktop và mobile, lưu nháp, chốt và mở bản chỉ xem. [Lịch](../../output/workbook/g5/lich/browser-results.json) · [Chương trình](../../output/workbook/g5/chuong-trinh/browser-results.json) · [Bảng tính](../../output/workbook/g5/hoi-quy/browser-results.json)
+- `RETRO-WORKBOOK-001` kiểm ô Tiết mục với khung 298 × 59 px, vùng nhập 276 × 37 px và hàng 50,5 px. Số đo giữ nguyên khi hiện lỗi và mở tooltip. `RETRO-WORKBOOK-002` kiểm đúng danh sách cột desktop, nhãn dòng mobile và tiêu đề CSV/XLSX. [Ô khi báo lỗi](../../output/workbook/g5/chuong-trinh/g5-program-cell-error.png) · [Lịch trên mobile](../../output/workbook/g5/lich/g5-schedule-mobile-card-dark.png) · [Chương trình trên mobile](../../output/workbook/g5/chuong-trinh/g5-program-mobile-card-dark.png)
+- Typecheck, lint, chuẩn UI, hai bản build và diff check đạt. Lint ghi 10 cảnh báo CSS có sẵn. Build báo kích thước bundle và chú thích từ Zod. Dữ liệu dùng để kiểm chứng là dữ liệu tổng hợp, mobile giả lập kích thước. Safari, thiết bị thật, UAT và production chưa kiểm chứng.
+- Khi bàn giao, G5 chờ Khiêm nghiệm thu trước khi mở G6.
+
+### Thanh đầu dùng chung và nút Thêm dòng
+
+Khiêm duyệt đưa **+ Thêm dòng** lên thanh đầu của Bảng tính trước khi mở G6. Thanh đầu ở ngoài vùng cuộn. Desktop đặt nút cạnh các thao tác của bảng. Mobile đặt nút dưới ô tìm kiếm và dùng **⋯** cho Nhập, Xuất và Sắp xếp.
+
+`WorkbookHeader` sở hữu vị trí, nhãn và kiểu nút. Sheet truyền thao tác cùng điều kiện quyền và trạng thái. Lịch mở hộp **Tạo lịch**. Các sheet dùng dòng nháp đưa con trỏ đến trường đầu tiên. Với **Chương trình ban**, bấm nút mở ngay dòng tiết mục mới. **Hủy** bỏ dòng đang nhập. **Lưu** ở dòng thêm tiết mục vào bản đang soạn. **Lưu nháp** ghi chương trình qua luồng hiện hành.
+
+- Playwright đạt **825** kiểm tra Bảng tính, **587** kiểm tra Lịch và **396** kiểm tra Chương trình. Đã kiểm vị trí và số lượng nút khi cuộn, mở dòng mới trên desktop và mobile với bảng 30 tiết mục đang sắp xếp theo tên, hủy dòng mới, lưu vào bản nháp và ẩn nút khi xem bản chốt. [Bảng tính](../../output/workbook/g5-add/hoi-quy/browser-results.json) · [Lịch](../../output/workbook/g5-add/lich/browser-results.json) · [Chương trình](../../output/workbook/g5-add/chuong-trinh/browser-results.json)
+- `RETRO-WORKBOOK-002` dùng nhãn **Thêm dòng** và kiểm đúng các cột đã duyệt. Phép đo `RETRO-WORKBOOK-001` xác nhận khung sửa, vùng nhập và hàng giữ nguyên kích thước khi báo lỗi và mở tooltip. [Desktop sau khi cuộn](../../output/workbook/g5-add/chuong-trinh/add-program-desktop.png) · [Mobile sau khi cuộn](../../output/workbook/g5-add/chuong-trinh/add-program-mobile.png)
+- Typecheck, lint, chuẩn UI, hai bản build và diff check đạt. Lint ghi 10 cảnh báo CSS có sẵn. Kiểm chứng local dùng dữ liệu tổng hợp và kích thước mobile giả lập.
+
+### Nghiệm thu G5
+
+Khiêm xác nhận “Nghiệm thu G5. Chưa qua G6.” G5 đã được nghiệm thu local, gồm hai sheet và bản sửa **Thêm dòng** trên thanh đầu dùng chung. G6 · Cầu thay chưa mở. [Nghiệm thu G5](../engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-7.json) · [Nghiệm thu nút Thêm dòng](../engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-8.json).
+
+## G6 · Cầu thay
+
+Khiêm duyệt triển khai sheet Cầu thay theo bản phác, giữ quyền xem lời cầu thay riêng và để CSV/XLSX ngoài gói này. G7 chờ Khiêm nghiệm thu G6 và cho mở gói.
+
+- Cột gồm **Nội dung cầu thay**, **Người gửi**, **Danh mục**, **Ngày nhận**, **Tình trạng**, **Phạm vi xem**. Desktop dùng lưới dùng chung. Mobile hiện đủ trường theo thẻ. Nút **+ Thêm dòng** do `WorkbookHeader` hiển thị. Nút mở dòng đi vào chi tiết. Thêm, sửa, chia sẻ, kết thúc, hủy và đính chính dùng lại xem trước, xác nhận và lịch sử của Prayers.
+- **Owner và Thư ký có quyền** chỉ thấy lời **Chung nội bộ**. **Mục sư cùng Hội Thánh** thấy lời riêng trong sheet Cầu thay. Tìm chung ở sheet khác luôn dùng phạm vi Chung nội bộ. Tìm trong Cầu thay gửi nội dung bằng JSON, để ngoài URL. Máy chủ áp phạm vi xem trước danh sách, tìm kiếm, sắp xếp và số đếm. Tải lại đọc quyền hiện hành. [Hợp đồng G6](../engineering/P4.4-prayers.md#bảng-tính-g6)
+
+### Bàn giao G6
+
+- 42 tệp kiểm thử hồi quy đạt **522 bài**, 0 lỗi. Một bài TTL và backup/restore ảnh chứng từ P7.2 bỏ qua theo điều kiện. Kiểm thử Cầu thay đạt **27 bài**. Đã kiểm ba vai trò, Hội Thánh khác, đổi quyền, CSRF, số đếm theo phạm vi, mốc phân trang và DTO hiển thị. [Hồi quy](../../output/workbook/g6/regression.log) · [Cầu thay](../../output/workbook/g6/prayers-focused.log)
+- Playwright đạt **823** kiểm tra Cầu thay, **841** Bảng tính, **587** Lịch và **396** Chương trình trên cùng bản build local. G6 đã kiểm thêm, sửa, xác nhận, lịch sử, quyền xem riêng, ô tìm đúng phạm vi và hai màu giao diện từ 390 đến 1440 px. [Cầu thay](../../output/workbook/g6/cau-thay/browser-results.json) · [Bảng tính](../../output/workbook/g6/bang-tinh/browser-results.json) · [Lịch](../../output/workbook/g6/lich/browser-results.json) · [Chương trình](../../output/workbook/g6/chuong-trinh/browser-results.json)
+- `RETRO-WORKBOOK-002` kiểm đúng sáu nhãn cột, không có cột Mã ở desktop/mobile và không hiển thị Mã trong bản xem trước. Hồi quy `RETRO-WORKBOOK-001` qua các sheet dùng sửa riêng ô. Cầu thay dùng trình xem trước hiện có cho thao tác ghi. [Desktop](../../output/workbook/g6/cau-thay/g6-light-1440.png) · [Mobile](../../output/workbook/g6/cau-thay/g6-dark-390.png)
+- Typecheck, lint, chuẩn UI, hai bản build và diff check đạt. Lint ghi 10 cảnh báo CSS có sẵn. Kiểm chứng local với dữ liệu tổng hợp, mobile giả lập kích thước. Thiết bị thật, Safari, UAT và production chưa kiểm chứng.
+
+### Nghiệm thu G6
+
+Khiêm xác nhận “Nghiệm thu G6. Chưa mở G7”. G6 · Cầu thay đã nghiệm thu local theo phạm vi đã duyệt. G7 · Tài chính chưa mở. [Biên bản nghiệm thu](../engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-9.json).
+
+### G7 · Tài chính
+
+Khiêm duyệt sáu bảng **Quỹ**, **Thu và dâng hiến**, **Đề xuất chi**, **Phiếu chi**, **Sổ thu chi** và **Kỳ sổ**. Dùng một `CurrencyField` cho VNĐ, tách nhóm hàng nghìn khi gõ, giữ con trỏ và giới hạn cập nhật trong ô đang nhập. Kiểm phiếu 100 dòng trên desktop/mobile. CSV/XLSX ngoài gói.
+
+- Dùng thanh đầu, lưới desktop, thẻ mobile và nút **Thêm dòng** chung. Áp dụng `RETRO-WORKBOOK-002` cho cột, dòng mobile, bảng chọn và bản xem trước tài chính. Nhập tiền trong phiếu thu và đề xuất chi qua biểu mẫu nghiệp vụ.
+- Các bảng theo quyền tài chính hoặc quyền xem đề xuất chi hiện hành. Việc lập, duyệt, hủy và khóa sổ đi qua các luồng xác nhận hiện có. Phiếu chi chỉ bắt đầu từ đề xuất đã duyệt.
+- Danh sách phiếu chi dùng `GET /finance/payments` theo cùng quyền với chi tiết. Truy vấn bảng giới hạn theo Hội Thánh và kỳ, dùng cursor theo ngày và ID. Quỹ sắp theo tên. Tìm trong Tài chính chỉ truy vấn bảng đang mở. Sổ lấy đầu kỳ, thu ròng, chi ròng và cuối kỳ theo kỳ/quỹ từ API. Kỳ tương lai hiện dấu gạch ngang cho thu ròng.
+- `CurrencyField` giữ chuỗi số nguyên đồng trong bản nháp và gửi chuỗi chính xác tới API khi xem trước. Phần phân nhóm là hiển thị của ô. Phiếu chi giữ nguyên số tiền của đề xuất đã duyệt.
+
+#### Kiểm chứng local G7
+
+- Firefox và MongoDB/Redis cô lập, dữ liệu giả. 40 kiểm tra G7 đạt, gồm quyền đọc theo vai trò và Hội Thánh, sáu bộ cột, phép đo khoảng cách giao diện và phiếu thu 100 dòng. Bản xem trước tính **1.000.099 ₫** khi một dòng là **1.000.000 ₫** và 99 dòng còn lại là **1 ₫**. Bản ghi sau lưu giữ đúng 100 dòng và tổng tiền.
+- Ở 1440 px và 390 px, ô thứ 100 tách nhóm trong lúc gõ, giữ con trỏ khi chèn hoặc xóa giữa số. Hook React ghi nhận **0 commit** trong chuỗi gõ ở mỗi kích thước. 99 ô còn lại giữ nguyên giá trị. Dán chuỗi VNĐ mô phỏng qua sự kiện trình duyệt. [Desktop](../../output/workbook/g7/browser/g7-receipt-100-1440.png) · [Mobile](../../output/workbook/g7/browser/g7-receipt-100-390.png) · [Kết quả](../../output/workbook/g7/browser/browser-results.json).
+- `RETRO-WORKBOOK-002` đạt ở sáu lưới desktop, thẻ mobile, bảng chọn người dâng hiến và xem trước phiếu thu. G7 dùng biểu mẫu nghiệp vụ cho ô tiền. Phép đo khoảng cách áp dụng chuẩn bố trí dùng chung. [Bảng desktop](../../output/workbook/g7/browser/g7-finance-desktop-light.png) · [Bảng mobile](../../output/workbook/g7/browser/g7-finance-mobile-dark.png) · [Số đo](../../output/workbook/g7/browser/composition-geometry.json).
+- `bun run typecheck`, `bun run ui:check`, build và `git diff --check` đạt. Lint có 10 cảnh báo CSS sẵn có. Hồi quy 523 bài đạt, một bài TTL/backup P7.2 bỏ qua theo điều kiện, 0 bài lỗi. Hồi quy trình duyệt đạt 499 kiểm tra Thu và dâng hiến và 816 kiểm tra Đề xuất chi. [Hồi quy Bun](../../output/workbook/g7/regression.log) · [Thu và dâng hiến](../../output/workbook/g7/regression-income/browser-results.json) · [Đề xuất chi](../../output/workbook/g7/regression-expenses/browser-results.json).
+- Kích thước mobile chạy giả lập trên Firefox. Thiết bị thật, Safari và production chưa kiểm chứng.
+
+#### Nghiệm thu G7
+
+Khiêm xác nhận “Nghiệm thu G7 · Tài chính.” G7 đã nghiệm thu local theo phạm vi đã duyệt. CSV/XLSX ngoài gói. [Biên bản nghiệm thu](../engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-10.json).

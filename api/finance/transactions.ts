@@ -23,6 +23,7 @@ import {
   receiptInput,
   voidInput,
 } from "./transactions-validation";
+import { ledgerLabels, workbookQuery } from "./workbook-query";
 
 export class FinanceTransactions {
   private book: FinanceBook;
@@ -140,7 +141,7 @@ export class FinanceTransactions {
   async codeList(g: FinanceGrant, q: URLSearchParams) {
     this.read(g);
     const query = new TenantQueries(this.key, this.now, "finance-giving");
-    query.allow(q, ["q", "status", "memberId", "limit", "cursor"]);
+    query.allow(q, ["q", "match", "status", "memberId", "limit", "cursor"]);
     const text = (q.get("q") ?? "").trim().toUpperCase(),
       status = q.get("status") ?? "active";
     requireCondition(
@@ -148,9 +149,10 @@ export class FinanceTransactions {
       400,
       "INVALID_REQUEST",
     );
-    const member = q.has("memberId") ? objectId(q.get("memberId") as string) : null,
+    const workbook = workbookQuery(q),
+      member = q.has("memberId") ? objectId(q.get("memberId") as string) : null,
       limit = query.limit(q),
-      context = query.context(g, "giving", [text, status, member?.toHexString()]),
+      context = query.context(g, "giving", [text, status, member?.toHexString(), workbook.text]),
       after = q.has("cursor") ? query.decode(q.get("cursor") as string, context) : null;
     return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
       await g.fence(tx);
@@ -168,11 +170,42 @@ export class FinanceTransactions {
             }
           : {}),
       };
-      const rows = await this.codes
-          .find(filter, { session: tx, maxTimeMS: 3000 })
-          .sort({ code: 1, _id: 1 })
-          .limit(limit + 1)
-          .toArray(),
+      const rows = workbook.text
+          ? await this.codes
+              .aggregate<GivingCode>(
+                [
+                  { $match: filter },
+                  { $sort: { code: 1, _id: 1 } },
+                  {
+                    $lookup: {
+                      from: "members",
+                      localField: "memberId",
+                      foreignField: "_id",
+                      pipeline: [
+                        { $match: { churchId: g.churchId } },
+                        { $project: { fullName: 1 } },
+                      ],
+                      as: "person",
+                    },
+                  },
+                  {
+                    $match: {
+                      $or: [
+                        { "person.fullName": workbook.regex },
+                        { person: { $size: 0 }, memberName: workbook.regex },
+                      ],
+                    },
+                  },
+                  { $limit: limit + 1 },
+                ],
+                { session: tx, maxTimeMS: 3000 },
+              )
+              .toArray()
+          : await this.codes
+              .find(filter, { session: tx, maxTimeMS: 3000 })
+              .sort({ code: 1, _id: 1 })
+              .limit(limit + 1)
+              .toArray(),
         more = rows.length > limit;
       rows.splice(limit);
       const last = rows.at(-1),
@@ -636,8 +669,8 @@ export class FinanceTransactions {
     query.allow(
       q,
       ledger
-        ? ["period", "fundId", "kind", "q", "limit", "cursor"]
-        : ["period", "fundId", "state", "q", "givingId", "limit", "cursor"],
+        ? ["period", "fundId", "kind", "q", "match", "direction", "limit", "cursor"]
+        : ["period", "fundId", "state", "q", "match", "direction", "givingId", "limit", "cursor"],
     );
     const period = q.get("period") ?? businessDay(this.now()).slice(0, 7);
     requireCondition(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(period), 400, "INVALID_REQUEST");
@@ -666,6 +699,7 @@ export class FinanceTransactions {
       "INVALID_REQUEST",
     );
     const f = this.filters(q, ledger),
+      workbook = workbookQuery(q),
       limit = f.query.limit(q),
       context = f.query.context(g, ledger ? "ledger" : "receipts", [
         f.period,
@@ -674,6 +708,8 @@ export class FinanceTransactions {
         f.fund?.toHexString(),
         f.giving?.toHexString(),
         kind,
+        workbook.text,
+        workbook.sort,
       ]),
       after = q.has("cursor") ? f.query.decode(q.get("cursor") as string, context) : null;
     return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
@@ -691,25 +727,40 @@ export class FinanceTransactions {
         ...scope,
         ...(f.state !== "all" ? { state: f.state as Receipt["state"] } : {}),
         ...(f.giving ? { "lines.givingId": f.giving } : {}),
-        ...(f.text
-          ? {
-              $or: [
-                { code: { $regex: `^${escaped(f.text)}` } },
-                { sourceReference: { $regex: `^${escaped(f.text)}` } },
-              ],
-            }
-          : {}),
+        ...(workbook.text
+          ? { $or: [{ fundName: workbook.regex }, { purpose: workbook.regex }] }
+          : f.text
+            ? {
+                $or: [
+                  { code: { $regex: `^${escaped(f.text)}` } },
+                  { sourceReference: { $regex: `^${escaped(f.text)}` } },
+                ],
+              }
+            : {}),
       };
       const bookFilter: Filter<LedgerEntry> = {
         ...scope,
         ...(kind !== "all" ? { kind: kind as LedgerEntry["kind"] } : {}),
-        ...(f.text
+        ...(workbook.text
           ? {
-              $or: ["receiptCode", "paymentCode", "proposalCode"].map((k) => ({
-                [k]: { $regex: `^${escaped(f.text)}` },
-              })),
+              $or: [
+                { fundName: workbook.regex },
+                {
+                  kind: {
+                    $in: (Object.keys(ledgerLabels) as LedgerEntry["kind"][]).filter((type) =>
+                      ledgerLabels[type].toLowerCase().includes(workbook.text.toLowerCase()),
+                    ),
+                  },
+                },
+              ],
             }
-          : {}),
+          : f.text
+            ? {
+                $or: ["receiptCode", "paymentCode", "proposalCode"].map((k) => ({
+                  [k]: { $regex: `^${escaped(f.text)}` },
+                })),
+              }
+            : {}),
       };
       const pageScope = after
         ? {
@@ -717,8 +768,8 @@ export class FinanceTransactions {
               ledger ? bookFilter : filter,
               {
                 $or: [
-                  { businessDate: { $lt: after.key } },
-                  { businessDate: after.key, _id: { $lt: objectId(after.id) } },
+                  { businessDate: { [workbook.comparison]: after.key } },
+                  { businessDate: after.key, _id: { [workbook.comparison]: objectId(after.id) } },
                 ],
               },
             ],
@@ -730,7 +781,7 @@ export class FinanceTransactions {
       if (ledger) {
         const rows = await this.ledger
             .find(pageScope as Filter<LedgerEntry>, { session: tx, maxTimeMS: 3000 })
-            .sort({ businessDate: -1, _id: -1 })
+            .sort({ businessDate: workbook.sort, _id: workbook.sort })
             .limit(limit + 1)
             .toArray(),
           more = rows.length > limit;
@@ -762,7 +813,7 @@ export class FinanceTransactions {
       }
       const rows = await this.receipts
           .find(pageScope as Filter<Receipt>, { session: tx, maxTimeMS: 3000 })
-          .sort({ businessDate: -1, _id: -1 })
+          .sort({ businessDate: workbook.sort, _id: workbook.sort })
           .limit(limit + 1)
           .toArray(),
         more = rows.length > limit;
@@ -776,6 +827,7 @@ export class FinanceTransactions {
           fundName: r.fundName,
           sourceReference: r.sourceReference,
           purpose: r.purpose,
+          mode: r.mode,
           total: decimalString(r.total),
           state: r.state,
           ...(f.giving

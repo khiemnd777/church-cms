@@ -89,6 +89,86 @@ afterAll(async () => {
   await rate.client.quit();
   await db.client.close();
 });
+
+test("G6 workbook filters before counts, search and pagination, with no sensitive sort values in cursors", async () => {
+  const c = await fixture();
+  const foreign = await fixture();
+  const { s, account } = await pastor(c);
+  const secretary = client("church");
+  const treasurer = client("church");
+  await syntheticUser(owner, secretary, c, "secretary");
+  await syntheticUser(owner, treasurer, c, "treasurer");
+  const endpoint = (who = owner, church = c) => `${root(church, who)}/workbook`;
+  const query = { view: "sheet", state: "all", sort: "content", direction: "asc", limit: 1 };
+  const sharedA = await made(c, prayerCreate("shared", { content: "An · lời chung" }));
+  const sharedB = await made(c, prayerCreate("shared", { content: "Bình · lời chung" }));
+  const before = await owner.call(endpoint(), query);
+  const privateRow = await made(
+    c,
+    prayerCreate("pastoral", {
+      content: "A riêng G6 synthetic",
+      requester: { kind: "text", name: "Người gửi riêng G6 synthetic" },
+    }),
+    s,
+  );
+  for (const who of [owner, secretary]) {
+    const after = await who.call(endpoint(who), query);
+    expect(after.status).toBe(200);
+    expect(after.headers.get("cache-control")).toBe("no-store");
+    expect(after.payload.data.items).toEqual(before.payload.data.items);
+    expect(after.payload.data.summary).toEqual(before.payload.data.summary);
+    expect(after.payload.data.items[0]).toMatchObject({ id: sharedA.id });
+    expect(after.payload.data.items[0]).not.toHaveProperty("code");
+    const next = await who.call(endpoint(who), { ...query, cursor: after.payload.data.nextCursor });
+    expect(next.payload.data.items[0].id).toBe(sharedB.id);
+    expect(next.payload.data.nextCursor).toBeNull();
+    expect(
+      (await who.call(endpoint(who), { ...query, q: "Người gửi riêng" })).payload.data.summary
+        .total,
+    ).toBe(0);
+    expect((await who.call(endpoint(who), { ...query, visibility: "pastoral" })).status).toBe(403);
+  }
+  const privateList = await s.call(endpoint(s), { ...query, q: "Người gửi riêng" });
+  expect(privateList.payload.data.items[0].id).toBe(privateRow.id);
+  const all = await s.call(endpoint(s), query);
+  expect(all.payload.data.summary.total).toBe(3);
+  expect(all.payload.data.items[0].id).toBe(privateRow.id);
+  const cursor = all.payload.data.nextCursor as string;
+  const [encoded] = cursor.split(".");
+  expect(JSON.parse(Buffer.from(encoded as string, "base64url").toString()).key).toBe("");
+  expect((await s.call(endpoint(s), { ...query, cursor, direction: "desc" })).status).toBe(400);
+  expect((await owner.call(endpoint(), { ...query, cursor })).status).toBe(400);
+  const global = await s.call(endpoint(s), {
+    ...query,
+    view: "shared-search",
+    visibility: "pastoral",
+    q: "A riêng",
+  });
+  expect(global.payload.data.items).toEqual([]);
+  expect(global.payload.data.summary.total).toBe(0);
+  expect((await s.call(endpoint(s, foreign), query)).status).toBe(404);
+  expect((await treasurer.call(endpoint(treasurer), query)).status).toBe(403);
+  expect(
+    (await owner.call(endpoint(), query, { headers: { "x-csrf-token": "invalid" } })).status,
+  ).toBe(403);
+  const unknownSort = await owner.call(endpoint(), { ...query, sort: "code" });
+  expect([unknownSort.status, unknownSort.payload.error.code]).toEqual([422, "VALIDATION_FAILED"]);
+  expect((await owner.call(endpoint())).status).toBe(405);
+  await db.db
+    .collection("accounts")
+    .updateOne(
+      { _id: new ObjectId(account.id) },
+      { $set: { role: "secretary" }, $inc: { version: 1 } },
+    );
+  const downgraded = await s.call(endpoint(s), query);
+  expect(downgraded.payload.data.items[0].id).toBe(sharedA.id);
+  expect(downgraded.payload.data.summary.total).toBe(2);
+  expect((await s.call(endpoint(s), { ...query, cursor })).status).toBe(400);
+  expect(logs.some((entry) => JSON.stringify(entry).includes("Người gửi riêng G6 synthetic"))).toBe(
+    false,
+  );
+}, 30000);
+
 describe("P4.4 real Mongo Redis HTTP prayer privacy", () => {
   test("shared request snapshot, unknown sender/date and no business writes to sources", async () => {
     const c = await fixture(),

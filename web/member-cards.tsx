@@ -134,7 +134,7 @@ export function MemberCards({
   }
   const feedback = (
     <>
-      {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
       {ownPending && (
         <Feedback tone="warning">
           <p>
@@ -166,7 +166,6 @@ export function MemberCards({
     <section className="member-history" aria-label="QR và thẻ thuộc viên">
       <SectionHeader title="QR / Thẻ thuộc viên" />
       {!action && feedback}
-      {mutation.notice && <Feedback>{mutation.notice}</Feedback>}
       {loading && <Loading />}
       {current && (
         <>

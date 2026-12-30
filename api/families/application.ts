@@ -86,12 +86,7 @@ export class FamilyApplication {
     if (text) {
       if (text.startsWith("gd-"))
         stages.push({ $match: { code: { $regex: `^${escaped(text.toUpperCase())}` } } });
-      else
-        stages.push(
-          ...this.people.searchStages(g.churchId, text, [
-            { name: { $regex: `^${escaped(text)}`, $options: "i" } },
-          ]),
-        );
+      else stages.push(...this.workbookSearch(g, text));
     }
     const context = this.query.context(g, "cards", [text, status, q.get("areaId")]);
     if (q.has("cursor")) {
@@ -122,6 +117,19 @@ export class FamilyApplication {
       nextCursor:
         more && last ? this.query.encode(context, last.code, last._id.toHexString()) : null,
     };
+  }
+  workbookSearch(g: TenantGrant, text: string) {
+    return text
+      ? this.people.searchStages(g.churchId, text, [
+          { name: { $regex: `^${escaped(text)}`, $options: "i" } },
+        ])
+      : [];
+  }
+  operation(g: TenantGrant, id: string) {
+    return this.ops.getTenant(g, id, "families");
+  }
+  checkWorkbookYear(value: number | null) {
+    this.dates(businessDay(this.now()), value);
   }
   async members(g: TenantGrant, id: string, q: URLSearchParams) {
     const f = await this.repo.get(g.churchId, objectId(id));
@@ -167,7 +175,7 @@ export class FamilyApplication {
         changes: h.changes,
         related: h.relatedFamilyIds.flatMap((id) => {
           const f = related.find((f) => f._id.equals(id));
-          return f ? [{ id: id.toHexString(), code: f.code }] : [];
+          return f ? [{ id: id.toHexString(), code: f.code, name: f.name }] : [];
         }),
       })),
       nextCursor:

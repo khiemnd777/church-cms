@@ -1,4 +1,10 @@
-import { type ClientSession, type Filter, MongoServerError, ObjectId } from "mongodb";
+import {
+  type ClientSession,
+  type Document,
+  type Filter,
+  MongoServerError,
+  ObjectId,
+} from "mongodb";
 import { z } from "zod";
 import type { Audit } from "../audit/service";
 import type { TenantGrant } from "../authorization/tenant-grant";
@@ -21,6 +27,7 @@ import {
   type RequesterSnapshot,
 } from "./models";
 import { categories, commandInput, type PrayerCommand, personalPrayerInput } from "./validation";
+import { prayerWorkbookQuery, prayerWorkbookSort } from "./workbook";
 
 interface PortalPrayerGrant extends TenantGrant {
   actorKind: "church_user";
@@ -120,8 +127,44 @@ export class Prayers {
       400,
       "INVALID_REQUEST",
     );
+    const filter = this.listFilter(g, state, category, visibility, term, true);
+    const limit = this.query.limit(q),
+      context = this.context(g, "list", [state, category, visibility, term]),
+      after = q.has("cursor") ? this.query.decode(q.get("cursor") as string, context) : null;
+    return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
+      await g.fence(tx);
+      const summary = await this.listSummary(filter, tx);
+      const rows = await this.rows
+        .find(
+          { ...filter, ...(after ? { _id: { $lt: objectId(after.id) } } : {}) },
+          { session: tx },
+        )
+        .sort({ _id: -1 })
+        .limit(limit + 1)
+        .toArray();
+      const more = rows.length > limit;
+      rows.splice(limit);
+      const last = rows.at(-1);
+      return {
+        items: rows.map(prayerDto),
+        summary,
+        ...this.listAccess(g),
+        nextCursor: more && last ? this.query.encode(context, "", last._id.toHexString()) : null,
+      };
+    });
+  }
+
+  private listFilter(
+    g: PrayerGrant,
+    state: string,
+    category: string | null,
+    visibility: string,
+    term: string,
+    matchCode: boolean,
+  ): Filter<Prayer> {
     requireCondition(visibility !== "pastoral" || g.prayerAudience === "all", 403, "FORBIDDEN");
-    const f: Filter<Prayer> = {
+    const regex = { $regex: `^${escaped(term)}` };
+    return {
       ...this.visible(g),
       ...(visibility !== "all" ? { visibility: visibility as Prayer["visibility"] } : {}),
       ...(state === "active"
@@ -133,49 +176,120 @@ export class Prayers {
       ...(term
         ? {
             $or: [
-              { contentKey: { $regex: `^${escaped(term)}` } },
-              { requesterNameKey: { $regex: `^${escaped(term)}` } },
-              { code: { $regex: `^${escaped(term.toUpperCase())}` } },
+              { contentKey: regex },
+              { requesterNameKey: regex },
+              ...(matchCode ? [{ code: { $regex: `^${escaped(term.toUpperCase())}` } }] : []),
             ],
           }
         : {}),
     };
-    const limit = this.query.limit(q),
-      context = this.context(g, "list", [state, category, visibility, term]),
-      after = q.has("cursor") ? this.query.decode(q.get("cursor") as string, context) : null;
+  }
+
+  private listAccess(g: PrayerGrant) {
+    return {
+      audience: g.prayerAudience,
+      principalKey: `${g.actorKind}:${g.actorId}:${g.policyContext}:${g.prayerAudience}`,
+      canManage: g.canWrite,
+      day: businessDay(this.now()),
+    };
+  }
+
+  private async listSummary(filter: Filter<Prayer>, tx: ClientSession) {
+    const counts = await this.rows
+      .aggregate<{ _id: Prayer["state"]; count: number }>(
+        [{ $match: filter }, { $group: { _id: "$state", count: { $sum: 1 } } }],
+        { session: tx },
+      )
+      .toArray();
+    const count = (state: Prayer["state"]) => counts.find((row) => row._id === state)?.count ?? 0;
+    return {
+      total: counts.reduce((total, row) => total + row.count, 0),
+      active: count("open") + count("shared"),
+      closed: count("closed"),
+      cancelled: count("cancelled"),
+    };
+  }
+
+  async workbook(g: PrayerGrant, raw: unknown) {
+    this.authorized(g);
+    const input = parse(prayerWorkbookQuery, raw);
+    const sharedSearch = input.view === "shared-search";
+    const visibility = sharedSearch ? "shared" : (input.visibility ?? "all");
+    const state = input.state ?? (sharedSearch ? "all" : "active");
+    const term = searchName(input.q ?? "");
+    const sort = prayerWorkbookSort[input.sort ?? "receivedOn"];
+    const direction = input.direction === "asc" ? 1 : -1;
+    const limit = input.limit ?? 25;
+    const filter = this.listFilter(g, state, input.category ?? null, visibility, term, false);
+    const context = this.context(g, "workbook", [
+      input.view,
+      visibility,
+      state,
+      input.category ?? null,
+      term,
+      sort,
+      direction,
+    ]);
+    const after = input.cursor ? this.query.decode(input.cursor, context) : null;
     return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
       await g.fence(tx);
-      const counts = await this.rows
-        .aggregate<{ _id: Prayer["state"]; count: number }>(
-          [{ $match: f }, { $group: { _id: "$state", count: { $sum: 1 } } }],
-          { session: tx },
-        )
-        .toArray();
-      const rows = await this.rows
-          .find({ ...f, ...(after ? { _id: { $lt: objectId(after.id) } } : {}) }, { session: tx })
-          .sort({ _id: -1 })
-          .limit(limit + 1)
-          .toArray(),
-        more = rows.length > limit;
-      rows.splice(limit);
-      const last = rows.at(-1),
-        count = (state: Prayer["state"]) => counts.find((c) => c._id === state)?.count ?? 0;
-      return {
-        items: rows.map(prayerDto),
-        summary: {
-          total: counts.reduce((n, c) => n + c.count, 0),
-          active: count("open") + count("shared"),
-          closed: count("closed"),
-          cancelled: count("cancelled"),
+      const stages: Document[] = [
+        { $match: filter },
+        { $set: { workbookOrder: { $ifNull: [`$${sort}`, ""] } } },
+      ];
+      if (after) {
+        // Read the last sort value in scope. The cursor never carries the sender or prayer text.
+        const anchorId = objectId(after.id);
+        const anchor = await this.rows.findOne({ ...filter, _id: anchorId }, { session: tx });
+        requireCondition(anchor, 400, "CURSOR_CONTEXT_MISMATCH");
+        const key = anchor[sort] ?? "";
+        const compare = direction === 1 ? "$gt" : "$lt";
+        stages.push({
+          $match: {
+            $or: [
+              { workbookOrder: { [compare]: key } },
+              { workbookOrder: key, _id: { [compare]: anchorId } },
+            ],
+          },
+        });
+      }
+      stages.push(
+        { $sort: { workbookOrder: direction, _id: direction } },
+        { $limit: limit + 1 },
+        {
+          $project: {
+            content: 1,
+            "requesterSnapshot.name": 1,
+            category: 1,
+            receivedOn: 1,
+            state: 1,
+            visibility: 1,
+          },
         },
-        audience: g.prayerAudience,
-        principalKey: `${g.actorKind}:${g.actorId}:${g.policyContext}:${g.prayerAudience}`,
-        canManage: g.canWrite,
+      );
+      const rows = await this.rows
+        .aggregate<Prayer>(stages, { session: tx, maxTimeMS: 10000 })
+        .toArray();
+      const more = rows.length > limit;
+      rows.splice(limit);
+      const last = rows.at(-1);
+      return {
+        items: rows.map((row) => ({
+          id: row._id.toHexString(),
+          content: row.content,
+          requesterSnapshot: { name: row.requesterSnapshot.name },
+          category: row.category,
+          receivedOn: row.receivedOn,
+          state: row.state,
+          visibility: row.visibility,
+        })),
+        summary: await this.listSummary(filter, tx),
+        ...this.listAccess(g),
         nextCursor: more && last ? this.query.encode(context, "", last._id.toHexString()) : null,
-        day: businessDay(this.now()),
       };
     });
   }
+
   async activeCount(g: PrayerGrant, tx: ClientSession) {
     this.authorized(g);
     return this.rows.countDocuments(

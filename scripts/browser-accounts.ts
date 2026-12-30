@@ -694,7 +694,10 @@ try {
     (await (await retried).allHeaders())["idempotency-key"] === submittedKey,
     "P65-retry-key-unchanged",
   );
-  await user.getByText(/^Đã gửi yêu cầu CT-/).waitFor();
+  await user
+    .locator('[data-action-feedback="success"]')
+    .getByText(/^Đã gửi yêu cầu CT-/)
+    .waitFor();
   await user.getByText(personalPrayer, { exact: true }).waitFor();
   await user.getByText("Đã gửi", { exact: true }).waitFor();
   const prayerCount = await db.db.collection("prayer_requests").countDocuments({

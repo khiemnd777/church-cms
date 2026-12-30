@@ -3,6 +3,7 @@ import { MongoError, ObjectId } from "mongodb";
 import { createApp } from "../../api/app";
 import { Audit } from "../../api/audit/service";
 import { config } from "../../api/config";
+import { decodeFile, makeFile } from "../../api/data-exchange/files";
 import { Identity } from "../../api/identity/service";
 import { Database, initialize } from "../../api/infrastructure/database";
 import { RateLimit } from "../../api/infrastructure/rate-limit";
@@ -66,6 +67,49 @@ beforeAll(async () => {
   app = createApp(identity, conf, { log: () => {} });
   owner = client();
   ownerId = (await syntheticOwner(db, owner)).id;
+});
+
+test("G5 workbook program files preserve display names and revisions, with read-only scoped preview", async () => {
+  const c = await fixture();
+  const d = await made(c);
+  const path = `${root(c)}/drafts/${d.id}`;
+  const search = await owner.call(`${root(c)}/drafts?q=${encodeURIComponent(d.snapshot.label)}`);
+  expect(search.payload.data.items.map((row: { id: string }) => row.id)).toContain(d.id);
+  const { bytes } = await makeFile(
+    ["Tiết mục", "Người phụ trách", "Nội dung"],
+    [
+      ["Cầu nguyện chung", "Không áp dụng", "Dòng đầu\nDòng sau"],
+      ["Đọc Lời Chúa", "Không tìm thấy người này", ""],
+    ],
+    "xlsx",
+  );
+  const preview = await owner.call(`${path}/preview-import`, bytes, {
+    headers: { "x-file-format": "xlsx" },
+  });
+  expect(preview.status).toBe(200);
+  expect(preview.payload.data.rows[0].cells).toEqual({
+    title: "Cầu nguyện chung",
+    assignment: "Không áp dụng",
+    detail: "Dòng đầu\nDòng sau",
+  });
+  expect(preview.payload.data.rows[1].issues.assignment).toBeDefined();
+  expect((await get(c, d.id)).version).toBe(d.version);
+  const exportDraft = await owner.call(`${path}/export?format=csv&version=${d.version}`);
+  const [draft] = await decodeFile(exportDraft.bytes as Uint8Array, "csv");
+  expect(draft?.headers).toEqual(["Thứ tự", "Tiết mục", "Người phụ trách", "Nội dung"]);
+  expect(draft?.rows.map((row) => row[1])).toEqual(d.rows.map((row: ProgramRow) => row.title));
+  const sealed = await save(c, cmd("finalize", { incompleteConfirmed: true }), d);
+  const exportEdition = await owner.call(`${path}/export?format=xlsx&revision=1&version=1`);
+  const [edition] = await decodeFile(exportEdition.bytes as Uint8Array, "xlsx");
+  expect(edition?.rows).toEqual(draft?.rows);
+  expect((await owner.call(`${path}/export?format=xlsx&revision=1&version=2`)).status).toBe(412);
+  expect((await owner.call(`${path}/template`)).status).toBe(403);
+  expect(sealed.state).toBe("finalized");
+  const lead = client("church");
+  await syntheticUser(owner, lead, c, "ministry_lead", [c.unit]);
+  expect(
+    (await lead.call(`${root(c, lead)}/drafts/${d.id}/export?version=1&revision=1`)).status,
+  ).toBe(403);
 });
 afterAll(async () => {
   await db.db.dropDatabase();

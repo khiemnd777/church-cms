@@ -14,6 +14,7 @@ export interface IncomeRow {
   fundName: string;
   sourceReference: string;
   purpose: string;
+  mode: "aggregate" | "itemized";
   total: string;
   state: "posted" | "voided";
   contribution?: string;

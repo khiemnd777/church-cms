@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g4-families/implementation/13",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g4-families",
+  "recorded_at": "2026-12-27T14:05:37+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 13,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Tích hợp một sheet mới vào Bảng tính và nối các luồng Families.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt bản phác, mở G4 và yêu cầu nghiệm thu G4 trước khi mở G5.",
+    "scope": "Gia đình trong Bảng tính Church CMS, hai điểm vào Owner/người dùng Hội Thánh và các kiểm tra local với dữ liệu tổng hợp."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Nối tab, tìm chung, lưới, chỉnh sửa, Nhập/Xuất và kiểm bố cục Firefox theo hai retro.",
+      "contribution_percent_estimate": 50,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill đã dùng trong G4."
+      }
+    },
+    {
+      "skill_id": "api-and-interface-design",
+      "contribution_summary": "Mở rộng Workbook qua Families, giữ trường được phép, phân trang, cập nhật một ô và gửi lại cùng ý định.",
+      "contribution_percent_estimate": 35,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/api-and-interface-design/SKILL.md",
+        "version": null,
+        "sha256": "2550ac99404f1d52566cdd95fd809e0984eb29f1174132a864fb7beb9f688f79",
+        "fingerprint_basis": "SHA-256 của tệp skill đã dùng trong G4."
+      }
+    },
+    {
+      "skill_id": "security-and-hardening",
+      "contribution_summary": "Giữ quyền Families và quyền tệp, kiểm truy cập từ vai trò và Hội Thánh khác.",
+      "contribution_percent_estimate": 15,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/security-and-hardening/SKILL.md",
+        "version": null,
+        "sha256": "4549688254258d5d6836a0f2d8cf606460a9baf426e9c644d3244a9973778ad3",
+        "fingerprint_basis": "SHA-256 của tệp skill đã dùng trong G4."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_API_AND_FIREFOX",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Firefox giả lập kích thước mobile.",
+      "Một bài P7.2 bỏ qua theo điều kiện.",
+      "Chưa kiểm thiết bị thật, Safari, UAT hay production."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "reasoning_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo theo pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/retro/workbook-inline-editor.md",
+    "docs/retro/workbook-columns-church-language.md",
+    "output/workbook/g4/integration.log",
+    "output/workbook/g4/regression.log",
+    "output/workbook/g4/browser/browser-results.json"
+  ]
+}

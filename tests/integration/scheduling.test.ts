@@ -3,6 +3,7 @@ import { MongoError, ObjectId } from "mongodb";
 import { createApp } from "../../api/app";
 import { Audit } from "../../api/audit/service";
 import { config } from "../../api/config";
+import { decodeFile, makeFile } from "../../api/data-exchange/files";
 import { Identity } from "../../api/identity/service";
 import { Database, initialize } from "../../api/infrastructure/database";
 import { RateLimit } from "../../api/infrastructure/rate-limit";
@@ -113,6 +114,93 @@ beforeAll(async () => {
   app = createApp(identity, conf, { log: () => {} });
   owner = client();
   ownerId = (await syntheticOwner(db, owner)).id;
+});
+
+test("G5 workbook sorts scoped occurrences and imports CSV/XLSX as a single draft per file line", async () => {
+  const c = await fixture();
+  const b = body();
+  for (const label of ["Buổi An", "Buổi Bình", "Buổi Cầu nguyện"]) {
+    const result = await save(c, { ...b, state: "draft", input: { ...b.input, label } });
+    expect(result.status).toBe(201);
+  }
+  const url = `${root(c)}/occurrences?q=Bu%E1%BB%95i&sort=label&direction=desc&limit=2`;
+  const first = await owner.call(url);
+  expect(
+    first.payload.data.items.map((row: { input: { label: string } }) => row.input.label),
+  ).toEqual(["Buổi Cầu nguyện", "Buổi Bình"]);
+  const cursor = encodeURIComponent(first.payload.data.nextCursor);
+  expect(
+    (await owner.call(`${url}&cursor=${cursor}`)).payload.data.items.map(
+      (row: { input: { label: string } }) => row.input.label,
+    ),
+  ).toEqual(["Buổi An"]);
+  expect(
+    (await owner.call(`${url.replace("sort=label", "sort=state")}&cursor=${cursor}`)).status,
+  ).toBe(400);
+  expect((await owner.call(`${root(c)}/occurrences?sort=seriesId`)).status).toBe(400);
+
+  for (const format of ["csv", "xlsx"] as const) {
+    const label = `Thờ phượng ${format}`;
+    const file = await makeFile(
+      ["Buổi", "Bắt đầu", "Kết thúc", "Ban", "Chủ đề"],
+      [
+        [
+          label,
+          `${b.input.day} 10:00`,
+          `${b.input.day} 11:00`,
+          "Ban lịch synthetic",
+          "Cùng cầu nguyện",
+        ],
+        ["Thiếu giờ", `${b.input.day} 10:00`, "", "", ""],
+      ],
+      format,
+    );
+    const preview = await owner.call(`${root(c)}/preview-import`, file.bytes, {
+      headers: { "x-file-format": format },
+    });
+    expect(preview.status).toBe(200);
+    const { digest, rows } = preview.payload.data;
+    expect(rows[0].issues).toEqual({});
+    expect(rows[0].cells.unit).toEqual({ id: c.unit, label: "Ban lịch synthetic" });
+    expect(rows[1].issues.endAt).toBeDefined();
+    const intent = { digest, line: 1, cells: rows[0].cells };
+    const stored = await owner.call(`${root(c)}/import-row`, intent);
+    expect(stored.status).toBe(201);
+    expect((await owner.call(`${root(c)}/import-row`, intent)).payload.meta.replayed).toBe(true);
+    const list = await owner.call(`${root(c)}/occurrences?q=${encodeURIComponent(label)}`);
+    expect(list.payload.data.items).toHaveLength(1);
+    expect(list.payload.data.items[0]).toMatchObject({
+      state: "draft",
+      input: { repeat: { kind: "once" }, unitId: c.unit },
+    });
+    const exported = await owner.call(
+      `${root(c)}/export?format=${format}&q=${encodeURIComponent(label)}`,
+    );
+    const [sheet] = await decodeFile(exported.bytes as Uint8Array, format);
+    expect(sheet?.headers).toEqual([
+      "Buổi",
+      "Bắt đầu",
+      "Kết thúc",
+      "Người giảng",
+      "Chủ đề",
+      "Tình trạng",
+      "Kinh Thánh",
+      "Người hướng dẫn",
+      "Ban hát",
+      "Địa điểm",
+      "Dự kiến Tiệc Thánh",
+      "Ban",
+    ]);
+    expect(sheet?.rows[0]).toContain("Bản nháp");
+    expect(sheet?.rows[0]).not.toContain(c.unit);
+  }
+  const lead = client("church");
+  await syntheticUser(owner, lead, c, "ministry_lead", [c.unit]);
+  expect(
+    (await lead.call(`${root(c, lead)}/occurrences?q=Th%E1%BB%9D&sort=label`)).payload.data.items,
+  ).toEqual([]);
+  expect((await lead.call(`${root(c, lead)}/template`)).status).toBe(403);
+  expect((await lead.call(`${root(c, lead)}/export`)).status).toBe(403);
 });
 afterAll(async () => {
   await db.db.dropDatabase();

@@ -3,11 +3,19 @@ set -euo pipefail
 project_root="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$project_root"
 browser_script="${1:-browser-check.ts}"
-case "$browser_script" in browser-check.ts|browser-churches.ts|browser-ui-standard.ts|browser-accounts.ts|browser-organization.ts|browser-members.ts|browser-families.ts|browser-organization-runtime.ts|browser-data-exchange.ts|browser-overview.ts|browser-attendance.ts|browser-qr.ts|browser-prep-classes.ts|browser-rites.ts|browser-certificates.ts|browser-p3-reporting.ts|browser-scheduling.ts|browser-programs.ts|browser-visitation.ts|browser-prayers.ts|browser-care.ts|browser-p4-integration.ts|browser-finance.ts|browser-income.ts|browser-expenses.ts|browser-payments.ts|browser-periods.ts|browser-reporting.ts) ;; *) exit 2 ;; esac
+case "$browser_script" in browser-check.ts|browser-churches.ts|browser-ui-standard.ts|browser-accounts.ts|browser-organization.ts|browser-members.ts|browser-families.ts|browser-organization-runtime.ts|browser-data-exchange.ts|browser-overview.ts|browser-attendance.ts|browser-qr.ts|browser-prep-classes.ts|browser-rites.ts|browser-certificates.ts|browser-p3-reporting.ts|browser-scheduling.ts|browser-programs.ts|browser-visitation.ts|browser-prayers.ts|browser-care.ts|browser-p4-integration.ts|browser-finance.ts|browser-income.ts|browser-expenses.ts|browser-payments.ts|browser-periods.ts|browser-reporting.ts|browser-excel-like-entry.ts) ;; *) exit 2 ;; esac
 container_name="church-cms-p1-verify-$(date +%s)-$$"
 cleanup() { docker rm "$container_name" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
-bun run build
+build_dir="$project_root/dist"
+default_evidence="output/p1.3"
+if [[ "$browser_script" == "browser-excel-like-entry.ts" ]]; then
+  build_dir="$project_root/output/excel-like-review-dist"
+  default_evidence="output/excel-like-entry"
+  bun run build --mode excel-like-review --outDir "$build_dir"
+else
+  bun run build
+fi
 bun run build:ui
 docker build -f tools/browser.Dockerfile -t church-cms-browser:p1.1 .
 status=0
@@ -16,11 +24,11 @@ if [[ "$(uname -s)" == "Linux" ]]; then
   # Compose publishes Mongo/Redis on host loopback; Docker Desktop supplies this alias on macOS.
   set -- --network host --add-host host.docker.internal:127.0.0.1
 fi
-docker run "$@" --name "$container_name" --init --shm-size=512m -e CHURCH_BROWSER_CONTAINER=1 -e "CHURCH_EVIDENCE_DIR=${CHURCH_EVIDENCE_DIR:-output/p1.3}" \
+docker run "$@" --name "$container_name" --init --shm-size=512m -e CHURCH_BROWSER_CONTAINER=1 -e "CHURCH_EVIDENCE_DIR=${CHURCH_EVIDENCE_DIR:-$default_evidence}" \
  --mount "type=bind,source=$project_root/api,target=/work/api,readonly" \
  --mount "type=bind,source=$project_root/scripts,target=/work/scripts,readonly" \
  --mount "type=bind,source=$project_root/node_modules,target=/work/node_modules,readonly" \
- --mount "type=bind,source=$project_root/dist,target=/work/dist,readonly" \
+ --mount "type=bind,source=$build_dir,target=/work/dist,readonly" \
  --mount "type=bind,source=$project_root/output/ui-reference-dist,target=/work/ui-reference-dist,readonly" \
  --mount "type=bind,source=$project_root/tools/ui-reference,target=/work/reference,readonly" \
  --mount "type=bind,source=$project_root/package.json,target=/work/package.json,readonly" \

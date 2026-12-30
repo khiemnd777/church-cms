@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, churchRequest, type Intent, ownerRequest } from "./api";
+import { useActionFeedback } from "./ui/components/action-feedback";
 export type TenantRealm = "owner" | "church";
 export interface TenantIntent extends Intent {
   churchId: string;
@@ -46,6 +47,7 @@ export function useTenantMutation({
   prefix,
   acceptPath,
   intentResource,
+  successMessage,
   onSuccess,
   onAccessLoss,
   onError,
@@ -62,14 +64,15 @@ export function useTenantMutation({
   prefix: string;
   acceptPath?: (path: string) => boolean;
   intentResource?: TenantIntent["resource"];
+  successMessage?: false | ((data: unknown) => string);
   onSuccess: (data: unknown) => void;
   onAccessLoss?: (error: ApiError) => void;
   onError?: (error: ApiError) => void;
   onRejected?: (error: ApiError, intent: TenantIntent) => boolean;
 }) {
+  const publish = useActionFeedback();
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState(""),
+    [failure, setFailure] = useState({ message: "", inline: true }),
     [fields, setFields] = useState<Record<string, string>>({});
   const guard = useRef(false),
     mounted = useRef(true);
@@ -79,7 +82,12 @@ export function useTenantMutation({
       mounted.current = false;
     };
   }, []);
-  function fail(e: unknown) {
+  function setError(message: string) {
+    setFailure({ message, inline: true });
+  }
+  function fail(e: unknown, action?: { operation?: string; unresolved?: boolean }) {
+    let message = "Không thể kết nối. Vui lòng thử tải lại.";
+    let inline = !action || !!action.unresolved;
     if (e instanceof ApiError) {
       if (accessLoss.includes(e.code)) onAccessLoss?.(e);
       if (authErrorCodes.includes(e.code)) {
@@ -87,9 +95,15 @@ export function useTenantMutation({
         return;
       }
       onError?.(e);
-      setFields(e.fieldErrors ?? {});
-      setError(e.message);
-    } else setError("Không thể kết nối. Vui lòng thử tải lại.");
+      const fieldErrors = e.fieldErrors ?? {};
+      setFields(fieldErrors);
+      inline ||=
+        ["VALIDATION_FAILED", "VERSION_CONFLICT", "RITE_BAPTISM_EXISTS"].includes(e.code) ||
+        Object.keys(fieldErrors).length > 0;
+      message = e.message;
+    }
+    setFailure({ message, inline });
+    if (!inline) publish("error", message, action?.operation);
   }
   async function execute(intent: TenantIntent, checking = false) {
     if (guard.current) return;
@@ -111,14 +125,15 @@ export function useTenantMutation({
     setBusy(true);
     setError("");
     setFields({});
-    setNotice("");
     onPending(intent);
     function finish(data: unknown) {
       if (!mounted.current) return;
       onPending(null);
       setFields({});
-      setNotice("Đã lưu.");
       onSuccess(data);
+      if (successMessage !== false) {
+        publish("success", successMessage?.(data) ?? "Đã lưu.", intent.key);
+      }
     }
     try {
       if (checking && intent.operationId && operationPath) {
@@ -168,7 +183,7 @@ export function useTenantMutation({
           e instanceof ApiError &&
           !accessLoss.includes(e.code) &&
           onRejected?.(e, intent);
-        if (!handled) fail(e);
+        if (!handled) fail(e, { operation: intent.key, unresolved });
       }
     } finally {
       guard.current = false;
@@ -193,10 +208,9 @@ export function useTenantMutation({
   return {
     busy,
     setBusy,
-    error,
+    error: failure.message,
+    inlineError: failure.inline ? failure.message : "",
     setError,
-    notice,
-    setNotice,
     fields,
     setFields,
     fail,

@@ -8,13 +8,78 @@ P7.4 OCR sổ Báp-têm được hoãn theo quyết định của Khiêm. 74-01 
 
 Kiểu Theo roadmap mới, không thuộc P0–P8. Khiêm duyệt kế hoạch, bản phác desktop/mobile và mở gói 1. Hoàn tất mã và kết nối thật trước khi chạy kiểm tra UI.
 
-| Gói | Kết quả nghiệm thu | Điểm dừng |
+| Gói | Kết quả nghiệm thu | Trạng thái |
 |---|---|---|
-| Gói 1 · Bảng tính và hai sheet hồ sơ | Profile Thuộc viên và Profile Thân hữu dùng Members. Tìm trong cả hai sheet. Nhập tại chỗ, thêm dòng, sắp xếp toàn tập, kéo thả và ghim desktop, sửa từng dòng mobile, CSV/XLSX. | Khiêm nghiệm thu gói 1 và cho mở gói 2. |
-| Gói 2 · Chăm sóc, Lễ nghi, Hôn phối, Tang lễ | Chăm sóc gồm ca và lần thăm, nhu cầu và gợi ý. Lễ nghi gồm Báp-têm, Dâng con và Tiệc Thánh. Hôn phối và Tang lễ có sheet riêng. Bản xem trước cột và quy tắc lưu được chốt khi mở gói 2. | Khiêm nghiệm thu gói 2 và cho mở gói 3. |
-| Gói 3 · Users | Tài khoản theo quyền Owner trong Hội Thánh đã chọn. Nhập/xuất các trường được phép theo luồng xác nhận quản trị. | Khiêm nghiệm thu toàn bộ bảng tính. |
+| Gói 1 · Bảng tính và hai sheet hồ sơ | Profile Thuộc viên và Profile Thân hữu dùng Members. Tìm trong cả hai sheet. Nhập tại chỗ, thêm dòng, sắp xếp toàn tập, kéo thả và ghim desktop, sửa từng dòng mobile, CSV/XLSX. | **Done** · Khiêm đã nghiệm thu G1-r3 local. |
+| Gói 2 · Chăm sóc, Lễ nghi, Hôn phối, Tang lễ | Chăm sóc gồm ca và lần thăm, nhu cầu và gợi ý. Lễ nghi gồm Báp-têm, Dâng con và Tiệc Thánh. Hôn phối và Tang lễ có sheet riêng. Bản xem trước cột và quy tắc lưu được chốt khi mở gói 2. | **Done** · Khiêm đã nghiệm thu G2 local. |
+| Gói 3 · Users | Tài khoản theo quyền Owner trong Hội Thánh đã chọn. Nhập/xuất các trường được phép theo luồng xác nhận quản trị. | **Done** · Khiêm đã nghiệm thu G3 local. |
+| G4 · Gia đình | Cột và thao tác theo bản phác đã duyệt. Tìm trong Bảng tính, thêm dòng, sửa ô hoặc sửa dòng, mở gia đình, nhập/xuất CSV/XLSX. | **Done** · Khiêm đã nghiệm thu G4 local. |
+| G5 · Lịch giảng và sinh hoạt, Chương trình ban | Bảng buổi, bảng tiết mục và nút **Thêm dòng** ở thanh đầu dùng chung. | **Done** · Khiêm đã nghiệm thu G5 local. |
+| G6 · Cầu thay | Sheet Cầu thay theo bảng đã duyệt. Quyền xem lời riêng theo Mục sư cùng Hội Thánh. CSV/XLSX ngoài phạm vi. | **Done** · Khiêm đã nghiệm thu G6 local. |
+| G7 · Tài chính | Các bảng Quỹ, Thu và dâng hiến, Đề xuất chi, Phiếu chi, Sổ thu chi và Kỳ sổ theo quyền hiện có. Dùng chung ô VNĐ và kiểm phiếu 100 dòng trên desktop/mobile. CSV/XLSX ngoài gói. | **Done** · Khiêm đã nghiệm thu G7 local. |
 
 [Phạm vi và bằng chứng Bảng tính](tasks/CHURCH-WORKBOOK.md). Trạng thái hiện hành ở [project-state](project-state.md).
+
+### Backlog mở rộng Bảng tính
+
+Khiêm ghi nhận bảy phân hệ sau để làm sau. Phạm vi từng phân hệ sẽ được chốt khi Khiêm mở gói.
+
+| Phân hệ | Trạng thái |
+|---|---|
+| Tổ chức và Cấu hình Hội Thánh | Để sau |
+| Điểm danh | Để sau |
+| Thẻ thuộc viên và QR | Để sau |
+| Lớp dự bị Báp-têm | Để sau |
+| Biểu mẫu và chứng nhận | Để sau |
+| Báo cáo Hội Thánh | Để sau |
+| Quản trị Hội Thánh của Owner | Để sau |
+
+## Chuyển Church CMS sang phiên bản Excel-like
+
+Kiểu bàn giao **Theo roadmap**, nối tiếp sau G7. Khiêm duyệt gói 1 và quy tắc Owner có đúng một Hội Thánh đang hoạt động thì mở thẳng Excel-like, có nhiều thì chọn. Nếu chưa có Hội Thánh đang hoạt động, Owner đến màn quản trị. Tài khoản nghiệp vụ vào đúng Hội Thánh theo phiên và quyền. Tín hữu vào khu vực cá nhân.
+
+| Gói | Kết quả nghiệm thu | Phụ thuộc |
+|---|---|---|
+| 1 · Điểm vào Excel-like | Kiểm luồng đăng nhập, chọn hoặc đổi Hội Thánh, phân quyền theo phiên và đăng xuất trên bản review local. | Đã được Khiêm cho triển khai. |
+| 2 · Đủ luồng để thay thế | Nối bảy nhóm nghiệp vụ còn thiếu và các thao tác mở chi tiết, lưu, quay về đúng mục. | Khiêm nghiệm thu gói 1 và mở gói 2. |
+| 3 · Chuyển mặc định | Kiểm điều hướng mặc định, liên kết cũ và hồi quy các vai trò trước khi quyết định phát hành. | Khiêm nghiệm thu gói 2 và mở gói 3. |
+
+Luồng gói 1 chạy bằng bản build `--mode excel-like-review`. Xem trạng thái và bằng chứng tại [trạng thái dự án](project-state.md#chuyển-church-cms-sang-phiên-bản-excel-like).
+
+## Backlog cải tiến UI
+
+<a id="ui-feedback-01"></a>
+
+### UI-FEEDBACK-01 — Popup kết quả thao tác
+
+**Yêu cầu của Khiêm** — Thông báo kết quả thao tác như thành công, lỗi và cảnh báo hiện ở góc trên bên phải vùng nhìn. Popup không chiếm chỗ trong bố cục, không xếp chồng và không đẩy các hàng. Ca mẫu là thanh **Đã lưu.** trong ảnh Khiêm gửi.
+
+**Đã xác minh từ mã nguồn** — `useTenantMutation` tạo thông báo **Đã lưu.** sau khi có kết quả. `profile-workbook.tsx`, `operational-workbook.tsx` và `account-workbook.tsx` đặt `Feedback` trong luồng nội dung. `Feedback` còn phục vụ lỗi tải, lỗi cần sửa tại chỗ và cảnh báo đối soát. `Modal` và `Drawer` dùng native `<dialog>`.
+
+**Kế hoạch đã duyệt cùng prototype r1** — Kiểu bàn giao **Một lần**. Các màn nghiệm thu cùng một hành vi thông báo dùng chung. Thuộc roadmap **Không**. Kiểm thử local với dữ liệu tổng hợp.
+
+```text
+Desktop                                         Mobile
++------------------------------------------+    +---------------------+
+|                  +--------------------+  |    |   +--------------+  |
+|                  | Đã lưu.        [x] |  |    |   | Đã lưu.  [x] |  |
+|                  +--------------------+  |    |   +--------------+  |
+| Bảng tính                                |    | Bảng tính           |
+| Hàng 1                                   |    | Hàng 1              |
+| Hàng 2                                   |    | Hàng 2              |
++------------------------------------------+    +---------------------+
+```
+
+Popup nổi trên giao diện. **Đã lưu.** chỉ xuất hiện khi lưu thành công. Khi lưu thất bại, cùng vị trí hiển thị lỗi phù hợp.
+
+Sau khi xem bản tích hợp, Khiêm yêu cầu dời popup desktop xuống ngay dưới thanh đầu, vẫn căn phải. Phép nghiệm thu kiểm nút **Thêm dòng** bấm được khi popup đang hiện, mỗi lần chỉ hiện một popup và các hàng giữ nguyên vị trí. Kiểm thử lại local.
+
+1. Rà các thông báo kết quả thao tác đang hiển thị trong web Church CMS, gồm màn Owner, Hội Thánh và Cổng tín hữu. Giữ lỗi kiểm tra dữ liệu sát trường hoặc ô, lỗi tải và trạng thái cần đối soát ở nơi người dùng xử lý. Giữ cơ chế Hoàn tác của Bảng tính.
+2. Thêm popup vào bộ dùng chung `web/ui/components` theo `UI-STD-r1`. Đặt ở góc trên bên phải vùng nhìn, co theo chiều rộng mobile và dùng token hiện có. Bảo đảm hiển thị và đóng được cả khi modal hoặc drawer đang mở. Popup có nhãn đóng, trình đọc màn hình thông báo kết quả và focus giữ tại thao tác hiện tại khi popup xuất hiện.
+3. Kết nối các điểm phát kết quả đã rà. Hiển thị tối đa một popup, gộp kết quả lặp của cùng thao tác, ưu tiên lỗi đang chờ. Thành công tự đóng, lỗi giữ đến khi được đóng. Xóa thông báo của ngữ cảnh cũ khi rời phiên hoặc đổi Hội Thánh. Giữ quy tắc lưu, quyền và đối soát hiện có.
+4. Sau khi nối xong các màn, chạy `bun run ui:check`, `bun run test:ui`, typecheck, lint, build và các ca browser tương ứng với điểm gọi đã đổi. Dùng dữ liệu tổng hợp để kiểm thành công, lỗi, kết quả liên tiếp, lúc cuộn, modal/drawer, bàn phím, lỗi tại ô và trạng thái đối soát. Chụp desktop/mobile ở theme sáng/tối. Theo `RETRO-WORKBOOK-001`, đo vị trí và kích thước hàng, thanh thao tác và khung nhập trước, trong và sau khi hiện popup với cùng nội dung và vị trí cuộn. Các số đo phải giữ nguyên.
+
+Trạng thái và quyền bắt đầu triển khai được ghi ở [project-state](project-state.md#ui-feedback-01).
 
 ## P7.4-plan-r2 — Chất lượng OCR local
 

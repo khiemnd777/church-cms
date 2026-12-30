@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g4-families/planning/12",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g4-families",
+  "recorded_at": "2026-12-27T13:59:43+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "planning",
+  "handoff_index": 12,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Phác năm sheet, chọn Gia đình để triển khai và nghiệm thu trước.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt bản phác sửa theo retro và cho triển khai G4 · Gia đình trước.",
+    "scope": "G4 local với dữ liệu tổng hợp. Sau bàn giao, chờ nghiệm thu và chỉ dẫn mở G5."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Đối chiếu lưới, thao tác và màn nghiệp vụ hiện có để phác cả năm sheet.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc cho bản phác đã duyệt."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "SOURCE_REVIEW",
+    "human_acceptance": "ACCEPTED",
+    "limitations": [
+      "Ghi pha lập kế hoạch sau khi Khiêm duyệt bản phác và quyền làm G4."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha này."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha này."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha này."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha này."
+    },
+    "reasoning_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha này."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha này."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha này."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha này."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng cho pha này."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-plan.md",
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/ui-system.md",
+    "docs/retro/workbook-columns-church-language.md"
+  ]
+}

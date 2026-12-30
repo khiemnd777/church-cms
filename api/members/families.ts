@@ -45,6 +45,7 @@ export class FamilyMembers {
     return this.db.db.collection<Member>("members");
   }
   searchStages(churchId: ObjectId, text: string, alternatives: Document[]): Document[] {
+    const prefix = { $regex: `^${escaped(text)}` };
     return [
       {
         $lookup: {
@@ -54,7 +55,7 @@ export class FamilyMembers {
             {
               $match: {
                 churchId,
-                nameTokens: { $regex: `^${escaped(text)}` },
+                $or: [{ nameKey: prefix }, { nameTokens: prefix }],
                 $expr: { $eq: ["$familyId", "$$family"] },
               },
             },

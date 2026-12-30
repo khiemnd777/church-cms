@@ -280,6 +280,217 @@ try {
     };
   const owner = new SyntheticClient("owner", conf.origin, transport);
   assert((await owner.login(fixture.email, password)).status === 200, "owner-fixture-login");
+  const g6 = await p44Fixture(db, owner, fixture.employeeId, 6);
+  const g6Pastor = new SyntheticClient("church", conf.origin, transport);
+  const g6Secretary = new SyntheticClient("church", conf.origin, transport);
+  const g6PastorCredentials = await syntheticUser(owner, g6Pastor, g6, "pastor");
+  const g6SecretaryCredentials = await syntheticUser(owner, g6Secretary, g6, "secretary");
+  secrets.push(g6PastorCredentials.password, g6SecretaryCredentials.password);
+  const sharedText = "Cầu nguyện cho gia đình Bình An";
+  const privateG6 = "G6 RIÊNG tổng hợp · Mục sư";
+  const sharedSeed = await prayerSave(
+    owner,
+    g6,
+    prayerCreate("shared", {
+      content: sharedText,
+      requester: { kind: "text", name: "An Bình" },
+      category: "family",
+    }),
+  );
+  assert(sharedSeed.status === 201, "g6-shared-fixture");
+  const privateSeed = await prayerSave(
+    g6Pastor,
+    g6,
+    prayerCreate("pastoral", {
+      content: privateG6,
+      requester: { kind: "text", name: "Người gửi riêng tổng hợp" },
+    }),
+  );
+  assert(privateSeed.status === 201, "g6-private-fixture");
+
+  await page.goto(`${conf.origin}/owner/churches/${g6.id}/care`);
+  await page.getByRole("button", { name: "Mở bảng tính cầu thay", exact: true }).click();
+  const g6Grid = page.getByRole("grid", { name: "Lời cầu thay", exact: true });
+  await g6Grid.getByText(sharedText, { exact: true }).waitFor();
+  const g6Headers = await g6Grid
+    .locator("th[data-column]")
+    .evaluateAll((headers) =>
+      headers.map((header) => header.querySelector("button")?.textContent?.trim()),
+    );
+  assert(
+    g6Headers.join("|") === "Nội dung cầu thay|Người gửi|Danh mục|Ngày nhận|Tình trạng|Phạm vi xem",
+    "g6-approved-columns-without-code",
+  );
+  const addPrayer = page
+    .locator(".profile-workbook-header")
+    .getByRole("button", { name: "Thêm dòng", exact: true });
+  assert(
+    (await addPrayer.count()) === 1 &&
+      (await page.getByRole("button", { name: /^(Nhập|Xuất)$/ }).count()) === 0 &&
+      !(await page.locator("body").innerText()).includes(privateG6),
+    "g6-shared-header-with-no-files-or-private-content",
+  );
+  await addPrayer.click();
+  const workbookForm = page.getByRole("dialog", { name: "Thêm lời cầu thay", exact: true });
+  await workbookForm
+    .getByLabel("Nội dung cầu thay", { exact: true })
+    .fill("Cảm tạ vì Hội Thánh được bình an");
+  await workbookForm.getByRole("button", { name: "Xem trước cầu thay", exact: true }).click();
+  const g6Preview = page.getByRole("dialog", { name: "Xác nhận thay đổi cầu thay", exact: true });
+  await g6Preview
+    .getByLabel("Tôi đã kiểm tra nội dung phù hợp phạm vi xem.", { exact: true })
+    .check();
+  assert(
+    (await g6Preview.getByText("Mã lời cầu thay", { exact: true }).count()) === 0,
+    "g6-no-code-in-preview",
+  );
+  await g6Preview.getByRole("button", { name: "Xác nhận lưu cầu thay", exact: true }).click();
+  await g6Preview.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: "Chi tiết lời cầu thay", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Sửa cầu thay", exact: true }).click();
+  const editG6 = page.getByRole("dialog", { name: "Sửa lời cầu thay", exact: true });
+  const updatedG6 = "Cảm tạ vì Hội Thánh được hiệp một";
+  await editG6.getByLabel("Nội dung cầu thay", { exact: true }).fill(updatedG6);
+  await editG6
+    .getByLabel("Lý do thao tác", { exact: true })
+    .fill("Cập nhật nội dung cầu thay tổng hợp");
+  await editG6.getByRole("button", { name: "Xem trước cầu thay", exact: true }).click();
+  await g6Preview
+    .getByLabel("Tôi đã kiểm tra nội dung phù hợp phạm vi xem.", { exact: true })
+    .check();
+  await g6Preview.getByRole("button", { name: "Xác nhận lưu cầu thay", exact: true }).click();
+  await g6Preview.waitFor({ state: "hidden" });
+  await g6Grid.getByText(updatedG6, { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Lịch sử cầu thay", exact: true }).click();
+  await page.getByRole("heading", { name: "Lịch sử cầu thay", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Đóng chi tiết cầu thay", exact: true }).click();
+  assert(
+    await g6Grid.getByText(updatedG6, { exact: true }).isVisible(),
+    "g6-create-edit-preview-save-and-history",
+  );
+  await page.getByLabel("Danh mục", { exact: true }).selectOption("family");
+  await g6Grid.getByText(updatedG6, { exact: true }).waitFor({ state: "hidden" });
+  await g6Grid.getByText(sharedText, { exact: true }).waitFor();
+  assert(
+    await page.getByText("1 lời cầu thay theo bộ lọc", { exact: true }).isVisible(),
+    "g6-filter-and-count-same-scope",
+  );
+  await page.getByLabel("Danh mục", { exact: true }).selectOption("");
+  await g6Grid.getByText(updatedG6, { exact: true }).waitFor();
+  const dismissNotice = page.getByRole("button", { name: "Đóng thông báo", exact: true });
+  if (await dismissNotice.count()) await dismissNotice.click();
+
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    for (const width of [1440, 901, 900, 560, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await assertComposition(page, `g6-${theme}-${width}`, assert, evidence);
+      assert(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        `g6-viewport-${theme}-${width}`,
+      );
+      if (width === 390) {
+        const row = page.locator(".profile-workbook-mobile .card").filter({ hasText: sharedText });
+        assert(
+          (await row.locator("dt").allTextContents()).join("|") === g6Headers.join("|"),
+          `g6-mobile-labels-${theme}`,
+        );
+      }
+      if (width === 1440 || width === 390)
+        await page.screenshot({ path: `${evidence}/g6-${theme}-${width}.png` });
+    }
+  }
+  await page.getByRole("button", { name: "Thao tác bảng", exact: true }).click();
+  const g6Tools = page.getByRole("dialog", { name: "Thao tác bảng", exact: true });
+  assert(
+    (await g6Tools.getByRole("button", { name: /^(Nhập|Xuất)$/ }).count()) === 0,
+    "g6-mobile-menu-has-no-files",
+  );
+  await g6Tools.getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.emulateMedia({ colorScheme: "light" });
+
+  const g6User = await context.newPage();
+  g6User.on("pageerror", (error) => errors.push(error.message));
+  for (const [role, credentials] of [
+    ["pastor", g6PastorCredentials],
+    ["secretary", g6SecretaryCredentials],
+  ] as const) {
+    await g6User.goto(`${conf.origin}/${g6.code}/login`);
+    await g6User.getByLabel("Email", { exact: true }).fill(credentials.email);
+    await g6User.getByLabel("Mật khẩu", { exact: true }).fill(credentials.password);
+    await g6User.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+    await g6User.getByRole("button", { name: "Chăm sóc & Cầu thay", exact: true }).waitFor();
+    await g6User.goto(`${conf.origin}/${g6.code}/workbook?sheet=prayers`);
+    const scoped = g6User.getByRole("grid", { name: "Lời cầu thay", exact: true });
+    await scoped.getByText(sharedText, { exact: true }).waitFor();
+    if (role === "pastor") {
+      await g6User.getByLabel("Phạm vi xem", { exact: true }).selectOption("pastoral");
+      await scoped.getByText(privateG6, { exact: true }).waitFor();
+      const privateQuery = g6User.waitForRequest(
+        (request) =>
+          request.url().endsWith("/care/prayers/workbook") &&
+          request.method() === "POST" &&
+          request.postDataJSON()?.q === privateG6,
+      );
+      await g6User
+        .getByRole("searchbox", { name: "Tìm lời cầu thay", exact: true })
+        .fill(privateG6);
+      const privateRequest = await privateQuery;
+      assert(
+        !new URL(privateRequest.url()).search && !new URL(g6User.url()).searchParams.has("prayerQ"),
+        "g6-private-search-stays-out-of-urls",
+      );
+      await g6User.getByRole("tab", { name: "Thuộc viên", exact: true }).click();
+      const globalSearch = g6User.getByRole("searchbox", {
+        name: "Tìm trong các sheet",
+        exact: true,
+      });
+      assert((await globalSearch.inputValue()) === "", "g6-private-query-cleared-on-sheet-change");
+      const globalRequest = g6User.waitForResponse(
+        (response) =>
+          response.url().endsWith("/care/prayers/workbook") &&
+          response.request().method() === "POST" &&
+          response.request().postDataJSON()?.view === "shared-search",
+      );
+      await globalSearch.fill(privateG6);
+      const globalResponse = await (await globalRequest).json();
+      assert(
+        globalResponse.data.items.length === 0 && globalResponse.data.summary.total === 0,
+        "g6-global-search-pastor-still-shared-only",
+      );
+      await globalSearch.fill(sharedText);
+      await g6User
+        .locator('.profile-workbook-search-results [aria-label="Cầu thay"]')
+        .getByRole("button", { name: sharedText })
+        .click();
+      await g6User.getByRole("heading", { name: "Chi tiết lời cầu thay", exact: true }).waitFor();
+      assert(
+        !new URL(g6User.url()).searchParams.has("prayerId"),
+        "g6-shared-hit-opens-authorized-detail-in-memory",
+      );
+      await g6User.getByRole("button", { name: "Về Chăm sóc và Cầu thay", exact: true }).click();
+    } else {
+      assert(
+        !(await g6User.locator("body").innerText()).includes(privateG6) &&
+          (await g6User.getByLabel("Phạm vi xem", { exact: true }).count()) === 0,
+        "g6-secretary-shared-only-with-no-private-filter",
+      );
+      await g6User
+        .getByRole("searchbox", { name: "Tìm lời cầu thay", exact: true })
+        .fill(privateG6);
+      await g6User.getByText("Chưa có lời cầu thay phù hợp.", { exact: true }).waitFor();
+      assert(
+        await g6User.getByText("0 lời cầu thay theo bộ lọc", { exact: true }).isVisible(),
+        "g6-secretary-private-search-returns-no-count",
+      );
+      await g6User.getByRole("button", { name: "Về Chăm sóc và Cầu thay", exact: true }).click();
+    }
+    await g6User.getByRole("button", { name: "Đăng xuất", exact: true }).click();
+    await g6User.getByRole("heading", { name: "Đăng nhập", exact: true }).waitFor();
+  }
+  await g6User.close();
+
   const church = await p44Fixture(db, owner, fixture.employeeId, 70),
     pastorClient = new SyntheticClient("church", conf.origin, transport),
     pastorAccount = await syntheticUser(owner, pastorClient, church, "pastor"),
@@ -452,7 +663,8 @@ try {
     await userPage.getByRole("button", { name: "Thêm lời cầu thay", exact: true }).waitFor();
   };
   await login(pastorAccount);
-  await userPage.getByRole("button", { name: "Thêm lời cầu thay", exact: true }).click();
+  await userPage.locator("#prayers").getByText(hiddenMarker, { exact: false }).waitFor();
+  await userPage.getByRole("button", { name: "Thêm lời cầu thay", exact: true }).press("Enter");
   const ud = userPage.getByRole("dialog");
   assert(
     await ud.getByRole("radio", { name: "Riêng tư · chỉ Mục sư", exact: true }).isChecked(),

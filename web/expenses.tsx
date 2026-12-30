@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { ExpenseDraft } from "../api/finance/expenses-validation";
 import { roleLabels } from "./accounts-api";
 import { ApiError, churchRequest, downloadFile } from "./api";
@@ -13,6 +13,7 @@ import {
   type ExpenseSubmitPreview,
   expenseStates,
 } from "./expenses-api";
+import { CurrencyField } from "./finance-currency-field";
 import { vnd, vnToday } from "./finance-income-api";
 import { PaymentDetail, type PaymentPreview } from "./finance-payments";
 import { authErrorCodes, type TenantIntent, useTenantMutation } from "./tenant-mutation";
@@ -42,7 +43,17 @@ interface Props {
   pending: TenantIntent | null;
   onPending: (p: TenantIntent | null) => void;
   onAuthError: (e: unknown) => void;
-  onTitle: (title: string, context?: string) => void;
+  onTitle?: (title: string, context?: string) => void;
+  onWorkbook?: () => void;
+  workbook?: (controls: {
+    add?: () => void;
+    open: (id: string) => void;
+    locked: boolean;
+    readLocked: boolean;
+    enabled: boolean;
+    refresh: number;
+    access?: ExpenseContext;
+  }) => ReactNode;
 }
 function Pager({
   stack,
@@ -409,7 +420,7 @@ export function ExpensesView(props: Props) {
     [picker, setPicker] = useState<"filter" | "create" | null>(null),
     [editor, setEditor] = useState(false),
     [fund, setFund] = useState<Fund | null>(null),
-    [amount, setAmount] = useState(""),
+    amount = useRef(""),
     [purpose, setPurpose] = useState(""),
     [attachment, setAttachment] = useState<{ id: string; label: string } | null>(null),
     [submission, setSubmission] = useState(""),
@@ -528,7 +539,7 @@ export function ExpensesView(props: Props) {
           setDecision(null);
           setPreview(null);
           setContextRevision(refresh);
-          props.onTitle("Đề xuất chi & Duyệt", `${r.data.church.name} · ${r.data.church.code}`);
+          props.onTitle?.("Đề xuất chi & Duyệt", `${r.data.church.name} · ${r.data.church.code}`);
           return;
         }
         if (
@@ -568,7 +579,7 @@ export function ExpensesView(props: Props) {
           setPaymentSelected(props.pending.resource.paymentId);
         setCtx(r.data);
         setContextRevision(refresh);
-        props.onTitle("Đề xuất chi & Duyệt", `${r.data.church.name} · ${r.data.church.code}`);
+        props.onTitle?.("Đề xuất chi & Duyệt", `${r.data.church.name} · ${r.data.church.code}`);
         const p = props.pending;
         if (
           p?.resource?.kind === "expense" &&
@@ -590,7 +601,7 @@ export function ExpensesView(props: Props) {
     return () => a.abort();
   }, [props.churchId, refresh]);
   useEffect(() => {
-    if (!canRead || !period || contextRevision !== refresh) return;
+    if (!canRead || !period || contextRevision !== refresh || props.workbook) return;
     const a = new AbortController(),
       p = new URLSearchParams({
         period,
@@ -626,7 +637,7 @@ export function ExpensesView(props: Props) {
   function start() {
     setEditor(true);
     setFund(null);
-    setAmount("");
+    amount.current = "";
     setPurpose("");
     setAttachment(null);
     setSubmission(crypto.randomUUID());
@@ -663,7 +674,7 @@ export function ExpensesView(props: Props) {
     const b: ExpenseDraft = {
       submissionId: submission,
       fundId: fund.id,
-      amount,
+      amount: amount.current,
       purpose,
       ...(attachment ? { attachmentId: attachment.id } : {}),
     };
@@ -717,8 +728,7 @@ export function ExpensesView(props: Props) {
           </Button>
         )}
       {error && <Feedback tone="error">{error}</Feedback>}
-      {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
-      {mutation.notice && <Feedback tone="success">{mutation.notice}</Feedback>}
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
       {!ctx && !error && !lost && <Loading />}
       {lost && <Button onClick={() => location.reload()}>Tải lại trang để kiểm tra quyền</Button>}
       {ctx && !canRead && (
@@ -726,20 +736,29 @@ export function ExpensesView(props: Props) {
       )}
       {canRead && (
         <>
-          <Card spacing="content">
-            <Stack space="compact">
-              <p>Đề xuất → Duyệt → Phiếu chi → Vào sổ</p>
-              <p>
-                {access?.usesApprovalThreshold
-                  ? "Duyệt theo hạn mức"
-                  : `Vai trò duyệt hiện tại: ${access?.approverRole ? roleLabels[access.approverRole] : "Chưa cấu hình"}`}
-              </p>
-            </Stack>
-          </Card>
-          {!access?.configured && (
-            <Feedback>
-              Chưa cấu hình vai trò gửi/duyệt. Mục sư thiết lập tại Cấu hình Hội Thánh.
-            </Feedback>
+          {!props.workbook && (
+            <>
+              {props.onWorkbook && (
+                <Button disabled={locked} onClick={props.onWorkbook}>
+                  Mở Bảng tính tài chính
+                </Button>
+              )}
+              <Card spacing="content">
+                <Stack space="compact">
+                  <p>Đề xuất → Duyệt → Phiếu chi → Vào sổ</p>
+                  <p>
+                    {access?.usesApprovalThreshold
+                      ? "Duyệt theo hạn mức"
+                      : `Vai trò duyệt hiện tại: ${access?.approverRole ? roleLabels[access.approverRole] : "Chưa cấu hình"}`}
+                  </p>
+                </Stack>
+              </Card>
+              {!access?.configured && (
+                <Feedback>
+                  Chưa cấu hình vai trò gửi/duyệt. Mục sư thiết lập tại Cấu hình Hội Thánh.
+                </Feedback>
+              )}
+            </>
           )}
           {ownPending && (
             <Card spacing="content">
@@ -776,201 +795,221 @@ export function ExpensesView(props: Props) {
               </Button>
             </Card>
           )}
-          <Toolbar>
-            <Field label="Kỳ gửi">
-              <TextInput
-                type="month"
-                value={period}
-                disabled={readLocked}
-                onChange={(e) => {
-                  setPeriod(e.target.value);
-                  setStack([null]);
-                }}
-              />
-            </Field>
-            {(access?.canReadAll || access?.canReadOwn) && (
-              <Button disabled={readLocked} onClick={() => setPicker("filter")}>
-                {filterFund ? `Quỹ: ${filterFund.name}` : "Tất cả quỹ"}
-              </Button>
-            )}
-            {filterFund && (
-              <Button
-                disabled={readLocked}
-                onClick={() => {
-                  setFilterFund(null);
-                  setStack([null]);
-                }}
-              >
-                Bỏ lọc quỹ
-              </Button>
-            )}
-            <Field label="Trạng thái">
-              <Select
-                value={currentScope === "review" ? "pending" : state}
-                disabled={readLocked || currentScope === "review"}
-                onChange={(e) => {
-                  setState(e.target.value);
-                  setStack([null]);
-                }}
-              >
-                <option value="all">Tất cả</option>
-                <option value="pending">Chờ duyệt</option>
-                <option value="approved">Đã duyệt, chờ chi</option>
-                <option value="paid">Đã chi</option>
-                <option value="payment_voided">Phiếu chi đã hủy</option>
-                <option value="rejected">Từ chối</option>
-              </Select>
-            </Field>
-            {access && (access.canReadAll || access.canDecide) ? (
-              <Field label="Phạm vi">
-                <Select
-                  value={currentScope}
-                  disabled={readLocked}
-                  onChange={(e) => {
-                    setScope(e.target.value);
-                    setState("all");
-                    setStack([null]);
-                  }}
-                >
-                  {access.canReadAll && <option value="all">Toàn bộ trong phạm vi quyền</option>}
-                  {(access.canReadAll || access.canReadOwn) && (
-                    <option value="mine">Của tôi</option>
-                  )}
-                  {access.canDecide && <option value="review">Cần tôi duyệt</option>}
-                </Select>
-              </Field>
-            ) : (
-              <Badge>Của mình</Badge>
-            )}
-          </Toolbar>
-          <div className="grid g4">
-            {(["pending", "approved", "paid", "rejected"] as const).map((s) => (
-              <Card
-                key={s}
-                className="kpi"
-                aria-label={`${expenseStates[s]}: ${page?.summary[s]?.count ?? "Chưa có số liệu"}`}
-              >
-                <div className="lbl">{expenseStates[s]}</div>
-                <div className="big num">{page?.summary[s]?.count ?? "—"}</div>
-                <div className="foot num">
-                  <span className="expense-total">
-                    Tổng <b>{page ? vnd(page.summary[s]?.total ?? "0") : "—"}</b>
-                  </span>
-                </div>
-                {s === "paid" && (
-                  <p className="small muted">
-                    Phiếu đã hủy: {page?.summary.payment_voided?.count ?? "—"} ·{" "}
-                    {page ? vnd(page.summary.payment_voided?.total ?? "0") : "—"}
-                  </p>
-                )}
-              </Card>
-            ))}
-          </div>
-          <p className="muted">
-            KPI theo kỳ/quỹ/phạm vi xem. Trạng thái và mã DX chỉ lọc bảng; duyệt chưa ghi sổ hoặc
-            giữ tiền.
-          </p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setSearch(q);
-              setStack([null]);
-            }}
-          >
-            <Toolbar>
-              <Field label="Mã DX">
-                <TextInput
-                  value={q}
-                  maxLength={100}
-                  disabled={readLocked}
-                  onChange={(e) => setQ(e.target.value)}
-                />
-              </Field>
-              <Button type="submit" disabled={readLocked}>
-                Tìm
-              </Button>
-              <Button disabled={readLocked} onClick={() => setRefresh((n) => n + 1)}>
-                Tải lại
-              </Button>
-              {access?.canSubmit && (
-                <IconButton icon="plus" label="Tạo đề xuất chi" disabled={locked} onClick={start} />
-              )}
-            </Toolbar>
-          </form>
-          <Feedback>
-            Sau hard reload, tìm đề xuất đã gửi trong đúng kỳ/phạm vi trước khi tạo ý định mới.
-          </Feedback>
-          {!page && !error && <Loading />}
-          {page?.items.length === 0 && (
-            <EmptyState message="Chưa có đề xuất trong phạm vi đã chọn." />
-          )}
-          {page && (
+          {!props.workbook && (
             <>
-              <TableFrame label="Đề xuất chi">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Mã DX</th>
-                      <th>Ngày</th>
-                      <th>Người gửi</th>
-                      <th>Quỹ</th>
-                      <th>Nội dung</th>
-                      <th>Số tiền</th>
-                      <th>Trạng thái</th>
-                      <th>Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {page.items.map((r) => (
-                      <tr key={r.id}>
-                        <td>{r.code}</td>
-                        <td>{r.businessDate}</td>
-                        <td>
-                          {r.creatorName}
-                          <br />
-                          {roleLabels[r.creatorRole]}
-                        </td>
-                        <td>{r.fundName}</td>
-                        <td>
-                          <Stack space="compact">
-                            <span>{r.purpose}</span>
-                            {r.hasAttachment && <span>Có chứng từ</span>}
-                          </Stack>
-                        </td>
-                        <td>{vnd(r.amount)}</td>
-                        <td>
-                          <Badge
-                            tone={
-                              r.state === "pending"
-                                ? "warn"
-                                : r.state === "approved" || r.state === "paid"
-                                  ? "good"
-                                  : "bad"
-                            }
-                          >
-                            {expenseStates[r.state]}
-                          </Badge>
-                        </td>
-                        <td>
-                          <Button disabled={readLocked} onClick={() => setSelected(r.id)}>
-                            Xem {r.code}
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableFrame>
-              <Pager
-                stack={stack}
-                next={page.nextCursor}
-                disabled={readLocked}
-                onChange={setStack}
-              />
+              <Toolbar>
+                <Field label="Kỳ gửi">
+                  <TextInput
+                    type="month"
+                    value={period}
+                    disabled={readLocked}
+                    onChange={(e) => {
+                      setPeriod(e.target.value);
+                      setStack([null]);
+                    }}
+                  />
+                </Field>
+                {(access?.canReadAll || access?.canReadOwn) && (
+                  <Button disabled={readLocked} onClick={() => setPicker("filter")}>
+                    {filterFund ? `Quỹ: ${filterFund.name}` : "Tất cả quỹ"}
+                  </Button>
+                )}
+                {filterFund && (
+                  <Button
+                    disabled={readLocked}
+                    onClick={() => {
+                      setFilterFund(null);
+                      setStack([null]);
+                    }}
+                  >
+                    Bỏ lọc quỹ
+                  </Button>
+                )}
+                <Field label="Trạng thái">
+                  <Select
+                    value={currentScope === "review" ? "pending" : state}
+                    disabled={readLocked || currentScope === "review"}
+                    onChange={(e) => {
+                      setState(e.target.value);
+                      setStack([null]);
+                    }}
+                  >
+                    <option value="all">Tất cả</option>
+                    <option value="pending">Chờ duyệt</option>
+                    <option value="approved">Đã duyệt, chờ chi</option>
+                    <option value="paid">Đã chi</option>
+                    <option value="payment_voided">Phiếu chi đã hủy</option>
+                    <option value="rejected">Từ chối</option>
+                  </Select>
+                </Field>
+                {access && (access.canReadAll || access.canDecide) ? (
+                  <Field label="Phạm vi">
+                    <Select
+                      value={currentScope}
+                      disabled={readLocked}
+                      onChange={(e) => {
+                        setScope(e.target.value);
+                        setState("all");
+                        setStack([null]);
+                      }}
+                    >
+                      {access.canReadAll && (
+                        <option value="all">Toàn bộ trong phạm vi quyền</option>
+                      )}
+                      {(access.canReadAll || access.canReadOwn) && (
+                        <option value="mine">Của tôi</option>
+                      )}
+                      {access.canDecide && <option value="review">Cần tôi duyệt</option>}
+                    </Select>
+                  </Field>
+                ) : (
+                  <Badge>Của mình</Badge>
+                )}
+              </Toolbar>
+              <div className="grid g4">
+                {(["pending", "approved", "paid", "rejected"] as const).map((s) => (
+                  <Card
+                    key={s}
+                    className="kpi"
+                    aria-label={`${expenseStates[s]}: ${page?.summary[s]?.count ?? "Chưa có số liệu"}`}
+                  >
+                    <div className="lbl">{expenseStates[s]}</div>
+                    <div className="big num">{page?.summary[s]?.count ?? "—"}</div>
+                    <div className="foot num">
+                      <span className="expense-total">
+                        Tổng <b>{page ? vnd(page.summary[s]?.total ?? "0") : "—"}</b>
+                      </span>
+                    </div>
+                    {s === "paid" && (
+                      <p className="small muted">
+                        Phiếu đã hủy: {page?.summary.payment_voided?.count ?? "—"} ·{" "}
+                        {page ? vnd(page.summary.payment_voided?.total ?? "0") : "—"}
+                      </p>
+                    )}
+                  </Card>
+                ))}
+              </div>
+              <p className="muted">
+                KPI theo kỳ/quỹ/phạm vi xem. Trạng thái và mã DX chỉ lọc bảng; duyệt chưa ghi sổ
+                hoặc giữ tiền.
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setSearch(q);
+                  setStack([null]);
+                }}
+              >
+                <Toolbar>
+                  <Field label="Mã DX">
+                    <TextInput
+                      value={q}
+                      maxLength={100}
+                      disabled={readLocked}
+                      onChange={(e) => setQ(e.target.value)}
+                    />
+                  </Field>
+                  <Button type="submit" disabled={readLocked}>
+                    Tìm
+                  </Button>
+                  <Button disabled={readLocked} onClick={() => setRefresh((n) => n + 1)}>
+                    Tải lại
+                  </Button>
+                  {access?.canSubmit && (
+                    <IconButton
+                      icon="plus"
+                      label="Tạo đề xuất chi"
+                      disabled={locked}
+                      onClick={start}
+                    />
+                  )}
+                </Toolbar>
+              </form>
+              <Feedback>
+                Sau hard reload, tìm đề xuất đã gửi trong đúng kỳ/phạm vi trước khi tạo ý định mới.
+              </Feedback>
+              {!page && !error && <Loading />}
+              {page?.items.length === 0 && (
+                <EmptyState message="Chưa có đề xuất trong phạm vi đã chọn." />
+              )}
+              {page && (
+                <>
+                  <TableFrame label="Đề xuất chi">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Mã DX</th>
+                          <th>Ngày</th>
+                          <th>Người gửi</th>
+                          <th>Quỹ</th>
+                          <th>Nội dung</th>
+                          <th>Số tiền</th>
+                          <th>Trạng thái</th>
+                          <th>Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {page.items.map((r) => (
+                          <tr key={r.id}>
+                            <td>{r.code}</td>
+                            <td>{r.businessDate}</td>
+                            <td>
+                              {r.creatorName}
+                              <br />
+                              {roleLabels[r.creatorRole]}
+                            </td>
+                            <td>{r.fundName}</td>
+                            <td>
+                              <Stack space="compact">
+                                <span>{r.purpose}</span>
+                                {r.hasAttachment && <span>Có chứng từ</span>}
+                              </Stack>
+                            </td>
+                            <td>{vnd(r.amount)}</td>
+                            <td>
+                              <Badge
+                                tone={
+                                  r.state === "pending"
+                                    ? "warn"
+                                    : r.state === "approved" || r.state === "paid"
+                                      ? "good"
+                                      : "bad"
+                                }
+                              >
+                                {expenseStates[r.state]}
+                              </Badge>
+                            </td>
+                            <td>
+                              <Button disabled={readLocked} onClick={() => setSelected(r.id)}>
+                                Xem {r.code}
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </TableFrame>
+                  <Pager
+                    stack={stack}
+                    next={page.nextCursor}
+                    disabled={readLocked}
+                    onChange={setStack}
+                  />
+                </>
+              )}
             </>
           )}
         </>
       )}
+      {props.workbook?.({
+        add: access?.canSubmit ? start : undefined,
+        open: setSelected,
+        enabled: canRead && !lost,
+        locked: locked || !canRead,
+        readLocked,
+        refresh,
+        access,
+      })}
       {editor && !lost && (
         <Modal
           open
@@ -983,7 +1022,7 @@ export function ExpensesView(props: Props) {
           }}
         >
           {error && <Feedback tone="error">{error}</Feedback>}
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           {preview?.kind === "submit" ? (
             <>
               <Stack space="compact">
@@ -1031,14 +1070,12 @@ export function ExpensesView(props: Props) {
                   {fund ? `Chi từ quỹ: ${fund.name}` : "Chọn quỹ chi"}
                 </Button>
                 <Field label="Số tiền VND">
-                  <TextInput
-                    required
-                    inputMode="numeric"
-                    pattern="[1-9][0-9]{0,17}"
-                    maxLength={18}
-                    value={amount}
+                  <CurrencyField
+                    initialValue={amount.current}
                     disabled={locked}
-                    onChange={(e) => setAmount(e.target.value)}
+                    onValue={(value) => {
+                      amount.current = value;
+                    }}
                   />
                 </Field>
                 <Field label="Nội dung chi">
@@ -1162,7 +1199,7 @@ export function ExpensesView(props: Props) {
           }}
         >
           {error && <Feedback tone="error">{error}</Feedback>}
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           {preview?.kind === "decision" ? (
             <>
               <Stack space="compact">
@@ -1262,7 +1299,7 @@ export function ExpensesView(props: Props) {
           }}
         >
           {error && <Feedback tone="error">{error}</Feedback>}
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           <p>
             Đề xuất {paying.code} · Người duyệt {paying.decision?.actorName}
           </p>

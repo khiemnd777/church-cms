@@ -44,7 +44,7 @@ export interface WorkbookInlineEdit {
   locked: boolean;
   error?: string;
   onRevert?: () => void;
-  onSave: (error?: string) => void;
+  onSave: (error?: string) => undefined | false;
   onCancel: () => void;
 }
 
@@ -134,7 +134,10 @@ export function WorkbookInlineEditor({
     requested.current = true;
     leaving.current = true;
     const invalid = content.current?.querySelector<HTMLInputElement>("input:invalid");
-    onSave(invalid ? "Giá trị nhập chưa hợp lệ." : undefined);
+    if (onSave(invalid ? "Giá trị nhập chưa hợp lệ." : undefined) === false) {
+      requested.current = false;
+      leaving.current = false;
+    }
   }, [locked, onSave]);
 
   useLayoutEffect(() => {

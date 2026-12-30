@@ -67,16 +67,19 @@ export class Organization {
   async schedulingUnits(g: TenantGrant, q: URLSearchParams) {
     requireCondition(!g.unitScope && !g.receiptScope, 403, "FORBIDDEN");
     const query = new TenantQueries(this.key, this.now, "scheduling-units");
-    query.allow(q, ["limit", "cursor", "choir"]);
+    query.allow(q, ["limit", "cursor", "choir", "q"]);
     requireCondition(!q.has("choir") || q.get("choir") === "true", 400, "INVALID_REQUEST");
+    const term = normalizeName(q.get("q") ?? "").toLowerCase();
+    requireCondition(term.length <= 200, 400, "INVALID_REQUEST");
     const limit = query.limit(q),
-      context = query.context(g, "units", q.get("choir")),
+      context = query.context(g, "units", term ? [q.get("choir"), term] : q.get("choir")),
       after = q.has("cursor") ? query.decode(q.get("cursor") as string, context) : null;
     return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
       await g.fence(tx);
       const filter: Filter<Unit> = {
         churchId: g.churchId,
         status: "active",
+        ...(term ? { nameKey: { $regex: `^${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` } } : {}),
         ...(q.has("choir") ? { kind: "service_ministry" as const } : {}),
         ...(after
           ? {

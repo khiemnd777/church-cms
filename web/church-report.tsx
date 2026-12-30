@@ -312,13 +312,12 @@ export function ChurchReport({
   return (
     <Modal open={open} locked={locked} onClose={onClose} title="Báo cáo Tổng Liên Hội">
       {error && <Feedback tone="error">{error}</Feedback>}
-      {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
       {Object.entries(mutation.fields).map(([field, message]) => (
         <Feedback tone="error" key={field}>
           {field} · {message}
         </Feedback>
       ))}
-      {mutation.notice && <Feedback>{mutation.notice}</Feedback>}
       {own && (
         <Stack space="content">
           <Feedback>Kết quả thao tác chưa rõ. Kiểm tra bằng thao tác đã gửi.</Feedback>

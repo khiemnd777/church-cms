@@ -250,6 +250,32 @@ describe("P54 payment/book public contracts", () => {
     const safe = await db.db.collection("audit_events").find({ targetId: pid }).toArray();
     expect(JSON.stringify(safe)).not.toContain("Mục đích chi riêng");
   });
+  test("workbook payment list is scoped, bounded and sorted across pages", async () => {
+    const fund = await newFund();
+    await receipt("1000000", fund);
+    const ids = [];
+    for (const purpose of ["Thờ phượng · phần 1", "Thờ phượng · phần 2"]) {
+      const proposal = await submit(s, { fundId: fund, purpose, amount: "100" });
+      expect((await decide(proposal.id)).r.status).toBe(200);
+      const payment = await pay(proposal.id);
+      expect(payment.r.status).toBe(201);
+      ids.push(payment.r.payload.data.paymentId);
+    }
+    const path = `${paymentRoot()}?fundId=${fund}&match=THỜ+PHƯỢNG&limit=1&direction=asc`;
+    const first = await t.call(path);
+    expect(first.status).toBe(200);
+    expect(first.payload.data.items).toHaveLength(1);
+    expect(first.payload.data.items[0]).toMatchObject({ id: ids[0], amount: "100" });
+    expect(first.payload.data.items[0]).not.toHaveProperty("proposalCode");
+    const cursor = encodeURIComponent(first.payload.data.nextCursor);
+    const next = await t.call(`${path}&cursor=${cursor}`);
+    expect(next.payload.data.items.map((r: { id: string }) => r.id)).toEqual([ids[1]]);
+    expect(next.payload.data.nextCursor).toBeNull();
+    expect((await t.call(`${path.replace("asc", "desc")}&cursor=${cursor}`)).status).toBe(400);
+    expect((await p.call(`${path}&cursor=${cursor}`)).status).toBe(400);
+    expect((await s.call(path)).status).toBe(403);
+    expect((await owner.call(`owner/${path}`)).status).toBe(403);
+  });
   test("own treasurer proposal may be paid after another account approves", async () => {
     await receipt("1000");
     const id = await approved("100", t);

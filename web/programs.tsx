@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { businessDay, validDay } from "../api/members/dates";
 import type { ProgramCommand, ProgramRow } from "../api/programs/validation";
+import { isRef } from "../api/workbook/columns";
+import { programColumns } from "../api/workbook/worship-columns";
 import { ApiError } from "./api";
+import { appendProgramRows, newProgramRow, ProgramWorkbookGrid } from "./program-workbook-grid";
 import {
   type Program,
   type ProgramEditions,
@@ -29,16 +32,21 @@ import {
   EmptyState,
   Feedback,
   Field,
+  IconButton,
   KeyValueList,
   Loading,
   Modal,
   PaginationControl,
   SectionHeader,
   Select,
+  Stack,
   TextArea,
   TextInput,
   Toolbar,
 } from "./ui/components";
+import { useWorkbookLayout } from "./workbook-sheet-grid";
+import { WorkbookTransfer } from "./workbook-transfer";
+import { type WorshipWorkbookFrame, worshipLabels } from "./worship-workbook";
 import "./programs.css";
 type Props = {
   realm: TenantRealm;
@@ -47,6 +55,8 @@ type Props = {
   onPending: (i: TenantIntent | null) => void;
   onAuthError: (e: unknown) => void;
   refreshKey?: number;
+  onWorkbook?: () => void;
+  workbook?: WorshipWorkbookFrame;
 };
 const command = (action: ProgramCommand["action"]): ProgramCommand => ({
   action,
@@ -58,6 +68,12 @@ const command = (action: ProgramCommand["action"]): ProgramCommand => ({
   incompleteConfirmed: false,
 });
 export function ProgramsView(props: Props) {
+  const workbook = props.workbook;
+  const layout = useWorkbookLayout(programColumns, "position");
+  const [transfer, setTransfer] = useState<"import" | "export" | null>(null);
+  const [cellEditing, setCellEditing] = useState(false);
+  const [newRow, setNewRow] = useState<ProgramRow | null>(null);
+  const [importedPeople, setImportedPeople] = useState<{ id: string; fullName: string }[]>([]);
   const query = new URLSearchParams(location.search);
   const [unit, setUnit] = useState(query.get("programUnit") ?? ""),
     [occurrence, setOccurrence] = useState(query.get("programOccurrence") ?? ""),
@@ -66,7 +82,7 @@ export function ProgramsView(props: Props) {
         ? (query.get("programFrom") as string)
         : businessDay(),
     ),
-    [programId, setProgramId] = useState(query.get("programId") ?? ""),
+    [programId, setProgramId] = useState(workbook?.selected?.id ?? query.get("programId") ?? ""),
     [revision, setRevision] = useState(query.get("programRevision") ?? ""),
     [units, setUnits] = useState<ProgramUnits | null>(null),
     [occurrences, setOccurrences] = useState<ProgramOccurrences | null>(null),
@@ -109,8 +125,23 @@ export function ProgramsView(props: Props) {
   const busy = loading || mutation.busy || !!props.pending,
     edition = editions?.items.find((e) => String(e.revision) === revision) ?? null,
     display = revision ? edition : doc;
+  const editingRow = cellEditing || !!newRow;
+  const canUseWorkbookActions = !busy && !editingRow && !transfer && !preview;
+  const controlsLocked = busy || dirty || editingRow || !!transfer;
+  const programSearch = workbook?.selected?.q;
+  const programSelection = workbook?.selected?.id;
+  useEffect(() => {
+    if (!programSelection && !programSearch) return;
+    setUnit("");
+    setOccurrence("");
+    setProgramId(programSelection ?? "");
+    setRevision("");
+    setReason("");
+    setHistory(null);
+    setListCursor(null);
+  }, [programSelection, programSearch]);
   function chooseUnit(value: string) {
-    if (busy || dirty) return;
+    if (controlsLocked) return;
     setUnit(value);
     setOccurrence("");
     setProgramId("");
@@ -122,7 +153,7 @@ export function ProgramsView(props: Props) {
     setPeopleCursor(null);
   }
   function chooseOccurrence(value: string) {
-    if (busy || dirty) return;
+    if (controlsLocked) return;
     setOccurrence(value);
     setProgramId("");
     setDoc(null);
@@ -180,11 +211,12 @@ export function ProgramsView(props: Props) {
     const q = new URLSearchParams({
       ...(unit ? { unitId: unit } : {}),
       ...(occurrence ? { occurrenceId: occurrence } : {}),
+      ...(programSearch ? { q: programSearch } : {}),
       ...(listCursor ? { cursor: listCursor } : {}),
     });
     void tenantRequest<ProgramPage>(props.realm, `${prefix}/drafts?${q}`, { signal: a.signal })
       .then((r) => {
-        if (!a.signal.aborted)
+        if (!a.signal.aborted) {
           setPage((old) => ({
             ...r.data,
             items: listCursor
@@ -195,6 +227,12 @@ export function ProgramsView(props: Props) {
                 ]
               : r.data.items,
           }));
+          const selected =
+            workbook && occurrence && !programId
+              ? r.data.items.find((item) => item.occurrenceId === occurrence)
+              : null;
+          if (selected) setProgramId(selected.id);
+        }
       })
       .catch((e) => {
         if (!a.signal.aborted) {
@@ -206,13 +244,16 @@ export function ProgramsView(props: Props) {
         if (!a.signal.aborted) setLoading(false);
       });
     return () => a.abort();
-  }, [unit, occurrence, listCursor, prefix, props.realm, reload, props.refreshKey]);
+  }, [unit, occurrence, listCursor, prefix, props.realm, reload, props.refreshKey, programSearch]);
   useEffect(() => {
     const a = new AbortController(),
       seq = ++requestRef.current;
     setDoc(null);
     setEditions(null);
     setHistory(null);
+    setImportedPeople([]);
+    setCellEditing(false);
+    setNewRow(null);
     if (!programId) return;
     setLoading(true);
     void Promise.all([
@@ -255,7 +296,14 @@ export function ProgramsView(props: Props) {
   }, [programId, prefix, props.realm, reload, props.refreshKey]);
   useEffect(() => {
     const a = new AbortController();
-    if (!unit || !occurrence || !doc || doc.state !== "draft" || !doc.current.editable) {
+    if (
+      workbook ||
+      !unit ||
+      !occurrence ||
+      !doc ||
+      doc.state !== "draft" ||
+      !doc.current.editable
+    ) {
       setPeople(null);
       return;
     }
@@ -286,7 +334,30 @@ export function ProgramsView(props: Props) {
       clearTimeout(timer);
       a.abort();
     };
-  }, [unit, occurrence, term, peopleCursor, doc?.id, doc?.version, prefix, props.realm]);
+  }, [
+    unit,
+    occurrence,
+    term,
+    peopleCursor,
+    doc?.id,
+    doc?.version,
+    prefix,
+    props.realm,
+    !!workbook,
+  ]);
+  const findAssignment = useCallback(
+    async (_field: string, q: string, signal: AbortSignal) => {
+      if (!doc?.unitId || !doc.occurrenceId) return [];
+      const params = new URLSearchParams({ unitId: doc.unitId, occurrenceId: doc.occurrenceId, q });
+      const { data } = await tenantRequest<ProgramPeople>(
+        props.realm,
+        `${prefix}/people?${params}`,
+        { signal },
+      );
+      return data.items.map((p) => ({ id: p.id, label: p.fullName }));
+    },
+    [doc?.unitId, doc?.occurrenceId, prefix, props.realm],
+  );
   async function moreUnits() {
     if (!units?.nextCursor) return;
     try {
@@ -385,16 +456,25 @@ export function ProgramsView(props: Props) {
       </Button>
     </Feedback>
   );
-  return (
-    <Card className="program-section">
-      <SectionHeader title="Chương trình sinh hoạt ban" />
-      {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
-      {mutation.notice && <Feedback tone="success">{mutation.notice}</Feedback>}
+  const workbookEditing =
+    !!doc && doc.state === "draft" && !revision && doc.current.editable && !!page?.canManage;
+  const content = (
+    <>
+      {!workbook && (
+        <SectionHeader title="Chương trình sinh hoạt ban">
+          {props.onWorkbook && (
+            <Button disabled={controlsLocked} onClick={props.onWorkbook}>
+              Mở bảng tính chương trình
+            </Button>
+          )}
+        </SectionHeader>
+      )}
+      {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
       {reconcile}
       <Toolbar>
         <Field label="Chọn ban">
           <Select
-            disabled={busy || dirty}
+            disabled={controlsLocked}
             value={unit}
             onChange={(e) => chooseUnit(e.target.value)}
           >
@@ -410,13 +490,13 @@ export function ProgramsView(props: Props) {
           </Select>
         </Field>
         {units?.nextCursor && (
-          <Button disabled={busy || dirty} onClick={() => void moreUnits()}>
-            Thêm ban
+          <Button disabled={controlsLocked} onClick={() => void moreUnits()}>
+            {workbook ? "Xem thêm ban" : "Thêm ban"}
           </Button>
         )}
         <Field label="Buổi từ ngày">
           <TextInput
-            disabled={busy || dirty}
+            disabled={controlsLocked}
             type="date"
             value={from}
             onChange={(e) => {
@@ -426,7 +506,7 @@ export function ProgramsView(props: Props) {
         </Field>
         <Field label="Chọn buổi">
           <Select
-            disabled={busy || dirty || !unit}
+            disabled={controlsLocked || !unit}
             value={occurrence}
             onChange={(e) => chooseOccurrence(e.target.value)}
           >
@@ -442,14 +522,14 @@ export function ProgramsView(props: Props) {
           </Select>
         </Field>
         {occurrences?.nextCursor && (
-          <Button disabled={busy || dirty} onClick={() => void moreOccurrences()}>
-            Thêm buổi
+          <Button disabled={controlsLocked} onClick={() => void moreOccurrences()}>
+            {workbook ? "Xem thêm buổi" : "Thêm buổi"}
           </Button>
         )}
       </Toolbar>
       <Field label="Chọn chương trình">
         <Select
-          disabled={busy || dirty}
+          disabled={controlsLocked}
           value={programId}
           onChange={(e) => {
             setProgramId(e.target.value);
@@ -488,7 +568,7 @@ export function ProgramsView(props: Props) {
           Tạo nháp chương trình
         </Button>
         <Button
-          disabled={busy || dirty}
+          disabled={controlsLocked}
           onClick={() => {
             setListCursor(null);
             setReload((n) => n + 1);
@@ -499,7 +579,9 @@ export function ProgramsView(props: Props) {
       </div>
       {dirty && (
         <Feedback tone="warning">
-          Có chỉnh sửa chưa lưu. Lưu nháp trước khi đổi chương trình, sinh lại, chốt hoặc in.
+          {workbook
+            ? "Có chỉnh sửa chưa lưu. Chọn Lưu nháp để ghi các tiết mục đã sửa."
+            : "Có chỉnh sửa chưa lưu. Lưu nháp trước khi đổi chương trình, sinh lại, chốt hoặc in."}
         </Feedback>
       )}
       {loading && <Loading />}
@@ -508,28 +590,31 @@ export function ProgramsView(props: Props) {
       )}
       {doc && (
         <>
-          <KeyValueList
-            items={[
-              { label: "Ban", value: doc.snapshot.unitName },
-              { label: "Buổi", value: doc.snapshot.label },
-              { label: "Ngày giờ nguồn", value: scheduleDate(doc.snapshot.startAt) },
-              {
-                label: "Trạng thái",
-                value: doc.state === "draft" ? "Bản nháp" : `Bản chốt r${doc.latestRevision}`,
-              },
-              { label: "Roster lúc soạn", value: scheduleDate(doc.snapshot.capturedAt) },
-              { label: "Nhiệm kỳ", value: doc.snapshot.termLabel ?? "—" },
-            ]}
-          />
+          {!workbook && (
+            <KeyValueList
+              items={[
+                { label: "Ban", value: doc.snapshot.unitName },
+                { label: "Buổi", value: doc.snapshot.label },
+                { label: "Ngày giờ nguồn", value: scheduleDate(doc.snapshot.startAt) },
+                {
+                  label: "Trạng thái",
+                  value: doc.state === "draft" ? "Bản nháp" : `Bản chốt r${doc.latestRevision}`,
+                },
+                { label: "Roster lúc soạn", value: scheduleDate(doc.snapshot.capturedAt) },
+                { label: "Nhiệm kỳ", value: doc.snapshot.termLabel ?? "—" },
+              ]}
+            />
+          )}
           {!doc.current.rosterAvailable && (
             <Feedback tone="warning">
-              Chưa xác định nhiệm kỳ/roster phù hợp. Đây không phải ban không có thành viên. Chưa
-              thể chốt.
+              Chưa xác định được danh sách thành viên hoặc nhiệm kỳ phù hợp để chốt chương trình.
             </Feedback>
           )}
           {doc.current.changed && (
             <Feedback tone="warning">
-              Nguồn lịch/ban đã thay đổi. Đối soát trong preview trước khi chốt.
+              {workbook
+                ? "Lịch hoặc thông tin của ban đã thay đổi. Hãy kiểm tra bản xem trước khi chốt."
+                : "Nguồn lịch/ban đã thay đổi. Đối soát trong preview trước khi chốt."}
             </Feedback>
           )}
           {!doc.current.editable && (
@@ -539,13 +624,14 @@ export function ProgramsView(props: Props) {
           )}
           {doc.current.invalidMemberIds.length > 0 && (
             <Feedback tone="warning">
-              Có người không còn thuộc roster hợp lệ. Thay hoặc bỏ phân công trước khi chốt mới.
+              Có người không còn trong danh sách phân công của ban. Chọn lại người phụ trách trước
+              khi chốt.
             </Feedback>
           )}
           {editions && editions.items.length > 0 && (
             <Field label="Xem phiên bản">
               <Select
-                disabled={busy || dirty}
+                disabled={controlsLocked}
                 value={revision}
                 onChange={(e) => setRevision(e.target.value)}
               >
@@ -560,10 +646,26 @@ export function ProgramsView(props: Props) {
           )}
           {editions?.nextCursor && (
             <Button disabled={busy} onClick={() => void moreEditions()}>
-              Thêm phiên bản
+              {workbook ? "Xem thêm bản chốt" : "Thêm phiên bản"}
             </Button>
           )}
-          {doc.state === "draft" && !revision ? (
+          {workbook ? (
+            display && (
+              <ProgramWorkbookGrid
+                key={`${doc.id}:${revision}`}
+                layout={layout}
+                rows={revision ? display.rows : rows}
+                people={[...display.people, ...importedPeople]}
+                editable={workbookEditing}
+                locked={busy || !!preview || !!transfer}
+                onChange={setRows}
+                find={findAssignment}
+                onEditing={setCellEditing}
+                newRow={newRow}
+                onCloseNewRow={() => setNewRow(null)}
+              />
+            )
+          ) : doc.state === "draft" && !revision ? (
             <>
               <Field label="Tìm người trong ban">
                 <TextInput
@@ -596,7 +698,7 @@ export function ProgramsView(props: Props) {
           )}
           <Field label="Lý do chương trình / đính chính">
             <TextArea
-              disabled={busy}
+              disabled={busy || editingRow}
               maxLength={500}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
@@ -606,22 +708,21 @@ export function ProgramsView(props: Props) {
             {doc.state === "draft" ? (
               <>
                 <Button
-                  disabled={busy || !!revision || !doc.current.editable || !dirty}
+                  disabled={busy || editingRow || !!revision || !doc.current.editable || !dirty}
                   onClick={() => void prepare("save")}
                 >
                   Lưu nháp
                 </Button>
                 <Button
-                  disabled={busy || dirty || !!revision || !doc.current.editable}
+                  disabled={controlsLocked || !!revision || !doc.current.editable}
                   onClick={() => void prepare("regenerate")}
                 >
-                  Sinh lại
+                  {workbook ? "Cập nhật từ mẫu" : "Sinh lại"}
                 </Button>
                 <Button
                   variant="primary"
                   disabled={
-                    busy ||
-                    dirty ||
+                    controlsLocked ||
                     !!revision ||
                     !doc.current.editable ||
                     !doc.current.rosterAvailable ||
@@ -629,7 +730,7 @@ export function ProgramsView(props: Props) {
                   }
                   onClick={() => void prepare("finalize")}
                 >
-                  Xem trước chốt
+                  {workbook ? "Chốt chương trình" : "Xem trước chốt"}
                 </Button>
               </>
             ) : (
@@ -641,7 +742,7 @@ export function ProgramsView(props: Props) {
               </Button>
             )}
             <Button
-              disabled={busy || dirty || (!!revision && !edition)}
+              disabled={busy || dirty || editingRow || (!!revision && !edition)}
               onClick={() => {
                 if (!busy && !dirty && (!revision || edition))
                   window.open(printLink(), "_blank", "noopener,noreferrer");
@@ -649,7 +750,7 @@ export function ProgramsView(props: Props) {
             >
               {edition ? `In bản chốt r${edition.revision}` : "In nháp"}
             </Button>
-            <Button disabled={busy || dirty} onClick={() => void viewHistory()}>
+            <Button disabled={controlsLocked} onClick={() => void viewHistory()}>
               Lịch sử chương trình
             </Button>
           </div>
@@ -700,7 +801,7 @@ export function ProgramsView(props: Props) {
           }
         }}
       >
-        {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
+        {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
         {reconcile}
         {preview && intent && (
           <div className="program-section">
@@ -716,7 +817,9 @@ export function ProgramsView(props: Props) {
             />
             {!preview.sourceAvailable && (
               <Feedback tone="warning">
-                Nguồn roster chưa xác định; nháp chưa đủ điều kiện chốt.
+                {workbook
+                  ? "Chưa xác định được danh sách thành viên của ban để chốt chương trình."
+                  : "Nguồn roster chưa xác định; nháp chưa đủ điều kiện chốt."}
               </Feedback>
             )}
             {preview.before && (
@@ -768,6 +871,80 @@ export function ProgramsView(props: Props) {
           </div>
         )}
       </Modal>
-    </Card>
+      {workbook && layout.settingsDialog}
+      {workbook && doc && transfer && (
+        <WorkbookTransfer
+          layout={{
+            label: worshipLabels.programs,
+            columns: programColumns,
+            importHint: "Tiết mục nhập vào bản nháp đang mở. Chọn Lưu nháp để ghi chương trình.",
+          }}
+          realm={props.realm}
+          path={`${prefix}/drafts/${doc.id}`}
+          query={new URLSearchParams(
+            revision ? { revision, version: revision } : { version: String(doc.version) },
+          ).toString()}
+          mode={transfer}
+          find={findAssignment}
+          close={() => setTransfer(null)}
+          refresh={() => {}}
+          append={
+            transfer === "import"
+              ? (entries) => {
+                  const next = appendProgramRows(rows, entries);
+                  setRows(next);
+                  setImportedPeople((old) => [
+                    ...old,
+                    ...entries.flatMap(({ cells }) =>
+                      isRef(cells.assignment)
+                        ? [{ id: cells.assignment.id, fullName: cells.assignment.label }]
+                        : [],
+                    ),
+                  ]);
+                }
+              : undefined
+          }
+          errorText={(error) => (error instanceof Error ? error.message : "Không thể đọc tệp.")}
+        />
+      )}
+    </>
+  );
+  return workbook ? (
+    workbook.render(
+      controlsLocked || !!preview,
+      {
+        add: workbookEditing
+          ? {
+              run: () => setNewRow(newProgramRow()),
+              disabled: !canUseWorkbookActions || rows.length >= 50,
+            }
+          : undefined,
+        importFile:
+          workbookEditing && workbook.capabilities.includes("data:import")
+            ? { run: () => setTransfer("import"), disabled: !canUseWorkbookActions }
+            : undefined,
+        exportFile:
+          display && workbook.capabilities.includes("data:export")
+            ? { run: () => setTransfer("export"), disabled: controlsLocked || !!preview }
+            : undefined,
+        settings: { run: layout.openSettings, disabled: !canUseWorkbookActions },
+      },
+      <Stack space="content">
+        {workbook.selected && (
+          <div className="profile-workbook-actions">
+            <span>{workbook.selected.label}</span>
+            <IconButton
+              icon="close"
+              label="Bỏ lọc bảng"
+              disabled={controlsLocked}
+              onClick={workbook.clearSelection}
+            />
+          </div>
+        )}
+        {content}
+      </Stack>,
+    )
+  ) : (
+    <Card className="program-section">{content}</Card>
   );
 }

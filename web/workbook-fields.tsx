@@ -186,7 +186,7 @@ export function WorkbookField(props: FieldProps) {
   const { column, value, onChange, disabled } = props;
   const addAnnouncement = useRef<HTMLButtonElement>(null);
   const shared = { disabled, "aria-label": column.label, "data-workbook-editor": column.id };
-  if (["person", "people", "member", "members", "target", "case"].includes(column.kind))
+  if (["person", "people", "member", "members", "target", "case", "area"].includes(column.kind))
     return <LookupField {...props} />;
   if (column.kind === "select")
     return (
@@ -290,7 +290,7 @@ export function WorkbookField(props: FieldProps) {
     );
   }
   if (column.kind === "text") {
-    const long = column.id === "note" || column.id === "description";
+    const long = ["note", "notes", "detail", "description"].includes(column.id);
     return (
       <WorkbookTextEditor
         {...shared}
@@ -298,7 +298,15 @@ export function WorkbookField(props: FieldProps) {
         rows={long && !props.inline ? 2 : 1}
         singleLine={!long}
         value={typeof value === "string" ? value : ""}
-        maxLength={long ? 2000 : undefined}
+        maxLength={
+          ["notes", "detail"].includes(column.id)
+            ? 1000
+            : column.id === "title"
+              ? 200
+              : long
+                ? 2000
+                : undefined
+        }
         onChange={(value) => onChange(value || null)}
       />
     );

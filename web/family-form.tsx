@@ -150,8 +150,8 @@ export function FamilyForm({
       {areaChanged && (
         <>
           <Feedback tone="warning">
-            Đổi {unitLabel.toLowerCase()} áp dụng cho toàn bộ hồ sơ hiện thuộc hộ. Xem trước trước
-            khi xác nhận.
+            Đổi {unitLabel.toLowerCase()} áp dụng cho toàn bộ thành viên của gia đình. Xem trước khi
+            xác nhận.
           </Feedback>
           <Field label="Ngày hiệu lực">
             <TextInput

@@ -15,7 +15,7 @@ export const emptyFamily: FamilyInput = {
 };
 export const familyEventLabels: Record<string, string> = {
   created: "Tạo gia đình",
-  updated: "Sửa thông tin hộ",
+  updated: "Sửa thông tin gia đình",
   area_changed: "Đổi khu vực",
   roles_changed: "Đổi vai trò",
   member_joined: "Thêm thành viên",
@@ -23,8 +23,8 @@ export const familyEventLabels: Record<string, string> = {
   roles: "Đổi vai trò",
   transfer: "Chuyển người",
   transfer_received: "Nhận thành viên",
-  split: "Tách hộ",
-  split_created: "Hộ mới từ tách hộ",
-  merge: "Gộp vào hộ khác",
-  merge_received: "Nhận hộ gộp",
+  split: "Tách gia đình",
+  split_created: "Tạo gia đình từ lần tách",
+  merge: "Gộp vào gia đình khác",
+  merge_received: "Nhận thành viên từ gia đình khác",
 };

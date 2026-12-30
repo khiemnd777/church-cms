@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   type ImportSheetRow,
   type SheetCells,
+  type SheetColumn,
   type WorkbookTable,
   workbookColumns,
   workbookLabels,
@@ -24,6 +25,8 @@ const batch = 12;
 
 export function WorkbookTransfer({
   table,
+  layout,
+  append,
   realm,
   path,
   query,
@@ -32,8 +35,14 @@ export function WorkbookTransfer({
   close,
   refresh,
   errorText,
-}: {
-  table: WorkbookTable;
+}: (
+  | { table: WorkbookTable; layout?: never }
+  | {
+      table?: never;
+      layout: { label: string; columns: readonly SheetColumn[]; importHint?: string };
+    }
+) & {
+  append?: (rows: ImportSheetRow[]) => void;
   realm: TenantRealm;
   path: string;
   query: string;
@@ -51,7 +60,10 @@ export function WorkbookTransfer({
   const [result, setResult] = useState<Record<number, RowStatus>>({});
   const [selected, setSelected] = useState<number>();
   const [shown, setShown] = useState(batch);
-  const columns = workbookColumns[table].filter((col) => col.locked !== "always");
+  const label = layout?.label ?? (table ? workbookLabels[table] : "Bảng tính");
+  const columns = (layout?.columns ?? (table ? workbookColumns[table] : [])).filter(
+    (col) => col.locked !== "always",
+  );
 
   async function download(template: boolean) {
     setBusy(true);
@@ -107,8 +119,15 @@ export function WorkbookTransfer({
     setBusy(true);
     setError("");
     try {
-      for (const row of preview.rows) {
-        if (result[row.line]?.done || Object.keys(row.issues).length) continue;
+      const ready = preview.rows.filter(
+        (row) => !result[row.line]?.done && !Object.keys(row.issues).length,
+      );
+      if (append) {
+        append(ready);
+        close();
+        return;
+      }
+      for (const row of ready) {
         try {
           await tenantRequest(realm, `${path}/import-row`, {
             method: "POST",
@@ -137,8 +156,10 @@ export function WorkbookTransfer({
             break;
         }
       }
+    } catch (error) {
+      setError(errorText(error));
     } finally {
-      refresh();
+      if (!append) refresh();
       setBusy(false);
     }
   }
@@ -151,7 +172,7 @@ export function WorkbookTransfer({
   return (
     <Modal
       open
-      title={`${mode === "import" ? "Nhập" : "Xuất"} ${workbookLabels[table]}`}
+      title={`${mode === "import" ? "Nhập" : "Xuất"} ${label}`}
       locked={busy}
       onClose={close}
     >
@@ -175,6 +196,7 @@ export function WorkbookTransfer({
               </Button>
             ) : (
               <>
+                {layout?.importHint && <p>{layout.importHint}</p>}
                 <Button disabled={busy} onClick={() => void download(true)}>
                   Tải mẫu
                 </Button>

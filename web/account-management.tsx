@@ -38,6 +38,7 @@ import {
   TableFrame,
   TextInput,
   Toolbar,
+  useActionFeedback,
 } from "./ui/components";
 
 type Mode = "create" | "manage" | "permissions" | "status" | "reset" | "credential" | "subject";
@@ -87,6 +88,7 @@ export function AccountManagement({
   onWorkbook?: () => void;
   embedded?: EmbeddedAccounts;
 }) {
+  const publish = useActionFeedback();
   const [listedChurch, setChurch] = useState<ChurchSummary | null>(null),
     [page, setPage] = useState<AccountPage | null>(null),
     [q, setQ] = useState(""),
@@ -96,8 +98,7 @@ export function AccountManagement({
     [refresh, setRefresh] = useState(0),
     [loading, setLoading] = useState(true),
     [more, setMore] = useState(false),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
+    [error, setError] = useState("");
   const churchInfo = embedded?.church ?? listedChurch;
   const [mode, setMode] = useState<Mode | null>(embedded?.resume ? "manage" : null),
     [selected, setSelected] = useState<AccountDto | null>(null),
@@ -292,7 +293,7 @@ export function AccountManagement({
     setRole(data.account.role);
     setUnitIds(data.account.scope.kind === "assigned_units" ? data.account.scope.unitIds : []);
     setRefresh((x) => x + 1);
-    setNotice("Đã lưu thông tin tài khoản.");
+    publish("success", "Đã lưu thông tin tài khoản.");
     embedded?.onChanged();
     setConflict(false);
     setFormError("");
@@ -345,7 +346,21 @@ export function AccountManagement({
         embedded?.onIntent(null);
         if (e instanceof ApiError && e.code === "VERSION_CONFLICT") setConflict(true);
         if (e instanceof ApiError && e.code === "ACCOUNT_EXISTS") setExisting(e.resourceId ?? null);
-        report(e, true);
+        if (
+          e instanceof ApiError &&
+          (["VERSION_CONFLICT", "ACCOUNT_EXISTS", "VALIDATION_FAILED"].includes(e.code) ||
+            Object.keys(e.fieldErrors ?? {}).length)
+        ) {
+          report(e, true);
+        } else if (authentication(e)) {
+          onAuthError(e);
+        } else {
+          publish(
+            "error",
+            e instanceof Error ? e.message : "Không hoàn tất được thao tác.",
+            intent.key,
+          );
+        }
       }
     } finally {
       saving.current = false;
@@ -438,9 +453,9 @@ export function AccountManagement({
       await navigator.clipboard.writeText(
         `${location.origin}${credential.loginPath}\nEmail: ${selected.email}\nMật khẩu tạm: ${credential.password}\nHết hạn: ${new Date(credential.expiresAt).toLocaleString("vi-VN")}`,
       );
-      setNotice("Đã sao chép thông tin đăng nhập.");
+      publish("success", "Đã sao chép thông tin đăng nhập.");
     } catch {
-      setFormError("Không sao chép được. Chọn và sao chép thông tin đang hiển thị.");
+      publish("error", "Không sao chép được. Chọn và sao chép thông tin đang hiển thị.");
     }
   }
   const title =
@@ -467,7 +482,6 @@ export function AccountManagement({
             ← Chi tiết Hội Thánh
           </Button>
           {error && <Feedback tone="error">{error}</Feedback>}
-          {notice && <Feedback tone="success">{notice}</Feedback>}
           {churchInfo?.status === "suspended" && (
             <Feedback tone="warning">
               Hội Thánh đang tạm ngưng. Vẫn có thể quản trị tài khoản; người dùng chưa thể đăng

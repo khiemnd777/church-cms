@@ -11,6 +11,7 @@ import { CertificatesView } from "./certificates";
 import { ChurchApp } from "./church-app";
 import { ChurchManagement } from "./church-management";
 import { ChurchSettingsView } from "./church-settings";
+import { ExcelLikeBar, excelLikeReview, OwnerChurchEntry } from "./excel-like-entry";
 import { FamiliesManagement } from "./families-management";
 import { MembersManagement } from "./members-management";
 import { OrganizationRuntimeView } from "./organization-runtime";
@@ -22,6 +23,8 @@ import { kindTabs } from "./rites-api";
 import { SchedulingView } from "./scheduling";
 import type { TenantIntent } from "./tenant-mutation";
 import {
+  ActionFeedbackMessage,
+  ActionFeedbackProvider,
   AppShell,
   AuthCard,
   Button,
@@ -47,6 +50,13 @@ interface Owner {
 }
 type Screen = "loading" | "login" | "change" | "support" | "home" | "reauth";
 function ownerRoute() {
+  if (excelLikeReview && location.pathname === "/owner") {
+    const choosing = new URLSearchParams(location.search).get("view") === "choose";
+    return {
+      kind: choosing ? ("excel-choose" as const) : ("excel-entry" as const),
+      churchId: null,
+    };
+  }
   const match =
     /^\/owner\/churches\/([a-f0-9]{24})\/(accounts|manage|config|members|families|bans|roles|overview|attendance|rites|forms|worship|care|workbook)$/i.exec(
       location.pathname,
@@ -81,6 +91,15 @@ function App() {
     [memberToOpen, setMemberToOpen] = useState<string | null>(null);
   const [pendingIntent, setPendingIntent] = useState<TenantIntent | null>(null);
   usePendingNavigation(pendingIntent);
+  function navigateExcelLike(path: string, replace = false) {
+    if (pendingIntent) return;
+    if (replace) history.replaceState(null, "", path);
+    else history.pushState(null, "", path);
+    setCurrentChurch(null);
+    setMemberToOpen(null);
+    setFamilyToOpen(null);
+    setRoute(ownerRoute());
+  }
   function ownerNavigate(
     kind:
       | "overview"
@@ -146,7 +165,9 @@ function App() {
     [password, setPassword] = useState(""),
     [confirmation, setConfirmation] = useState(""),
     [error, setError] = useState(""),
+    [actionError, setActionError] = useState(""),
     [notice, setNotice] = useState(""),
+    [passwordChanged, setPasswordChanged] = useState(false),
     [busy, setBusy] = useState(false),
     [listRequest, setListRequest] = useState(0),
     [pageTitle, setPageTitle] = useState("Hội Thánh"),
@@ -160,23 +181,29 @@ function App() {
     lastActivity = useRef(0);
   function navigate(next: Screen) {
     if (next === "home") setNotice("");
+    setPasswordChanged(false);
     setPassword("");
     setConfirmation("");
     setError("");
+    setActionError("");
     setScreen(next);
+    const preserveReviewPath =
+      excelLikeReview && ["/owner", "/owner/churches"].includes(location.pathname);
     const path =
       next === "change"
         ? "/owner/change-password"
         : next === "support"
           ? "/owner/support"
           : next === "home" || next === "reauth"
-            ? /^\/owner\/churches\/[a-f0-9]{24}(?:\/(?:accounts|manage|config|members|families|bans|roles|overview|attendance|rites|forms|worship|care|workbook))?$/i.test(
+            ? preserveReviewPath ||
+              /^\/owner\/churches\/[a-f0-9]{24}(?:\/(?:accounts|manage|config|members|families|bans|roles|overview|attendance|rites|forms|worship|care|workbook))?$/i.test(
                 location.pathname,
               )
               ? `${location.pathname}${location.search}`
               : "/owner"
             : "/owner/login";
     history.replaceState(null, "", path);
+    if (excelLikeReview && next === "home") setRoute(ownerRoute());
   }
   async function load() {
     try {
@@ -203,7 +230,7 @@ function App() {
   useEffect(() => {
     heading.current?.focus();
   }, [screen, pageTitle]);
-  function handleError(e: unknown) {
+  function handleError(e: unknown, action = false) {
     if (e instanceof ApiError) {
       if (e.code === "REAUTH_REQUIRED") {
         navigate("reauth");
@@ -215,8 +242,9 @@ function App() {
         setError(e.message);
         return;
       }
-      setError(`${e.message}${e.retryAfter ? ` Thử lại sau ${e.retryAfter} giây.` : ""}`);
-    } else setError("Không thể hoàn tất thao tác. Vui lòng thử lại.");
+      const report = action && e.code !== "VALIDATION_FAILED" ? setActionError : setError;
+      report(`${e.message}${e.retryAfter ? ` Thử lại sau ${e.retryAfter} giây.` : ""}`);
+    } else (action ? setActionError : setError)("Không thể hoàn tất thao tác. Vui lòng thử lại.");
   }
   useEffect(() => {
     if (screen !== "home") return;
@@ -252,6 +280,7 @@ function App() {
     busyRef.current = true;
     setBusy(true);
     setError("");
+    setActionError("");
     const secret = password;
     setPassword("");
     setConfirmation("");
@@ -284,14 +313,14 @@ function App() {
         await api("change-initial-password", { newPassword: secret, confirmation });
         setOwner(null);
         navigate("login");
-        setNotice("Đã đổi mật khẩu.");
+        setPasswordChanged(true);
       } else if (screen === "reauth") {
         await refreshCsrf();
         await api("reauth", { password: secret });
         await load();
       }
     } catch (e) {
-      handleError(e);
+      handleError(e, true);
       if (screen === "change" && e instanceof ApiError && e.code === "NETWORK_ERROR")
         setNotice("Chưa xác định kết quả đổi mật khẩu. Hãy về đăng nhập và thử mật khẩu mới.");
     } finally {
@@ -301,6 +330,7 @@ function App() {
   }
   async function logout() {
     if (busyRef.current || pendingIntent) return;
+    setActionError("");
     busyRef.current = true;
     setBusy(true);
     try {
@@ -310,7 +340,7 @@ function App() {
       setNotice("");
       navigate("login");
     } catch (e) {
-      handleError(e);
+      handleError(e, true);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -319,14 +349,23 @@ function App() {
   const feedback = (
     <>
       {error && <Feedback tone="error">{error}</Feedback>}
-      {notice && <Feedback tone="success">{notice}</Feedback>}
+      {notice && <Feedback tone="warning">{notice}</Feedback>}
+      <ActionFeedbackMessage tone="error" message={actionError} />
+      <ActionFeedbackMessage tone="success" message={passwordChanged ? "Đã đổi mật khẩu." : ""} />
     </>
   );
-  function authCard(title: string, content: ReactNode) {
+  function withFeedback(content: ReactNode) {
     return (
+      <ActionFeedbackProvider key={`${screen}:${owner?.employeeId ?? ""}:${route.churchId ?? ""}`}>
+        {content}
+      </ActionFeedbackProvider>
+    );
+  }
+  function authCard(title: string, content: ReactNode) {
+    return withFeedback(
       <AuthCard title={title} headingRef={heading}>
         {content}
-      </AuthCard>
+      </AuthCard>,
     );
   }
   if (screen === "loading") return authCard("QLHT", <Loading>Đang kết nối…</Loading>);
@@ -416,12 +455,28 @@ function App() {
         )}
       </>,
     );
+  if (route.kind === "excel-entry" || route.kind === "excel-choose") {
+    return withFeedback(
+      <OwnerChurchEntry
+        key={`${owner?.employeeId}:${route.kind}`}
+        automatic={route.kind === "excel-entry"}
+        busy={busy || !!pendingIntent}
+        onOpen={(id, automatic) => navigateExcelLike(`/owner/churches/${id}/workbook`, automatic)}
+        onManage={(automatic) => navigateExcelLike("/owner/churches", automatic)}
+        onLogout={() => void logout()}
+        onAuthError={handleError}
+        logoutError={actionError || error}
+      />,
+    );
+  }
   if (route.kind === "workbook" && route.churchId) {
     const churchId = route.churchId;
-    return (
+    return withFeedback(
       <ProfileWorkbook
         key={`${owner?.employeeId}:${churchId}`}
         initialUsers={new URLSearchParams(location.search).get("sheet") === "users"}
+        initialFamilies={new URLSearchParams(location.search).get("sheet") === "families"}
+        initialLinkedSheet={new URLSearchParams(location.search).get("sheet")}
         onAccounts={() => ownerNavigate("accounts", churchId)}
         onRecentAuth={(request) => {
           setResumeReset(request);
@@ -434,6 +489,20 @@ function App() {
         pending={pendingIntent}
         onPending={setPendingIntent}
         onAuthError={handleError}
+        workspace={
+          excelLikeReview
+            ? (name, locked) => (
+                <ExcelLikeBar
+                  title={name ?? "Hội Thánh"}
+                  disabled={locked || busy}
+                  onChoose={() => navigateExcelLike("/owner?view=choose")}
+                  onManage={() => navigateExcelLike("/owner/churches")}
+                  onLogout={() => void logout()}
+                  error={actionError || error}
+                />
+              )
+            : undefined
+        }
         onBack={() => {
           setMemberToOpen(null);
           ownerNavigate("members", churchId);
@@ -442,10 +511,18 @@ function App() {
           setMemberToOpen(id);
           ownerNavigate("members", churchId, new URLSearchParams({ memberId: id }));
         }}
-      />
+        onFamily={(id) => {
+          setFamilyToOpen(id ?? null);
+          ownerNavigate("families", churchId);
+        }}
+        onWorship={() => ownerNavigate("worship", churchId)}
+        onPrayers={() =>
+          ownerNavigate("care", churchId, new URLSearchParams({ careSection: "prayers" }))
+        }
+      />,
     );
   }
-  return (
+  return withFeedback(
     <AppShell
       activeId={
         [
@@ -471,6 +548,17 @@ function App() {
       busy={busy || !!pendingIntent}
       onLogout={logout}
       items={[
+        ...(excelLikeReview
+          ? [
+              {
+                id: "excel-like",
+                label: "Excel-like",
+                icon: "table" as const,
+                disabled: !!pendingIntent,
+                onSelect: () => navigateExcelLike("/owner?view=choose"),
+              },
+            ]
+          : []),
         {
           id: "overview",
           label: "Tổng quan",
@@ -626,6 +714,13 @@ function App() {
           onAuthError={handleError}
           onTitle={setHeading}
           onChurch={updateChurch}
+          onPrayerWorkbook={() =>
+            ownerNavigate(
+              "workbook",
+              route.churchId as string,
+              new URLSearchParams({ sheet: "prayers" }),
+            )
+          }
         />
       ) : route.kind === "worship" && route.churchId ? (
         <SchedulingView
@@ -637,6 +732,9 @@ function App() {
           onAuthError={handleError}
           onTitle={setHeading}
           onChurch={updateChurch}
+          onWorkbook={(sheet) =>
+            ownerNavigate("workbook", route.churchId as string, new URLSearchParams({ sheet }))
+          }
         />
       ) : route.kind === "forms" && route.churchId ? (
         <CertificatesView
@@ -722,6 +820,13 @@ function App() {
           onChurch={updateChurch}
           onBack={() => ownerNavigate("churches", route.churchId as string)}
           initialFamilyId={familyToOpen}
+          onWorkbook={() =>
+            ownerNavigate(
+              "workbook",
+              route.churchId as string,
+              new URLSearchParams({ sheet: "families" }),
+            )
+          }
           onMember={(id) => {
             if (!pendingIntent) {
               setMemberToOpen(id);
@@ -850,7 +955,7 @@ function App() {
           }}
         />
       )}
-    </AppShell>
+    </AppShell>,
   );
 }
 const root = document.getElementById("root");

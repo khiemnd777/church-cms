@@ -13,6 +13,7 @@ import { CarePeoplePicker } from "./visitation-form";
 export function PrayerForm({
   action,
   record,
+  workbook = false,
   audience,
   realm,
   prefix,
@@ -23,6 +24,7 @@ export function PrayerForm({
 }: {
   action: PrayerCommand["action"];
   record: PrayerDetail | null;
+  workbook?: boolean;
   audience: "all" | "shared";
   realm: TenantRealm;
   prefix: string;
@@ -167,6 +169,7 @@ export function PrayerForm({
               realm={realm}
               prefix={prefix}
               label="Người gửi từ hồ sơ"
+              showCode={!workbook}
               selected={people}
               locked={locked}
               onChange={setPeople}

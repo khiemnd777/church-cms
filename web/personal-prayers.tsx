@@ -53,8 +53,7 @@ export function PersonalPrayers({
     [cursor, setCursor] = useState<string | null>(null),
     [reload, setReload] = useState(0),
     [loading, setLoading] = useState(true),
-    [error, setError] = useState(""),
-    [receipt, setReceipt] = useState("");
+    [error, setError] = useState("");
   const path = `churches/${churchId}/portal/prayers`;
   function refresh() {
     setCursor(null);
@@ -75,8 +74,8 @@ export function PersonalPrayers({
       if (e.code === "PORTAL_LINK_REQUIRED") onLinkLoss();
       else if (e.code === "FORBIDDEN") onAuthError(e);
     },
-    onSuccess: (data) => {
-      setReceipt((data as { code: string }).code);
+    successMessage: (data) => `Đã gửi yêu cầu ${(data as { code: string }).code}.`,
+    onSuccess: () => {
       setContent("");
       setCategory("");
       setConfirmed(false);
@@ -122,7 +121,6 @@ export function PersonalPrayers({
         onSubmit={(event) => {
           event.preventDefault();
           if (locked || !confirmed || !category || !content.trim()) return;
-          setReceipt("");
           mutation.send(path, "POST", { category, content, confirmed });
         }}
       >
@@ -167,8 +165,7 @@ export function PersonalPrayers({
             disabled={locked}
             onChange={(e) => setConfirmed(e.target.checked)}
           />
-          {mutation.error && <Feedback tone="error">{mutation.error}</Feedback>}
-          {receipt && <Feedback>Đã gửi yêu cầu {receipt}.</Feedback>}
+          {mutation.inlineError && <Feedback tone="error">{mutation.inlineError}</Feedback>}
           {mutation.busy && <Loading>Đang gửi cầu thay…</Loading>}
           {!pending && (
             <Button type="submit" disabled={locked || !confirmed || !category || !content.trim()}>

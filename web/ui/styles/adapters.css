@@ -172,6 +172,64 @@ a {
   margin: var(--space-1) 0 0;
   padding-left: var(--space-5);
 }
+.ui-action-feedback {
+  --ui-action-feedback-top: max(var(--space-4), env(safe-area-inset-top));
+  position: fixed;
+  inset: var(--ui-action-feedback-top) max(var(--space-4), env(safe-area-inset-right)) auto auto;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  inline-size: max-content;
+  max-inline-size: min(32rem, calc(100vi - 2 * var(--space-4)));
+  max-block-size: calc(100dvb - var(--ui-action-feedback-top) - var(--space-4));
+  overflow: auto;
+  font-size: 13px;
+  box-shadow: var(--shadow);
+}
+.ui-action-feedback-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--space-5);
+  block-size: var(--space-5);
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-weight: 700;
+}
+.ui-action-feedback-close.btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-inline-size: var(--control-touch);
+  min-block-size: var(--control-touch);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+}
+.ui-action-feedback-close.btn:hover {
+  border-color: currentColor;
+}
+@media (min-width: 901px) {
+  .ui-action-feedback {
+    --ui-action-feedback-top: max(
+      var(--space-4),
+      env(safe-area-inset-top),
+      calc(var(--ui-action-feedback-header-bottom, 0px) + var(--space-2))
+    );
+  }
+}
+@media (max-width: 560px) {
+  .ui-action-feedback {
+    inset: max(var(--space-2), env(safe-area-inset-top))
+      max(var(--space-2), env(safe-area-inset-right)) auto auto;
+    max-inline-size: min(56vi, calc(100vi - 2 * var(--space-2)));
+    max-block-size: calc(100dvb - 2 * var(--space-2));
+  }
+}
 .ui-loading {
   color: var(--muted);
   font-size: 13px;

@@ -556,7 +556,9 @@ try {
   );
   await capture(page, "p73-w12-threshold-preview");
   await reviewConfig.getByRole("button", { name: "Lưu", exact: true }).click();
-  await expect(page.getByText("Đã lưu.", { exact: true }).first()).toBeVisible();
+  await expect(
+    page.locator('[data-action-feedback="success"]').getByText("Đã lưu.", { exact: true }),
+  ).toBeVisible();
   const savedRule = (await ps.call(`${finance}/settings`)).payload.data.settings.approvalThreshold;
   assert(
     savedRule.amount === "5000000" &&
@@ -617,7 +619,7 @@ try {
   await page.screenshot({ path: `${evidence}/failure.png`, fullPage: true });
   await Bun.write(
     `${evidence}/browser-failure.json`,
-    JSON.stringify({ checks, error: e instanceof Error ? e.message : String(e) }, null, 2),
+    JSON.stringify({ checks, errors, error: e instanceof Error ? e.message : String(e) }, null, 2),
   );
   throw e;
 } finally {

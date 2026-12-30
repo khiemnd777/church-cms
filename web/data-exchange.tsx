@@ -138,7 +138,7 @@ export function DataExchangePanel(props: Props) {
       }
     },
   });
-  const { busy, error, notice, fail, setError } = mutation,
+  const { busy, error, inlineError, fail, setError } = mutation,
     locked = busy || readBusy || !!pending,
     currentPending = pending?.path.startsWith(`${base}/`) ? pending : null;
   useEffect(() => {
@@ -277,8 +277,7 @@ export function DataExchangePanel(props: Props) {
             </SectionHeader>
           )}
           <div className="exchange-section">
-            {error && <Feedback tone="error">{error}</Feedback>}
-            {notice && <Feedback>{notice}</Feedback>}
+            {inlineError && <Feedback tone="error">{inlineError}</Feedback>}
             {currentPending && (
               <Feedback tone="warning">
                 <div className="exchange-section">

@@ -4,6 +4,8 @@ import { AppError, requireCondition } from "../errors";
 import { objectId, parse, version } from "../http-validation";
 import { digest } from "../identity/crypto";
 import type { Database } from "../infrastructure/database";
+import { searchName } from "../members/models";
+import { escaped } from "../members/queries";
 import { canonical, type Operations } from "../operations/service";
 import { TenantQueries } from "../tenant-queries";
 import { generateRows, mergeGenerated } from "./generation";
@@ -131,13 +133,15 @@ export class Programs {
     });
   }
   async list(g: ProgramGrant, q: URLSearchParams) {
-    this.query.allow(q, ["unitId", "occurrenceId", "limit", "cursor"]);
+    this.query.allow(q, ["unitId", "occurrenceId", "limit", "cursor", "q"]);
     const unit = q.get("unitId"),
       occ = q.get("occurrenceId"),
-      limit = this.query.limit(q);
+      limit = this.query.limit(q),
+      term = searchName(q.get("q") ?? "");
+    requireCondition(term.length <= 100, 400, "INVALID_REQUEST");
     if (unit) objectId(unit);
     if (occ) objectId(occ);
-    const context = this.query.context(g, "drafts", [unit, occ, g.unitScope ?? null]),
+    const context = this.query.context(g, "drafts", [unit, occ, term, g.unitScope ?? null]),
       after = q.has("cursor") ? this.query.decode(q.get("cursor") as string, context) : null;
     return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
       await g.fence(tx);
@@ -147,6 +151,10 @@ export class Programs {
         ...(unit ? { unitId: objectId(unit) } : {}),
         ...(occ ? { occurrenceId: objectId(occ) } : {}),
       };
+      if (term) {
+        const regex = { $regex: escaped(term), $options: "i" };
+        f.$or = [{ "snapshot.label": regex }, { "snapshot.unitName": regex }];
+      }
       if (g.unitScope) {
         const active = await this.sources.organization.activeIds(g, tx);
         f.unitId = { $in: active.filter((id) => !unit || id.toHexString() === unit) };

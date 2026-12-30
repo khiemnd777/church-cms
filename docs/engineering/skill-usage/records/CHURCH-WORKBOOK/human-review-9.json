@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-WORKBOOK/g6-prayers/human-review/9",
+  "event_type": "evaluation",
+  "task_id": "CHURCH-WORKBOOK",
+  "scope_id": "g6-prayers",
+  "recorded_at": "2026-12-29T09:46:05+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "CHURCH-WORKBOOK/g6-prayers/implementation/16",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "findings": [],
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "output/workbook/g6/regression.log",
+    "output/workbook/g6/prayers-focused.log",
+    "output/workbook/g6/cau-thay/browser-results.json"
+  ]
+}
