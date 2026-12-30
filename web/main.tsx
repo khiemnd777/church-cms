@@ -475,8 +475,7 @@ function App() {
       <ProfileWorkbook
         key={`${owner?.employeeId}:${churchId}`}
         initialUsers={new URLSearchParams(location.search).get("sheet") === "users"}
-        initialFamilies={new URLSearchParams(location.search).get("sheet") === "families"}
-        initialLinkedSheet={new URLSearchParams(location.search).get("sheet")}
+        initialSheet={new URLSearchParams(location.search).get("sheet")}
         onAccounts={() => ownerNavigate("accounts", churchId)}
         onRecentAuth={(request) => {
           setResumeReset(request);

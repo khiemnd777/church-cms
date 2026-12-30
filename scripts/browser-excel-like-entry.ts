@@ -14,6 +14,7 @@ if (process.platform !== "linux" || !process.env.CHURCH_BROWSER_CONTAINER)
   throw new Error("Use the isolated browser container");
 
 const evidence = process.env.CHURCH_EVIDENCE_DIR ?? "output/excel-like-entry";
+const ownerReview = process.env.CHURCH_ENTRY_BUILD !== "standard";
 const tls = await localTls("/tmp/church-entry-tls");
 const conf: Config = {
   cert: tls.cert,
@@ -74,7 +75,8 @@ async function firstLogin(subject: Page, path: string, email: string, temporary:
   await subject.getByLabel("Nhập lại mật khẩu", { exact: true }).fill(password);
   await button(subject, "Lưu mật khẩu").click();
   await subject.getByRole("heading", { name: "Đăng nhập", exact: true }).waitFor();
-  await signIn(subject, path, email, password);
+  await subject.getByLabel("Mật khẩu", { exact: true }).fill(password);
+  await button(subject, "Đăng nhập").click();
   return password;
 }
 
@@ -156,84 +158,101 @@ try {
     owner.temporaryPassword,
   );
   await button(page, "Thêm Hội Thánh").waitFor();
-  check(new URL(page.url()).pathname === "/owner/churches", "owner-zero-opens-management");
+  check(
+    new URL(page.url()).pathname === (ownerReview ? "/owner/churches" : "/owner"),
+    "owner-zero-opens-management",
+  );
 
   const first = await newChurch("Hội Thánh Bình An");
   const second = await newChurch("Hội Thánh Hy Vọng");
-  await writeOwner(
-    `churches/${second.church.id}/status`,
-    { status: "suspended", reason: "Tạm ngưng thử nghiệm" },
-    second.church.version,
-  );
-  await signOut(page);
-  await signIn(page, "/owner/login", owner.email, ownerPassword);
-  await openWorkspace(first, "Hội Thánh Bình An");
-  check(true, "owner-one-active-opens-excel-like-after-login");
-  await capture(page, "owner-excel-like");
+  if (ownerReview) {
+    await writeOwner(
+      `churches/${second.church.id}/status`,
+      { status: "suspended", reason: "Tạm ngưng thử nghiệm" },
+      second.church.version,
+    );
+    await signOut(page);
+    await signIn(page, "/owner/login", owner.email, ownerPassword);
+    await openWorkspace(first, "Hội Thánh Bình An");
+    check(true, "owner-one-active-opens-excel-like-after-login");
+    await capture(page, "owner-excel-like");
 
-  await button(page, "Đổi Hội Thánh").click();
-  await button(page, "Mở Hội Thánh Bình An").waitFor();
-  check((await button(page, "Mở Hội Thánh Hy Vọng").count()) === 0, "picker-excludes-suspended");
-  await page.reload();
-  await button(page, "Mở Hội Thánh Bình An").waitFor();
-  check(
-    new URL(page.url()).searchParams.get("view") === "choose",
-    "explicit-single-chooser-survives-reload",
-  );
-  await writeOwner(
-    `churches/${second.church.id}/status`,
-    { status: "active", reason: "Mở lại thử nghiệm" },
-    second.church.version + 1,
-  );
-  await signOut(page);
-  await signIn(page, "/owner/login", owner.email, ownerPassword);
-  await button(page, "Mở Hội Thánh Hy Vọng").waitFor();
-  check(new URL(page.url()).pathname === "/owner", "owner-many-active-chooses-after-login");
-  await capture(page, "owner-choose-church");
-  await page.getByLabel("Tìm Hội Thánh").fill("Hội Thánh Hy");
-  await button(page, "Tìm").click();
-  await button(page, "Mở Hội Thánh Bình An").waitFor({ state: "hidden" });
-  await button(page, "Mở Hội Thánh Hy Vọng").waitFor();
-  check(new URL(page.url()).pathname === "/owner", "filtered-single-match-does-not-auto-open");
-  await button(page, "Mở Hội Thánh Hy Vọng").click();
-  await openWorkspace(second, "Hội Thánh Hy Vọng");
-  check(true, "owner-selection-opens-right-church");
+    await button(page, "Đổi Hội Thánh").click();
+    await button(page, "Mở Hội Thánh Bình An").waitFor();
+    check((await button(page, "Mở Hội Thánh Hy Vọng").count()) === 0, "picker-excludes-suspended");
+    await page.reload();
+    await button(page, "Mở Hội Thánh Bình An").waitFor();
+    check(
+      new URL(page.url()).searchParams.get("view") === "choose",
+      "explicit-single-chooser-survives-reload",
+    );
+    await writeOwner(
+      `churches/${second.church.id}/status`,
+      { status: "active", reason: "Mở lại thử nghiệm" },
+      second.church.version + 1,
+    );
+    await signOut(page);
+    await signIn(page, "/owner/login", owner.email, ownerPassword);
+    await button(page, "Mở Hội Thánh Hy Vọng").waitFor();
+    check(new URL(page.url()).pathname === "/owner", "owner-many-active-chooses-after-login");
+    await capture(page, "owner-choose-church");
+    await page.getByLabel("Tìm Hội Thánh").fill("Hội Thánh Hy");
+    await button(page, "Tìm").click();
+    await button(page, "Mở Hội Thánh Bình An").waitFor({ state: "hidden" });
+    await button(page, "Mở Hội Thánh Hy Vọng").waitFor();
+    check(new URL(page.url()).pathname === "/owner", "filtered-single-match-does-not-auto-open");
+    await button(page, "Mở Hội Thánh Hy Vọng").click();
+    await openWorkspace(second, "Hội Thánh Hy Vọng");
+    check(true, "owner-selection-opens-right-church");
 
-  // A resumed session returns to its requested workspace with no new church choice.
-  await database.db.collection("sessions").updateMany(
-    {
-      principalId: new ObjectId(owner.employeeId),
-      realm: "owner",
-      kind: "full",
-      revokedAt: { $exists: false },
-    },
-    { $set: { lastActivityAt: new Date(Date.now() - 16 * 60_000) } },
-  );
-  await page.reload();
-  await page.getByRole("heading", { name: "Xác thực lại", exact: true }).waitFor();
-  await page.getByLabel("Mật khẩu", { exact: true }).fill(ownerPassword);
-  await button(page, "Tiếp tục").click();
-  await openWorkspace(second, "Hội Thánh Hy Vọng");
-  check(true, "owner-reauth-returns-to-selected-church");
+    // A resumed session returns to its requested workspace with no new church choice.
+    await database.db.collection("sessions").updateMany(
+      {
+        principalId: new ObjectId(owner.employeeId),
+        realm: "owner",
+        kind: "full",
+        revokedAt: { $exists: false },
+      },
+      { $set: { lastActivityAt: new Date(Date.now() - 16 * 60_000) } },
+    );
+    await page.reload();
+    await page.getByRole("heading", { name: "Xác thực lại", exact: true }).waitFor();
+    await page.getByLabel("Mật khẩu", { exact: true }).fill(ownerPassword);
+    await button(page, "Tiếp tục").click();
+    await openWorkspace(second, "Hội Thánh Hy Vọng");
+    check(true, "owner-reauth-returns-to-selected-church");
 
-  await page.route(
-    (url) =>
-      url.pathname === "/api/v1/owner/churches" && url.searchParams.get("status") === "active",
-    (route) =>
-      route.fulfill({
-        status: 503,
-        json: {
-          error: { code: "DEPENDENCY_UNAVAILABLE", message: "Danh sách tạm thời không khả dụng." },
-        },
-      }),
-    { times: 1 },
-  );
-  await button(page, "Đổi Hội Thánh").click();
-  await page.getByText("Danh sách tạm thời không khả dụng.", { exact: true }).waitFor();
-  await button(page, "Tải lại").click();
-  await button(page, "Mở Hội Thánh Hy Vọng").click();
-  await openWorkspace(second, "Hội Thánh Hy Vọng");
-  check(true, "owner-picker-load-error-can-retry");
+    await page.route(
+      (url) =>
+        url.pathname === "/api/v1/owner/churches" && url.searchParams.get("status") === "active",
+      (route) =>
+        route.fulfill({
+          status: 503,
+          json: {
+            error: {
+              code: "DEPENDENCY_UNAVAILABLE",
+              message: "Danh sách tạm thời không khả dụng.",
+            },
+          },
+        }),
+      { times: 1 },
+    );
+    await button(page, "Đổi Hội Thánh").click();
+    await page.getByText("Danh sách tạm thời không khả dụng.", { exact: true }).waitFor();
+    await button(page, "Tải lại").click();
+    await button(page, "Mở Hội Thánh Hy Vọng").click();
+    await openWorkspace(second, "Hội Thánh Hy Vọng");
+    check(true, "owner-picker-load-error-can-retry");
+  }
+
+  await page.goto(`${conf.origin}/owner/churches/${second.church.id}/members`);
+  await page.getByRole("heading", { name: "Thuộc viên Hội Thánh", exact: true }).waitFor();
+  check(await button(page, "Mở bảng tính").isVisible(), "owner-retains-legacy-management");
+  await page.goto(`${conf.origin}/owner/churches/${second.church.id}/workbook`);
+  await button(page, "Về danh sách thuộc viên").waitFor();
+  await button(page, "Về danh sách thuộc viên").click();
+  await page.getByRole("heading", { name: "Thuộc viên Hội Thánh", exact: true }).waitFor();
+  check(true, "owner-retains-back-to-legacy");
 
   const organization = `churches/${second.church.id}/organization`;
   await writeOwner(`${organization}/settings`, { unitType: "area", defaultAssignmentMode: "auto" });
@@ -248,7 +267,16 @@ try {
     ministry_lead: "Lịch giảng và sinh hoạt",
     member: "Hồ sơ",
   } as const;
-  for (const role of ["secretary", "pastor", "treasurer", "ministry_lead", "member"] as const) {
+  await writeOwner(`churches/${second.church.id}/families`, {
+    name: "Gia đình Hy Vọng",
+    address: null,
+    notes: null,
+    sinceYear: null,
+    areaId: null,
+  });
+  const roles = ["secretary", "pastor", "treasurer", "ministry_lead", "member"] as const;
+  const accounts = [];
+  for (const role of roles) {
     const email = `${role}@example.test`;
     const account = await writeOwner<{ temporaryCredential: { password: string } }>(
       `churches/${second.church.id}/accounts`,
@@ -262,14 +290,21 @@ try {
             : { kind: role === "member" ? "self" : "church" },
       },
     );
+    accounts.push({ role, email, temporary: account.temporaryCredential.password });
+  }
+  await signOut(page);
+  for (const { role, email, temporary } of accounts) {
     const user = await browser.newPage();
     user.setDefaultTimeout(10000);
-    await firstLogin(
-      user,
-      `/${second.church.code}/login`,
-      email,
-      account.temporaryCredential.password,
-    );
+    await user.addInitScript(() => {
+      const observer = new MutationObserver(() => {
+        if (document.querySelector(".app .side"))
+          document.documentElement.dataset.legacyShell = "true";
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    });
+    const base = `/${second.church.code}`;
+    const password = await firstLogin(user, `${base}/login`, email, temporary);
     const expectsPortal = role === "member";
     await user.waitForURL(
       `**/${second.church.code}/${expectsPortal ? "portal" : "workbook"}${role === "treasurer" ? "?sheet=finance" : ""}`,
@@ -280,6 +315,67 @@ try {
       `tenant-${role}-lands-in-authorized-excel-like-area`,
     );
     if (role === "secretary") {
+      check(
+        (await button(user, "Về danh sách thuộc viên").count()) === 0,
+        "tenant-profile-has-no-legacy-back-button",
+      );
+      const compatible = [
+        { path: "/members?type=visitor", selected: "Thân hữu", sheet: "visitor" },
+        { path: "/families", selected: "Gia đình", sheet: "families" },
+        { path: "/care", selected: "Chăm sóc", sheet: "cases" },
+        { path: "/rites?tab=wed", selected: "Hôn phối", sheet: "marriage" },
+      ];
+      for (const { path, selected, sheet } of compatible) {
+        await user.goto(`${conf.origin}${base}${path}`);
+        await user.getByRole("tab", { name: selected, exact: true, selected: true }).waitFor();
+        check(
+          new URL(user.url()).pathname === `${base}/workbook` &&
+            new URL(user.url()).searchParams.get("sheet") === sheet,
+          `legacy-url-opens-excel-sheet-${sheet}`,
+        );
+        check(
+          (await user.locator("[data-legacy-shell]").count()) === 0,
+          `legacy-shell-never-rendered-${sheet}`,
+        );
+      }
+      await user.goBack();
+      await user.getByRole("tab", { name: "Chăm sóc", exact: true, selected: true }).waitFor();
+      check(
+        new URL(user.url()).pathname === `${base}/workbook`,
+        "browser-back-stays-in-excel-like",
+      );
+      await user.goto(`${conf.origin}/h${base}/families`);
+      await user.getByText("Gia đình Hy Vọng", { exact: true }).first().waitFor();
+      check(
+        (await button(user, "Về danh sách gia đình").count()) === 0 &&
+          (await button(user, "Mở gia đình Gia đình Hy Vọng").count()) === 0,
+        "tenant-back-and-family-detail-have-no-legacy-destination",
+      );
+      await capture(user, "tenant-excel-only");
+      await user.goto(`${conf.origin}${base}/attendance`);
+      await user
+        .locator(".ui-action-feedback")
+        .getByText("Mục được yêu cầu trong liên kết chưa có trong Excel-like.", { exact: true })
+        .waitFor();
+      check(
+        new URL(user.url()).pathname === `${base}/workbook`,
+        "deferred-legacy-page-stays-in-excel-like",
+      );
+      await user.goto(`${conf.origin}/owner/churches`);
+      await user.getByRole("heading", { name: "Đăng nhập", exact: true }).waitFor();
+      check(
+        (await user.locator("[data-legacy-shell]").count()) === 0,
+        "church-cookie-cannot-open-owner-management",
+      );
+      await user.goto(`${conf.origin}${base}/workbook`);
+      await user.getByRole("tab", { name: "Thuộc viên", exact: true, selected: true }).waitFor();
+      await signOut(user);
+      await signIn(user, `/h${base}/families`, email, password);
+      await user.getByRole("tab", { name: "Gia đình", exact: true, selected: true }).waitFor();
+      check(
+        new URL(user.url()).pathname === `${base}/workbook`,
+        "legacy-link-preserved-through-login",
+      );
       await user.goto(`${conf.origin}/${first.church.code}/workbook`);
       await user
         .getByRole("heading", { name: "Phiên đăng nhập đã thay đổi", exact: true })
@@ -291,7 +387,40 @@ try {
       await user.goto(`${conf.origin}/${second.church.code}/workbook`);
       await user.getByRole("tab", { name: "Thuộc viên", exact: true, selected: true }).waitFor();
     }
+    if (role === "pastor") {
+      await user.goto(`${conf.origin}${base}/care?careSection=prayers`);
+      await user.getByRole("tab", { name: "Cầu thay", exact: true, selected: true }).waitFor();
+      check(
+        new URL(user.url()).pathname === `${base}/workbook`,
+        "legacy-prayer-url-opens-excel-like",
+      );
+    }
+    if (role === "treasurer") {
+      await user.goto(`${conf.origin}${base}/giving`);
+      await user
+        .getByRole("tab", { name: "Thu và dâng hiến", exact: true, selected: true })
+        .waitFor();
+      check(
+        new URL(user.url()).pathname === `${base}/workbook`,
+        "legacy-finance-url-opens-excel-like",
+      );
+    }
+    if (role === "ministry_lead") {
+      await user.goto(`${conf.origin}${base}/families`);
+      await user.getByRole("tab", { name: tabs[role], exact: true, selected: true }).waitFor();
+      check(
+        (await user.getByRole("tab", { name: "Gia đình", exact: true }).count()) === 0,
+        "legacy-link-falls-back-to-authorized-sheet",
+      );
+    }
     if (role === "member") {
+      await user.goto(`${conf.origin}${base}/members`);
+      await user.getByRole("tab", { name: "Hồ sơ", exact: true, selected: true }).waitFor();
+      check(
+        new URL(user.url()).pathname === `${base}/portal` &&
+          (await user.locator("[data-legacy-shell]").count()) === 0,
+        "member-legacy-url-opens-personal-excel-like",
+      );
       await user.getByRole("tab", { name: "Lễ nghi", exact: true }).click();
       await user.getByRole("tab", { name: "Lễ nghi", exact: true, selected: true }).waitFor();
       await capture(user, "member-excel-like");

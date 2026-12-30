@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-EXCEL-LIKE-ACCESS/giao-dien-theo-phien/human-review/1",
+  "event_type": "evaluation",
+  "task_id": "CHURCH-EXCEL-LIKE-ACCESS",
+  "scope_id": "giao-dien-theo-phien",
+  "recorded_at": "2026-12-30T08:34:29+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "CHURCH-EXCEL-LIKE-ACCESS/giao-dien-theo-phien/implementation/1",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "findings": [],
+  "evidence_refs": [
+    "docs/project-state.md#chuyển-church-cms-sang-phiên-bản-excel-like",
+    "output/excel-like-owner-only-review/browser-results.json",
+    "output/excel-like-owner-only-standard/browser-results.json"
+  ]
+}

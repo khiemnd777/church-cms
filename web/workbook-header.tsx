@@ -21,7 +21,7 @@ export function WorkbookHeader({
 }: {
   title: string;
   backLabel: string;
-  onBack: () => void;
+  onBack?: () => void;
   locked: boolean;
   search: ReactNode;
   workspace?: (locked: boolean) => ReactNode;
@@ -63,13 +63,15 @@ export function WorkbookHeader({
     <header className="profile-workbook-header" ref={feedbackHeader}>
       {workspace?.(locked)}
       <div className="profile-workbook-heading">
-        <IconButton
-          className="workbook-quiet-action"
-          icon="back"
-          label={backLabel}
-          disabled={locked}
-          onClick={onBack}
-        />
+        {onBack && (
+          <IconButton
+            className="workbook-quiet-action"
+            icon="back"
+            label={backLabel}
+            disabled={locked}
+            onClick={onBack}
+          />
+        )}
         <h1 id="profile-workbook-heading" className="workbook-title">
           {title}
         </h1>

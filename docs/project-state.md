@@ -24,11 +24,17 @@
 
 ## Chuyển Church CMS sang phiên bản Excel-like
 
-**Gói 1 · Điểm vào Excel-like đã bàn giao local, chờ Khiêm nghiệm thu.** Owner có đúng một Hội Thánh đang hoạt động vào thẳng Excel-like. Owner có nhiều Hội Thánh đang hoạt động đến màn chọn. Khi chưa có Hội Thánh đang hoạt động, Owner đến màn quản trị. Các tài khoản nghiệp vụ mở mục theo quyền và Tín hữu tới khu vực cá nhân. Bản review chạy trên localhost và đã xác minh tự mở Excel-like của Hội Thánh đang hoạt động trong phiên Owner.
+**Gói 1 · Điểm vào Excel-like đã được Khiêm nghiệm thu local.** Owner có đúng một Hội Thánh đang hoạt động vào thẳng Excel-like. Owner có nhiều Hội Thánh đang hoạt động đến màn chọn. Khi chưa có Hội Thánh đang hoạt động, Owner đến màn quản trị. Các tài khoản nghiệp vụ mở mục theo quyền và Tín hữu tới khu vực cá nhân. Mã có trong `main` qua PR #11. [Biên bản nghiệm thu](engineering/skill-usage/records/CHURCH-EXCEL-LIKE-ENTRY/human-review-1.json).
+
+**Quyết định hiện hành:** Gói 2 gồm các phân khu còn lại và được hoãn. Tài khoản Hội Thánh chỉ sử dụng Excel-like. Giao diện quản trị cũ dành cho Owner của nhà cung cấp để quản lý tổng thể các Hội Thánh. Khiêm đã duyệt áp dụng ranh giới này cho nút quay về, thao tác mở màn cũ và URL trực tiếp. [Định tuyến tài khoản Hội Thánh](../web/church-workspace-route.ts).
+
+**Giới hạn giao diện theo phiên đã được Khiêm nghiệm thu local.** Cả build thường và build review đều mở Excel-like cho tài khoản Hội Thánh. URL cũ có mục tương ứng được chuyển sau xác thực. URL tới mục còn hoãn mở điểm vào theo quyền và hiển thị thông báo. Phiên Owner vẫn mở được màn quản trị cũ và các nút quay về của Owner. Gói 2 giữ hoãn. [Biên bản nghiệm thu](engineering/skill-usage/records/CHURCH-EXCEL-LIKE-ACCESS/human-review-1.json).
+
+Bản review chạy trên HTTPS local lúc bàn giao. Firefox đạt 112 kiểm tra bản review và 70 kiểm tra bản thường. Hồi quy tập trung đạt 75 bài, 0 lỗi. Typecheck, lint, hai bản build và `ui:check` đạt. Đã rà nhãn và ảnh sáng/tối desktop/mobile theo `RETRO-WORKBOOK-002`. Safari và thiết bị thật `NOT_RUN`. [Firefox review](../output/excel-like-owner-only-review/browser-results.json) · [Firefox build thường](../output/excel-like-owner-only-standard/browser-results.json) · [Hồi quy](../output/excel-like-entry/owner-only-integration.log) · [Hồ sơ skill](engineering/skill-usage/records/CHURCH-EXCEL-LIKE-ACCESS/implementation-1.json).
 
 - Firefox đạt 75 kiểm tra, gồm hai luồng Owner, xác thực lại, tải lại khi danh sách lỗi, từ chối sai Hội Thánh, năm vai trò Hội Thánh và bố cục sáng/tối ở 1440, 901, 900 và 390 px. `RETRO-WORKBOOK-002` đã đối chiếu tên hiển thị trong danh sách chọn trên desktop/mobile. [Kết quả Firefox](../output/excel-like-entry/browser-results.json) · [Số đo](../output/excel-like-entry/composition-geometry.json) · [Ảnh màn chọn](../output/excel-like-entry/owner-choose-church-1440-light.png).
 - Bốn tệp hồi quy Owner, Accounts, Tenancy và Excel-like đạt 75 bài, 0 lỗi. Typecheck, lint, `ui:check`, build thường và build review đạt. Lint còn 10 cảnh báo CSS dùng chung đã có. Safari và thiết bị thật `NOT_RUN`. [Hồi quy](../output/excel-like-entry/integration-exact.log) · [Hồ sơ skill](engineering/skill-usage/records/CHURCH-EXCEL-LIKE-ENTRY/implementation-1.json).
-- Chạy `bun run build --mode excel-like-review` để nạp lại chế độ review lên server local. Kiểm Firefox với `bash scripts/browser-check.sh browser-excel-like-entry.ts`. Gói 2 chờ được mở sau nghiệm thu gói 1. Gói 3 phụ thuộc gói 2. [Kế hoạch chuyển phiên bản](project-plan.md#chuyển-church-cms-sang-phiên-bản-excel-like).
+- Chạy `bun run build --mode excel-like-review` để nạp lại chế độ review lên server local. Kiểm Firefox với `bash scripts/browser-check.sh browser-excel-like-entry.ts`. Đặt `CHURCH_ENTRY_BUILD=standard` để kiểm thêm build thường. Các gói sau theo [kế hoạch chuyển phiên bản](project-plan.md#chuyển-church-cms-sang-phiên-bản-excel-like).
 
 ## Bảng tính Church CMS
 
