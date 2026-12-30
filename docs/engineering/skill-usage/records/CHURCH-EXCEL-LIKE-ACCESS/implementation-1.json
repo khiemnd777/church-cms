@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-EXCEL-LIKE-ACCESS/giao-dien-theo-phien/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-EXCEL-LIKE-ACCESS",
+  "scope_id": "giao-dien-theo-phien",
+  "recorded_at": "2026-12-30T07:36:16+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "roadmap",
+    "complexity": "Giới hạn giao diện quản trị theo phiên và chuyển URL tương thích sau đăng nhập.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt triển khai xử lý nút quay về và URL cũ, giới hạn giao diện quản trị cho Owner.",
+    "scope": "Giới hạn giao diện và kiểm chứng local. Gói 2 hoãn."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Nối điều hướng theo phiên, giữ các hành động Owner và kiểm giao diện Excel-like trên Firefox.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp đã dùng khi triển khai."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_FIREFOX",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Các phân khu hoãn chuyển về Excel-like theo quyền kèm thông báo.",
+      "Safari và thiết bị thật NOT_RUN."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho lần giới hạn giao diện."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho lần giới hạn giao diện."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho lần giới hạn giao diện."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho lần giới hạn giao diện."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho lần giới hạn giao diện."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho lần giới hạn giao diện."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho lần giới hạn giao diện."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho lần giới hạn giao diện."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo riêng đã xác minh cho lần giới hạn giao diện."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-state.md#chuyển-church-cms-sang-phiên-bản-excel-like",
+    "output/excel-like-owner-only-standard/browser-results.json",
+    "output/excel-like-owner-only-review/browser-results.json",
+    "output/excel-like-owner-only-standard/composition-geometry.json",
+    "output/excel-like-entry/owner-only-integration.log"
+  ]
+}

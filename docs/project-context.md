@@ -12,6 +12,10 @@ Sheet Cầu thay dùng quyền của Prayers theo Hội Thánh và phạm vi xem
 
 Sheet Tài chính trình bày Quỹ, Thu và dâng hiến, Đề xuất chi, Phiếu chi, Sổ thu chi và Kỳ sổ theo quyền hiện hành. Các lệnh ghi dùng luồng xác nhận của Tài chính. Ô VNĐ dùng chung `CurrencyField` và gửi chuỗi nguyên đồng. [G7 · Tài chính](tasks/CHURCH-WORKBOOK.md#g7--tài-chính).
 
+## Ranh giới giao diện Excel-like
+
+Theo quyết định của Khiêm, tài khoản Hội Thánh, gồm tài khoản nghiệp vụ và Tín hữu, làm việc trong phiên bản Excel-like theo quyền của mình. Giao diện quản trị hiện tại dành riêng cho phiên Owner của nhà cung cấp để quản lý tổng thể các Hội Thánh. Ranh giới này áp dụng cả điều hướng, nút quay về và liên kết trực tiếp. Quyền trên dữ liệu và phạm vi Hội Thánh do backend kiểm tra theo chính sách hiện hành. [Kế hoạch chuyển phiên bản](project-plan.md#chuyển-church-cms-sang-phiên-bản-excel-like).
+
 ## P7.3 — Cấp duyệt theo hạn mức
 
 Finance giữ quy tắc hạn mức có phiên bản. Đề xuất theo hạn mức giữ cấp duyệt đã áp lúc gửi. Quyền theo đề xuất kiểm vai trò hiện hành trước khi đọc, tải ảnh hoặc xử lý quyết định. Đề xuất cũ và cấu hình tắt dùng quy tắc P5. [C73 và hợp đồng](tasks/CHURCH-P7.3.md).

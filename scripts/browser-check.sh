@@ -10,9 +10,15 @@ trap cleanup EXIT
 build_dir="$project_root/dist"
 default_evidence="output/p1.3"
 if [[ "$browser_script" == "browser-excel-like-entry.ts" ]]; then
-  build_dir="$project_root/output/excel-like-review-dist"
   default_evidence="output/excel-like-entry"
-  bun run build --mode excel-like-review --outDir "$build_dir"
+  if [[ "${CHURCH_ENTRY_BUILD:-review}" == "standard" ]]; then
+    build_dir="$project_root/output/excel-like-standard-dist"
+    default_evidence="output/excel-like-entry-standard"
+    bun run build --outDir "$build_dir"
+  else
+    build_dir="$project_root/output/excel-like-review-dist"
+    bun run build --mode excel-like-review --outDir "$build_dir"
+  fi
 else
   bun run build
 fi
@@ -24,7 +30,7 @@ if [[ "$(uname -s)" == "Linux" ]]; then
   # Compose publishes Mongo/Redis on host loopback; Docker Desktop supplies this alias on macOS.
   set -- --network host --add-host host.docker.internal:127.0.0.1
 fi
-docker run "$@" --name "$container_name" --init --shm-size=512m -e CHURCH_BROWSER_CONTAINER=1 -e "CHURCH_EVIDENCE_DIR=${CHURCH_EVIDENCE_DIR:-$default_evidence}" \
+docker run "$@" --name "$container_name" --init --shm-size=512m -e CHURCH_BROWSER_CONTAINER=1 -e "CHURCH_ENTRY_BUILD=${CHURCH_ENTRY_BUILD:-review}" -e "CHURCH_EVIDENCE_DIR=${CHURCH_EVIDENCE_DIR:-$default_evidence}" \
  --mount "type=bind,source=$project_root/api,target=/work/api,readonly" \
  --mount "type=bind,source=$project_root/scripts,target=/work/scripts,readonly" \
  --mount "type=bind,source=$project_root/node_modules,target=/work/node_modules,readonly" \

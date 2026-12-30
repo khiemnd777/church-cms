@@ -92,15 +92,15 @@ interface Props {
   onPending: (intent: TenantIntent | null) => void;
   onAuthError: (error: unknown) => void;
   workspace?: (churchName: string | undefined, locked: boolean) => ReactNode;
-  onBack: () => void;
-  onMember: (id: string) => void;
-  onFamily: (id?: string) => void;
-  initialFamilies?: boolean;
-  initialLinkedSheet?: string | null;
+  onBack?: () => void;
+  onMember?: (id: string) => void;
+  onFamily?: (id?: string) => void;
+  initialSheet?: string | null;
+  initialProfileSearch?: string | null;
   initialFinanceSheet?: string | null;
   onFinance?: (sheet: string) => void;
-  onWorship: () => void;
-  onPrayers: () => void;
+  onWorship?: () => void;
+  onPrayers?: () => void;
   initialUsers?: boolean;
   onAccounts?: () => void;
   onRecentAuth?: (request: ResumeReset) => void;
@@ -199,8 +199,8 @@ export function ProfileWorkbook({
   onBack,
   onMember,
   onFamily,
-  initialFamilies,
-  initialLinkedSheet,
+  initialSheet,
+  initialProfileSearch,
   initialFinanceSheet,
   onFinance,
   onWorship,
@@ -220,11 +220,14 @@ export function ProfileWorkbook({
   const [loadError, setLoadError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [sheet, setSheet] = useState<ProfileSheet>("believer");
+  const [sheet, setSheet] = useState<ProfileSheet>(
+    initialSheet === "visitor" ? "visitor" : "believer",
+  );
   const [operational, setOperational] = useState<WorkbookTable | null>(
     () =>
       workbookTables.find((table) => pending?.path.startsWith(`${base}/workbook/${table}`)) ??
-      (initialFamilies ? "families" : null),
+      workbookTables.find((table) => table === initialSheet) ??
+      null,
   );
   const accountPath = `${base}/account-workbook`;
   const [linkedSheet, setLinkedSheet] = useState<LinkedSheet | null>(() => {
@@ -233,7 +236,7 @@ export function ProfileWorkbook({
     if (pending?.path.startsWith(`${base}/programs/`)) return "programs";
     if (pending?.path.startsWith(`${base}/scheduling/`)) return "schedule";
     if (realm === "church" && pending?.path.startsWith(`${base}/finance/`)) return "finance";
-    return linkedSheets.find((sheet) => sheet === initialLinkedSheet) ?? null;
+    return linkedSheets.find((sheet) => sheet === initialSheet) ?? null;
   });
   const [linkedFilter, setLinkedFilter] = useState<{
     id?: string;
@@ -276,7 +279,10 @@ export function ProfileWorkbook({
     prayers?: PrayerWorkbookPage;
   }>(null);
   const [searchError, setSearchError] = useState("");
-  const [sheetFilter, setSheetFilter] = useState<{ query: string; label: string } | null>(null);
+  const [sheetFilter, setSheetFilter] = useState<{ query: string; label: string } | null>(() => {
+    const query = initialProfileSearch?.trim().slice(0, 100);
+    return query ? { query, label: query } : null;
+  });
   const [draft, setDraft] = useState<Draft | null>(null);
   const cellIssues = useWorkbookCellIssues<ProfileDraftCell>();
   const operationalCellIssues = useWorkbookCellIssues<SheetValue>();
@@ -413,12 +419,13 @@ export function ProfileWorkbook({
               ? (firstLinkedSheet ?? null)
               : null,
         );
-        if (!hasMembers && first)
-          setOperational((selected) =>
-            selected && r.data.capabilities.includes(`${workbookPermission(selected)}:read`)
-              ? selected
-              : first,
-          );
+        setOperational((selected) =>
+          selected && r.data.capabilities.includes(`${workbookPermission(selected)}:read`)
+            ? selected
+            : hasMembers
+              ? null
+              : (first ?? null),
+        );
         if (!hasMembers && !first && hasAccounts) setUsers(true);
         if (!hasMembers && !first && !hasAccounts && !firstLinkedSheet)
           setContextError("Bạn không có quyền xem các bảng Hội Thánh.");
@@ -924,13 +931,15 @@ export function ProfileWorkbook({
             onClick={() => begin(row)}
           />
         )}
-        <IconButton
-          className="workbook-quiet-action"
-          label={`Mở hồ sơ ${row.fullName}`}
-          icon="file"
-          disabled={navigationLocked}
-          onClick={() => onMember(row.id)}
-        />
+        {onMember && (
+          <IconButton
+            className="workbook-quiet-action"
+            label={`Mở hồ sơ ${row.fullName}`}
+            icon="file"
+            disabled={navigationLocked}
+            onClick={() => onMember(row.id)}
+          />
+        )}
       </div>
     );
   }
@@ -1215,7 +1224,7 @@ export function ProfileWorkbook({
           }
           onBack={
             financeSheetOpen
-              ? () => onFinance?.(initialFinanceSheet ?? "")
+              ? onFinance && (() => onFinance(initialFinanceSheet ?? ""))
               : prayerSheetOpen
                 ? onPrayers
                 : onWorship

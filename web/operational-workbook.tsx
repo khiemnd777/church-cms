@@ -124,8 +124,8 @@ export function OperationalWorkbook({
   pending: TenantIntent | null;
   onPending: (intent: TenantIntent | null) => void;
   onAuthError: (error: unknown) => void;
-  onBack: () => void;
-  onOpenFamily: (id?: string) => void;
+  onBack?: () => void;
+  onOpenFamily?: (id?: string) => void;
   search: (disabled: boolean) => ReactNode;
   workspace?: (locked: boolean) => ReactNode;
   searchResults: ReactNode;
@@ -562,12 +562,14 @@ export function OperationalWorkbook({
               onClick={() => begin(row)}
             />
           )}
-          <IconButton
-            icon="file"
-            label={`Mở gia đình ${row.label}`}
-            disabled={navigationLocked}
-            onClick={() => onOpenFamily(row.id)}
-          />
+          {onOpenFamily && (
+            <IconButton
+              icon="file"
+              label={`Mở gia đình ${row.label}`}
+              disabled={navigationLocked}
+              onClick={() => onOpenFamily(row.id)}
+            />
+          )}
         </div>
       );
     return row && table !== "suggestions" && canWrite ? (
@@ -594,7 +596,7 @@ export function OperationalWorkbook({
         workspace={workspace}
         title={label}
         backLabel={family ? "Về danh sách gia đình" : "Về danh sách thuộc viên"}
-        onBack={family ? () => onOpenFamily() : onBack}
+        onBack={family ? onOpenFamily && (() => onOpenFamily()) : onBack}
         locked={navigationLocked}
         search={search(navigationLocked)}
         actions={{

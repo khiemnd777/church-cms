@@ -36,15 +36,18 @@ Khiêm ghi nhận bảy phân hệ sau để làm sau. Phạm vi từng phân h�
 
 ## Chuyển Church CMS sang phiên bản Excel-like
 
-Kiểu bàn giao **Theo roadmap**, nối tiếp sau G7. Khiêm duyệt gói 1 và quy tắc Owner có đúng một Hội Thánh đang hoạt động thì mở thẳng Excel-like, có nhiều thì chọn. Nếu chưa có Hội Thánh đang hoạt động, Owner đến màn quản trị. Tài khoản nghiệp vụ vào đúng Hội Thánh theo phiên và quyền. Tín hữu vào khu vực cá nhân.
+Kiểu bàn giao **Theo roadmap**, nối tiếp sau G7. Khiêm đã nghiệm thu gói 1 trên bản review local. Owner có đúng một Hội Thánh đang hoạt động thì mở thẳng Excel-like, có nhiều thì chọn. Nếu chưa có Hội Thánh đang hoạt động, Owner đến màn quản trị. Tài khoản nghiệp vụ vào đúng Hội Thánh theo phiên và quyền. Tín hữu vào khu vực cá nhân.
+
+**Ranh giới đã chốt:** Tài khoản Hội Thánh sử dụng Excel-like. Giao diện hiện tại dành riêng cho Owner của nhà cung cấp để quản lý tổng thể các Hội Thánh. Tiêu chí chuyển giao diện bao gồm menu, nút quay về, liên kết trực tiếp và điều hướng sau xác thực. Các phân khu còn hoãn chỉ được mở cho tài khoản Hội Thánh khi đã có luồng được duyệt trong Excel-like.
 
 | Gói | Kết quả nghiệm thu | Phụ thuộc |
 |---|---|---|
-| 1 · Điểm vào Excel-like | Kiểm luồng đăng nhập, chọn hoặc đổi Hội Thánh, phân quyền theo phiên và đăng xuất trên bản review local. | Đã được Khiêm cho triển khai. |
-| 2 · Đủ luồng để thay thế | Nối bảy nhóm nghiệp vụ còn thiếu và các thao tác mở chi tiết, lưu, quay về đúng mục. | Khiêm nghiệm thu gói 1 và mở gói 2. |
-| 3 · Chuyển mặc định | Kiểm điều hướng mặc định, liên kết cũ và hồi quy các vai trò trước khi quyết định phát hành. | Khiêm nghiệm thu gói 2 và mở gói 3. |
+| 1 · Điểm vào Excel-like | Kiểm luồng đăng nhập, chọn hoặc đổi Hội Thánh, phân quyền theo phiên và đăng xuất trên bản review local. | Đã nghiệm thu local. |
+| Giới hạn giao diện theo phiên | Tài khoản Hội Thánh vào Excel-like trong cả hai chế độ build. URL cũ mở mục tương ứng hoặc điểm vào theo quyền. Các nút mở màn quản trị cũ chỉ có trong phiên Owner. | Đã được Khiêm nghiệm thu local. Gói 2 giữ hoãn. |
+| 2 · Các phân khu còn lại | Nối các phân khu trong backlog và thao tác mở chi tiết, lưu, quay về đúng mục theo phạm vi sẽ duyệt. | Hoãn theo quyết định của Khiêm. |
+| 3 · Chuyển mặc định | Kiểm điều hướng mặc định, liên kết cũ và hồi quy các vai trò trước khi quyết định phát hành. | Chờ Khiêm chốt phạm vi và thứ tự sau quyết định hoãn gói 2. |
 
-Luồng gói 1 chạy bằng bản build `--mode excel-like-review`. Xem trạng thái và bằng chứng tại [trạng thái dự án](project-state.md#chuyển-church-cms-sang-phiên-bản-excel-like).
+Luồng chọn Hội Thánh tự động cho Owner của gói 1 chạy trong bản build `--mode excel-like-review`. Ranh giới giao diện tài khoản Hội Thánh áp dụng cả build thường và build review. Xem trạng thái và bằng chứng tại [trạng thái dự án](project-state.md#chuyển-church-cms-sang-phiên-bản-excel-like).
 
 ## Backlog cải tiến UI
 
