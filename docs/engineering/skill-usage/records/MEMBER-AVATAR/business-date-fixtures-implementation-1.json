@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "event_id": "MEMBER-AVATAR/pr-15-business-date-fixtures/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "MEMBER-AVATAR",
+  "scope_id": "pr-15-business-date-fixtures",
+  "recorded_at": "2026-12-31T23:24:51+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "complexity": "Ổn định fixture ngày nghiệp vụ ở ba file kiểm thử hiện có.",
+    "ui": false
+  },
+  "authority": {
+    "approval": "Khiêm duyệt sửa fixture trong ba file lỗi và cập nhật PR #15.",
+    "scope": "Kiểm hồi quy ngày nghiệp vụ và theo dõi CI đến hết. Chưa merge, chưa deploy."
+  },
+  "skills": [
+    {
+      "skill_id": "incremental-implementation",
+      "contribution_summary": "Dùng ngày nghiệp vụ trong ba bộ fixture, giữ assertion và kiểm 39 ca tại mốc giao năm.",
+      "contribution_percent_estimate": 65,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/incremental-implementation/SKILL.md",
+        "version": null,
+        "sha256": "4663b276ac0d2f38be6f14a23d792783a255efe714710726af21c0f52c873359",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc và áp dụng."
+      }
+    },
+    {
+      "skill_id": "git-workflow",
+      "contribution_summary": "Rà phạm vi commit fixture và cập nhật nhánh hiện hành của PR #15.",
+      "contribution_percent_estimate": 35,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "host_skill",
+        "path": "skills/git-workflow/SKILL.md",
+        "version": null,
+        "sha256": "fae3c6e8c1994066b751a2405c0278e979e0589048d4ced3ae43b324fe9c4f87",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc và áp dụng."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_BUSINESS_DATE_BOUNDARY",
+    "human_acceptance": "NOT_APPLICABLE",
+    "limitations": [
+      "Kết quả CI của commit fixture được xác minh trên GitHub theo SHA."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    }
+  },
+  "evidence_refs": [
+    "docs/retro/known-ci-failure-before-push.md",
+    "output/member-avatar-start/ci-baseline-local.log",
+    "output/member-avatar-fixture-ci/year-boundary.log",
+    "output/member-avatar-fixture-ci/calendar-cases.log",
+    "output/member-avatar-fixture-ci/checks.log"
+  ]
+}

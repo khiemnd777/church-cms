@@ -7,6 +7,7 @@ import type { FinancePeriod } from "../../api/finance/transactions-model";
 import { Identity } from "../../api/identity/service";
 import { Database, initialize } from "../../api/infrastructure/database";
 import { RateLimit } from "../../api/infrastructure/rate-limit";
+import { businessDay, monthPeriod } from "../../api/members/dates";
 import {
   localOnly,
   SyntheticClient,
@@ -22,7 +23,6 @@ const conf = {
   csrfKey: crypto.randomUUID() + crypto.randomUUID(),
 };
 localOnly(conf);
-const offset = 0;
 const db = new Database(conf),
   rate = new RateLimit(conf.redisUrl, conf.csrfKey),
   logs: object[] = [];
@@ -48,7 +48,7 @@ beforeAll(async () => {
   await db.client.connect();
   await initialize(db.db);
   await rate.connect();
-  const identity = new Identity(db, rate, conf, () => new Date(Date.now() + offset));
+  const identity = new Identity(db, rate, conf);
   await identity.initialize();
   app = createApp(identity, conf, { log: (r) => logs.push(r) });
   owner = client("owner");
@@ -89,19 +89,7 @@ afterAll(async () => {
   await db.client.close();
   if (rate.client.isOpen) rate.client.destroy();
 });
-const month = (n = 0) => {
-  const d = new Date();
-  d.setUTCDate(1);
-  d.setUTCMonth(d.getUTCMonth() + n);
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  })
-    .format(d)
-    .slice(0, 7);
-};
+const month = (n = 0) => monthPeriod(businessDay(), n);
 async function closing(
   root: string,
   who: SyntheticClient,
