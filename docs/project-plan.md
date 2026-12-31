@@ -51,6 +51,28 @@ Luồng chọn Hội Thánh tự động cho Owner của gói 1 chạy trong b�
 
 ## Backlog cải tiến UI
 
+### DataGrid · Gói 1 — Hiển thị và sửa ô ở 500 hàng
+
+**Khiêm đã duyệt kế hoạch.** Kiểu bàn giao **Một lần**, ngoài roadmap. Chỉ gắn bảng từ 901 px hoặc danh sách từ 900 px trở xuống. Giữ bản nháp và vị trí trường đang sửa khi chuyển giao diện. Cô lập cập nhật ký tự ở editor, giữ thao tác bàn phím, ghim cột và luồng lưu hiện tại.
+
+Đo Thuộc viên ở 500 hàng tổng hợp đã tải qua **Xem thêm**. Mục tiêu trung vị **≤ 80 ms** từ sự kiện gõ đến sau hai frame. Khi gõ, hàng khác không cập nhật. Thử chuyển 900/901 px cả hai chiều, không ghi khi chuyển, giữ dữ liệu và chỉ ghi một lần khi lưu hợp lệ. Kiểm RETRO-WORKBOOK-001 với khung, vùng nhập và ô lỗi, cùng RETRO-WORKBOOK-002 với cột và nhãn. [Điều tra và baseline](performance/CUSTOM_DATAGRID_PERFORMANCE_AUDIT.md) · [Trạng thái](project-state.md#điều-tra-hiệu-năng-datagrid).
+
+### DataGrid · Gói 2 — Giữ hàng đã tải khi lưu ô
+
+Kiểu bàn giao **Một lần**, ngoài roadmap. Theo ủy quyền của Khiêm, triển khai riêng **DG-04** sau khi xác minh gói 1 vẫn đưa 500 hàng về 25. Sau khi API xác nhận lưu, giữ các trang đã tải, cursor, vị trí cuộn và ô chọn khi thay đổi một trường không ảnh hưởng đến sắp xếp hoặc bộ lọc. Phạm vi gồm **Điện thoại**, **Giới tính** trong hồ sơ và **Địa chỉ**, **Ghi chú** trong Gia đình. Đối soát lại danh sách khi thay đổi có thể ảnh hưởng tập hàng hoặc khi chưa xác nhận được hàng và phiên bản. Giữ kiểm tra `If-Match`, chống ghi lặp và quyền đọc.
+
+Dùng dữ liệu tổng hợp local để đối chiếu số hàng, vị trí cuộn, ô chọn, cursor, loại và số yêu cầu, thời gian từ Enter đến kết quả hiển thị ở 500 hàng. Kiểm hồi quy bàn phím, bản nháp, ghim và các trường hợp tải thêm đồng thời, `412`, mất phản hồi, đổi sắp xếp/lọc, mất quyền và chênh phiên bản. **DG-03** chỉ đo gắn bảng và thay đổi độ rộng ở 500 hàng. [Biên bản gói 2](tasks/CHURCH-WORKBOOK.md#datagrid--kiểm-chứng-gói-2--dg-04).
+
+### DataGrid · Sort ưu tiên vùng đọc
+
+Khiêm duyệt hiện vùng đang đọc trước, tải đệm theo hướng cuộn và đo qua các nguồn Workbook. Kiểu bàn giao **Một lần**, ngoài roadmap. Với bảng nối trang, API sort trên toàn bộ tập theo quyền, chốt số hàng đã nạp và cursor trong một snapshot, rồi gửi vùng nhìn và hàng ghim trước. Client giữ bảng cũ đến khi vùng ưu tiên có dữ liệu, dựng hàng quanh vùng nhìn và chỉ mở **Xem thêm** khi nhận đủ tập mới. Lịch xử lý từng khoảng thời gian theo truy vấn và cursor riêng. Tài chính dùng cùng trạng thái chờ với từng trang **Trước/Tiếp**. Tiết mục Chương trình ban sort toàn bộ danh sách đã có ở client.
+
+Kiểm ở 500 hàng bằng dữ liệu tổng hợp, từ lúc thấy vùng mới đến đủ 500 hàng, vị trí cuộn, số hàng dựng thật, cursor tiếp theo và hồi quy lưu ô. So đối chứng cùng kết quả khi giữ lại toàn bộ phản hồi trước khi truyền. Đối soát phạm vi theo `RETRO-ENGINEERING-001` và kiểm focus, ghim, nhãn theo `RETRO-WORKBOOK-001` và `RETRO-WORKBOOK-002`. [Kết quả](tasks/CHURCH-WORKBOOK.md#datagrid--sort-ưu-tiên-vùng-đọc).
+
+### DataGrid · Canvas 2D dùng chung
+
+Khiêm duyệt triển khai Canvas 2D cho Workbook desktop. Gói Một lần, ngoài roadmap. Giữ điều khiển HTML, ngữ nghĩa lưới và chữ dự phòng, các luồng keyboard, ghim, bản nháp, lưu hiện hành và sort 500 → 525 hàng. Mobile dùng thẻ HTML theo vùng nhìn và khối đệm dựa trên chiều cao. Đối chiếu trước và sau ở 500 và 2.000 hàng trên Edge với dữ liệu tổng hợp, rồi mở phiên Owner 500 hàng để nghiệm thu. [Kết quả](tasks/CHURCH-WORKBOOK.md#datagrid--canvas-2d-dùng-chung).
+
 <a id="ui-feedback-01"></a>
 
 ### UI-FEEDBACK-01 — Popup kết quả thao tác

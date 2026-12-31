@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-RETRO/fix-scope-and-reuse/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-RETRO",
+  "scope_id": "fix-scope-and-reuse",
+  "recorded_at": "2026-12-30T19:03:24+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "complexity": "Ghi một bài học có bằng chứng, đưa vào chính sách kỹ thuật và cập nhật tra cứu.",
+    "ui": false
+  },
+  "authority": {
+    "approval": "Khiêm trực tiếp duyệt ghi retro, cập nhật mục lục và đưa quy tắc vào code policy.",
+    "scope": "Tài liệu retro, tra cứu và chính sách kỹ thuật. Gói 2 và luồng sắp xếp chưa thuộc quyền sửa."
+  },
+  "skills": [
+    {
+      "skill_id": "retro",
+      "contribution_summary": "Đối chiếu điều tra và mã DG-04, ghi nguyên nhân, biện pháp phòng ngừa và phép kiểm, cập nhật mục lục và liên kết chính sách.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/retro/SKILL.md",
+        "version": null,
+        "sha256": "baeee658343c0737e31be95b5b027e794c8a5e5f9596c4d42a1453d4fcc99da4",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc trong lượt retro."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_STRUCTURAL_CHECKS_AND_SOURCE_REVIEW",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Phạm vi kiểm chứng là tài liệu. Lần áp dụng trong một bản sửa sau sẽ có bằng chứng riêng."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo độc lập đã xác minh cho lượt ghi retro."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo độc lập đã xác minh cho lượt ghi retro."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo độc lập đã xác minh cho lượt ghi retro."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo độc lập đã xác minh cho lượt ghi retro."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo độc lập đã xác minh cho lượt ghi retro."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo độc lập đã xác minh cho lượt ghi retro."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo độc lập đã xác minh cho lượt ghi retro."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo độc lập đã xác minh cho lượt ghi retro."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có phép đo độc lập đã xác minh cho lượt ghi retro."
+    }
+  },
+  "evidence_refs": [
+    "AGENTS.md",
+    "docs/team-policy.md#rà-phạm-vi-và-chọn-chỗ-dùng-chung-trước-khi-sửa",
+    "docs/retro/README.md",
+    "docs/retro/fix-scope-and-reuse.md",
+    "docs/project-state.md#retro-repo-local",
+    "docs/tasks/CHURCH-WORKBOOK.md#datagrid--kiểm-chứng-gói-2--dg-04",
+    "web/workbook-row-confirmation.ts"
+  ]
+}

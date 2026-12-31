@@ -43,6 +43,16 @@ Tên bảng đang mở, tiêu đề cột dữ liệu, tên tab và nút chính 
 
 Bảng tính dùng bố cục toàn chiều rộng, ô tìm trong header, tiêu đề cột dữ liệu kiêm nút sắp xếp và tab chữ dưới bảng. Trên desktop, cột thao tác dòng đứng đầu và luôn ghim ở mép trái. Cấu hình số cột ghim đếm riêng cột dữ liệu kế bên. Nút **Nhập** và **Xuất** có icon tải lên và tải xuống cạnh nhãn chữ. Mobile hiển thị danh sách dọc có đường phân cách và editor ngay tại dòng. Dùng token và thành phần chung, kiểm bố cục desktop/mobile, light/dark, bàn phím và các thao tác với dòng/cột. [Bản sửa G1-r2](tasks/CHURCH-WORKBOOK.md#g1-r2--thiết-kế-lại-giao-diện).
 
+### Sắp xếp ưu tiên vùng đọc
+
+Đổi thứ tự đi qua cơ chế Workbook dùng chung. Các nguồn nối trang chuyển giao toàn bộ tập đã nạp qua các phần có vị trí hàng và chốt cursor khi hoàn tất. Giao diện giữ hàng, khung và focus đến khi vùng ưu tiên sẵn sàng. Vùng đệm dựa trên chiều cao đang thấy, hướng và tốc độ cuộn. Nếu cuộn tới hàng chưa nhận, vị trí đó giữ chỗ. Sau khi nhận đủ, **Xem thêm** dùng cursor mới.
+
+Bảng chuyển từng trang giữ dữ liệu đang xem trong lúc chờ trang mới. Danh sách đã có toàn bộ dữ liệu với bộ so sánh được xác định theo nghiệp vụ có thể sắp xếp ở client. Nếu quyền bị thu hồi hoặc phạm vi phiên thay đổi, hủy lượt đọc của phạm vi cũ. Đọc lại sau khi lưu vẫn theo hợp đồng lưu hiện hành của từng nghiệp vụ. [Phạm vi đã duyệt](project-plan.md#datagrid--sort-ưu-tiên-vùng-đọc).
+
+### Canvas và HTML trong Workbook
+
+Desktop vẽ chữ đọc trên Canvas 2D trong vùng nhìn, dùng kích thước và kiểu chữ từ lưới HTML. Tiêu đề, hàng và cột ghim, nút, khung sửa và ngữ nghĩa ô vẫn dùng HTML. Mỗi hàng đang dựng có vị trí logic để điều hướng và đọc đúng tổng số hàng. Khi Canvas mất ngữ cảnh hoặc bật tương phản cao, lưới hiển thị chữ bằng HTML. Trên mobile, thẻ HTML giữ chiều cao đã đo, và khối đệm tổng hợp thay cho từng hàng ngoài vùng đọc. [Chính sách dùng chung](team-policy.md#hiển-thị-vùng-đọc-trong-workbook).
+
 ## Component và contracts
 
 Tất cả caller nhập từ `web/ui/components`; biểu tượng từ cùng export `Icon`. Bộ chung không gọi API, không giữ churchId/owner grants, không xử lý CAS/F22 hoặc tạo số liệu.

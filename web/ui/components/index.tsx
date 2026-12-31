@@ -372,10 +372,18 @@ export function TableFrame({ children, label }: { children: ReactNode; label: st
     </section>
   );
 }
-export function PaginationControl({ loading, onMore }: { loading: boolean; onMore: () => void }) {
+export function PaginationControl({
+  loading,
+  disabled,
+  onMore,
+}: {
+  loading: boolean;
+  disabled?: boolean;
+  onMore: () => void;
+}) {
   return (
     <div className="ui-pagination">
-      <Button disabled={loading} onClick={onMore}>
+      <Button disabled={loading || disabled} onClick={onMore}>
         {loading ? "Đang tải…" : "Xem thêm"}
       </Button>
     </div>

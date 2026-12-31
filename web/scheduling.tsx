@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { businessDay, shiftDay, validDay } from "../api/members/dates";
+import type { WorkbookWindowArea } from "../api/workbook/window-contract";
 import { scheduleColumns, scheduleFileColumns } from "../api/workbook/worship-columns";
 import type { ChurchRef } from "./access-context";
 import { ApiError } from "./api";
@@ -44,9 +45,16 @@ import {
   TextInput,
   Toolbar,
 } from "./ui/components";
-import { WorkbookCellText } from "./ui/components/workbook-cell-text";
-import { useWorkbookLayout, WorkbookSheetGrid } from "./workbook-sheet-grid";
+import { useWorkbookLayout, WorkbookSheetGrid, workbookTextCell } from "./workbook-sheet-grid";
+import {
+  readWorkbookSort,
+  useWorkbookSort,
+  type WorkbookOrder,
+  workbookSortAccessLost,
+  workbookSortQuery,
+} from "./workbook-sort";
 import { WorkbookTransfer } from "./workbook-transfer";
+import { workbookWindowArea } from "./workbook-viewport";
 import { type WorshipSheet, type WorshipWorkbookFrame, worshipLabels } from "./worship-workbook";
 import "./scheduling.css";
 type Props = {
@@ -171,7 +179,7 @@ function ScheduleReader(props: Props & { id: string; onBack: () => void }) {
 
 function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
   const workbook = props.workbook;
-  const layout = useWorkbookLayout(scheduleColumns, "startAt");
+  const layout = useWorkbookLayout(scheduleColumns, "startAt", undefined, applySort);
   const [section, setSection] = useState<"six" | "week">("six");
   const [unit, setUnit] = useState("");
   const [units, setUnits] = useState<ProgramUnits | null>(null);
@@ -224,6 +232,23 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
     sequence = useRef(0);
   const term = workbook?.selected?.q,
     selectionId = workbook?.selected?.id;
+  const sortRoot = useRef<HTMLDivElement>(null);
+  const sorting = useWorkbookSort<SchedulePage>(
+    JSON.stringify([
+      prefix,
+      from,
+      week,
+      scope,
+      state,
+      reload,
+      term,
+      selectionId,
+      unit,
+      section,
+      principal,
+      !!workbook,
+    ]),
+  );
   const sort = workbook ? layout.view.sort : "",
     direction = workbook ? layout.view.direction : "";
   const sixKey = [from, scope, state, reload, term, selectionId, sort, direction, unit].join("|");
@@ -252,7 +277,80 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
   const sixParams = interval(from, shiftDay(from, 35), true),
     weekParams = interval(week, shiftDay(week, 6));
   const exportQuery = section === "six" ? sixParams.toString() : weekParams.toString();
+  function applySort(
+    choice: { sort: string; direction?: WorkbookOrder["direction"] },
+    area?: WorkbookWindowArea,
+  ) {
+    if (!workbook || busy || edit || row || transfer) return;
+    const order = choice.direction
+      ? { sort: choice.sort, direction: choice.direction }
+      : sorting.next(layout.view, choice.sort);
+    const viewport = area ?? workbookWindowArea(sortRoot.current);
+    const active = section === "six" ? page : weekly;
+    const passive = section === "six" ? weekly : page;
+    const activeQuery = section === "six" ? sixParams : weekParams;
+    const passiveQuery = section === "six" ? weekParams : sixParams;
+    const verifyAccess = (result: { principalKey?: string }) => {
+      if (!principal || result.principalKey !== principal)
+        throw new ApiError("FORBIDDEN", "Quyền xem lịch đã thay đổi.");
+    };
+    function path(params: URLSearchParams) {
+      return `${prefix}/occurrences?${workbookSortQuery(params.toString(), order)}`;
+    }
+    let other: SchedulePage;
+    sorting.start(
+      order,
+      async (signal, report) => {
+        const activeRead = active?.items.length
+          ? readWorkbookSort<SchedulePage>(
+              props.realm,
+              path(activeQuery),
+              active.items.length,
+              viewport,
+              report,
+              { signal },
+              verifyAccess,
+            )
+          : tenantRequest<SchedulePage>(props.realm, path(activeQuery), { signal }).then(
+              ({ data }) => data,
+            );
+        const passiveRead = passive?.items.length
+          ? readWorkbookSort<SchedulePage>(
+              props.realm,
+              path(passiveQuery),
+              passive.items.length,
+              undefined,
+              () => undefined,
+              { signal },
+              verifyAccess,
+            )
+          : tenantRequest<SchedulePage>(props.realm, path(passiveQuery), { signal }).then(
+              ({ data }) => data,
+            );
+        const [result, second] = await Promise.all([activeRead, passiveRead]);
+        verifyAccess(result);
+        verifyAccess(second);
+        other = second;
+        return result;
+      },
+      (updated, next) => {
+        setPage(section === "six" ? updated : other);
+        setWeekly(section === "six" ? other : updated);
+        setSixOffset(null);
+        setWeekOffset(null);
+        layout.setOrder(next);
+      },
+      (error) => {
+        if (workbookSortAccessLost(error)) {
+          setPage(null);
+          setWeekly(null);
+        }
+        mutation.fail(error);
+      },
+    );
+  }
   useEffect(() => {
+    if (workbook && !cursor && !weekCursor && sorting.consume(layout.view)) return;
     const a = new AbortController(),
       seq = ++sequence.current;
     setLoading(true);
@@ -507,8 +605,10 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
     setEdit(newSchedule());
     setPreview(null);
   }
-  const workbookBusy = busy || !!edit || !!row || !!transfer;
-  const rows = (current?.items ?? []).map((item) => {
+  const sortLocked = busy || !!edit || !!row || !!transfer;
+  const workbookBusy = sortLocked || sorting.pending;
+  const rows = (sorting.preview?.rows ?? current?.items ?? []).map((item) => {
+    if (!item) return undefined;
     const values: Record<string, string> = {
       label: item.input.label,
       startAt: scheduleDate(item.startAt),
@@ -525,7 +625,7 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
     return {
       id: item.id,
       title: item.input.label,
-      cell: (id: string) => <WorkbookCellText value={values[id] ?? "—"} />,
+      cell: (id: string, mobile: boolean) => workbookTextCell(values[id] ?? "—", mobile),
       canEdit: () => canWrite && item.state !== "cancelled",
       action: () => (
         <div className="profile-workbook-row-actions">
@@ -632,12 +732,19 @@ function ScheduleCalendar(props: Props & { onRead: (id: string) => void }) {
           layout={layout}
           rows={rows}
           locked={workbookBusy}
+          sortLocked={sortLocked}
+          sortPending={sorting.pending}
+          displayOrder={sorting.order}
+          placeholderHeight={sorting.rowHeight}
+          onViewportChange={sorting.showViewport}
+          viewportRoot={sortRoot}
           onEdit={(id) => void open(id, true)}
         />
       )}
       {current?.nextCursor && (
         <PaginationControl
           loading={busy}
+          disabled={sorting.pending}
           onMore={() => (section === "six" ? setCursor : setWeekCursor)(current.nextCursor)}
         />
       )}

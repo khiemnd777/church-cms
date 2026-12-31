@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "event_id": "WORKBOOK-VIEWPORT-SORT/sort/planning/1",
+  "event_type": "phase_handoff",
+  "task_id": "WORKBOOK-VIEWPORT-SORT",
+  "scope_id": "sort",
+  "recorded_at": "2026-12-31T07:19:49+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "planning",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "ui": true,
+    "complexity": "Luồng sort và tải theo vùng đọc dùng chung từ API đến Bảng tính."
+  },
+  "authority": {
+    "approval": "Khiêm duyệt hiện vùng nhìn trước, tải đệm theo hướng cuộn, triển khai và đo qua các nguồn Workbook.",
+    "scope": "Sort, phân trang và hiển thị trong Bảng tính. Kiểm trên dữ liệu tổng hợp local."
+  },
+  "skills": [
+    {
+      "skill_id": "api-and-interface-design",
+      "contribution_summary": "Chọn thứ tự chuẩn ở nguồn và hợp đồng luồng có vị trí, quyền, cursor.",
+      "contribution_percent_estimate": 35,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/api-and-interface-design/SKILL.md",
+        "version": null,
+        "sha256": "2550ac99404f1d52566cdd95fd809e0984eb29f1174132a864fb7beb9f688f79",
+        "fingerprint_basis": "SHA-256 của tệp skill repo áp dụng cho gói."
+      }
+    },
+    {
+      "skill_id": "performance-optimization",
+      "contribution_summary": "Chọn mốc 500 hàng, tải đệm theo hướng cuộn và phép đối chứng giữ phản hồi.",
+      "contribution_percent_estimate": 40,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/performance-optimization/SKILL.md",
+        "version": null,
+        "sha256": "996080d693a0d720bc3360bf48e0a3df3ffc7b76cd71eb21b2377e6a9b20b87e",
+        "fingerprint_basis": "SHA-256 của tệp skill repo áp dụng cho gói."
+      }
+    },
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Mô tả giữ khung, vùng đang đọc, ghim và bàn phím khi ứng dụng thứ tự mới.",
+      "contribution_percent_estimate": 25,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill repo áp dụng cho gói."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "PLAN_APPROVED",
+    "human_acceptance": "ACCEPTED",
+    "limitations": [
+      "Lưu kế hoạch vào journal sau khi Khiêm duyệt quyền triển khai."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-plan.md#datagrid--sort-ưu-tiên-vùng-đọc",
+    "docs/ui-system.md#sắp-xếp-ưu-tiên-vùng-đọc"
+  ]
+}

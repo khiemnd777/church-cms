@@ -59,6 +59,15 @@ button.workbook-quiet-action:not(:disabled):hover {
   max-block-size: min(74dvh, 56rem);
 }
 
+.workbook-sort-status {
+  position: absolute;
+  inset-inline-start: var(--space-1);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font-size: 0.75rem;
+}
+
 .workbook-grid {
   border-collapse: separate;
   border-spacing: 0;
@@ -302,4 +311,40 @@ button.workbook-column-grip:focus-visible {
 .workbook-inline-editor[data-cell-error] {
   border-color: var(--bad);
   outline: 1px solid var(--bad);
+}
+
+.workbook-canvas-origin {
+  position: sticky;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 5;
+  inline-size: 0;
+  block-size: 0;
+  pointer-events: none;
+}
+
+.workbook-canvas-origin canvas {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+}
+
+.workbook-canvas-text {
+  display: block;
+  block-size: 1lh;
+  white-space: nowrap;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.workbook-grid tr.workbook-grid-spacer > td {
+  padding: 0;
+  border: 0;
+}
+
+.workbook-record-list
+  > [data-workbook-record-slot]
+  + [data-workbook-record-slot]
+  > .workbook-record {
+  border-block-start: 1px solid var(--line);
 }

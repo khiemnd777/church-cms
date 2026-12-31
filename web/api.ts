@@ -33,11 +33,7 @@ export interface Intent {
 }
 type Realm = "owner" | "church";
 const tokens: Partial<Record<Realm, string>> = {};
-async function request<T>(
-  realm: Realm,
-  path: string,
-  options: RequestOptions = {},
-): Promise<ApiReply<T>> {
+async function fetchRequest(realm: Realm, path: string, options: RequestOptions = {}) {
   const method = options.method ?? "GET";
   if (method !== "GET" && !tokens[realm]) await refreshRealmCsrf(realm);
   let response: Response;
@@ -68,6 +64,14 @@ async function request<T>(
       "Không kết nối được. Giữ nguyên thao tác và kiểm tra kết quả trước khi thử lại.",
     );
   }
+  return response;
+}
+
+async function request<T>(realm: Realm, path: string, options?: RequestOptions) {
+  return apiReply<T>(await fetchRequest(realm, path, options));
+}
+
+async function apiReply<T>(response: Response): Promise<ApiReply<T>> {
   if (response.status === 204)
     return {
       data: undefined as T,
@@ -99,6 +103,12 @@ async function request<T>(
       result.error?.resourceId,
     );
   return { data: result.data, meta: result.meta, etag: response.headers.get("etag") };
+}
+
+export async function requestWorkbookStream(realm: Realm, path: string, options: RequestOptions) {
+  const response = await fetchRequest(realm, path, options);
+  if (!response.ok) await apiReply(response);
+  return response;
 }
 async function refreshRealmCsrf(realm: Realm) {
   const r = await request<{ csrfToken: string }>(realm, `auth/csrf?realm=${realm}`);

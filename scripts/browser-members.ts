@@ -640,6 +640,205 @@ try {
     "lost-response-reauth-exact-intent-one-member",
   );
   await page.getByRole("dialog").getByRole("button", { name: "Đóng", exact: true }).click();
+  // Exercise the workbook directly; tenant landing-page checks run separately below.
+  const workbookPage = await context.newPage();
+  try {
+    await workbookPage.setViewportSize({ width: 1440, height: 1000 });
+    await workbookPage.goto(`${conf.origin}/owner/churches/${church.id}/workbook`);
+    const grid = workbookPage.getByRole("grid", { name: "Hồ sơ thuộc viên" });
+    const draftRow = grid.getByRole("row").filter({ hasText: "Mất phản hồi synthetic" });
+    const draftCell = draftRow.locator('td[data-column="fullName"]');
+    const draftEditor = workbookPage
+      .getByRole("dialog", { name: "Sửa ô Họ và tên" })
+      .getByRole("textbox");
+
+    await draftCell.focus();
+    await workbookPage.keyboard.press("ArrowRight");
+    await draftRow
+      .locator('td[data-column="gender"]')
+      .and(workbookPage.locator(":focus"))
+      .waitFor();
+    await workbookPage.keyboard.press("Home");
+    await draftCell.and(workbookPage.locator(":focus")).waitFor();
+    await workbookPage.keyboard.press("Enter");
+    await draftEditor.and(workbookPage.locator(":focus")).waitFor();
+    await draftEditor.fill("Giá trị bỏ qua");
+    await draftEditor.press("Escape");
+    await draftCell.and(workbookPage.locator(":focus")).waitFor();
+    assert(
+      await draftCell.getByText("Mất phản hồi synthetic", { exact: true }).isVisible(),
+      "responsive-workbook-keyboard-opens-and-cancels-editor",
+    );
+
+    const writeRequests: BrowserRequest[] = [];
+    workbookPage.on("request", (request) => {
+      if (
+        request.method() === "PATCH" &&
+        /\/members\/[a-f0-9]{24}$/.test(new URL(request.url()).pathname)
+      )
+        writeRequests.push(request);
+    });
+    await workbookPage.keyboard.press("Enter");
+    await draftEditor.fill("Bản nháp đổi giao diện");
+    await workbookPage.setViewportSize({ width: 900, height: 1000 });
+    const resizedEditor = workbookPage
+      .locator(".workbook-record[data-editing]")
+      .getByRole("textbox", { name: "Họ và tên", exact: true });
+    await resizedEditor.and(workbookPage.locator(":focus")).waitFor();
+    assert(
+      (await workbookPage.locator(".workbook-grid").count()) === 0 &&
+        (await resizedEditor.inputValue()) === "Bản nháp đổi giao diện",
+      "workbook-mobile-replaces-desktop-and-keeps-the-unsaved-value-and-focus",
+    );
+    const finalName = "Mất phản hồi synthetic sau đổi giao diện";
+    await resizedEditor.fill(finalName);
+    await workbookPage.setViewportSize({ width: 901, height: 1000 });
+    await draftEditor.and(workbookPage.locator(":focus")).waitFor();
+    assert(
+      (await workbookPage.locator(".workbook-record").count()) === 0 &&
+        (await draftEditor.inputValue()) === finalName &&
+        writeRequests.length === 0,
+      "workbook-desktop-restores-mobile-draft-without-saving-on-switch",
+    );
+    await draftEditor.press("Enter");
+    await grid.getByText(finalName, { exact: true }).first().waitFor();
+    const written = writeRequests[0];
+    assert(
+      written?.postDataJSON().fullName === finalName &&
+        !!written.headers()["if-match"] &&
+        !!written.headers()["idempotency-key"] &&
+        !writeRequests[1],
+      "workbook-saves-the-resized-editor-once",
+    );
+
+    await workbookPage.getByRole("button", { name: "Sắp xếp và ghim bảng" }).click();
+    const layout = workbookPage.getByRole("dialog", { name: "Sắp xếp và ghim bảng" });
+    await layout.getByLabel("Số hàng đầu cần ghim").selectOption("3");
+    await layout.getByLabel("Số cột bên trái cần ghim").selectOption("3");
+    await layout.getByRole("button", { name: "Đóng", exact: true }).click();
+    const sticky = await grid.evaluate(async (table) => {
+      const scroller = table.parentElement as HTMLElement;
+      const cells = [...table.querySelectorAll("tbody tr:first-child td")].slice(0, 5);
+      scroller.scrollTo(0, 0);
+      await new Promise(requestAnimationFrame);
+      const before = cells.map((cell) => cell.getBoundingClientRect());
+      scroller.scrollTo(220, 125);
+      await new Promise(requestAnimationFrame);
+      const changes = cells.map((cell, index) => {
+        const start = before[index];
+        if (!start) throw new Error("Missing cell geometry before scrolling");
+        const after = cell.getBoundingClientRect();
+        return { x: Math.abs(after.left - start.left), y: Math.abs(after.top - start.top) };
+      });
+      return {
+        x: scroller.scrollLeft,
+        y: scroller.scrollTop,
+        pinned: changes.slice(0, 4).every((change) => change.x < 2 && change.y < 2),
+        unpinned: (changes[4]?.x ?? 0) > 100,
+      };
+    });
+    assert(
+      sticky.x > 100 && sticky.y > 50 && sticky.pinned && sticky.unpinned,
+      "responsive-workbook-keeps-three-data-columns-and-rows-pinned",
+    );
+    await workbookPage.waitForFunction(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".workbook-canvas-origin canvas");
+      const header = document.querySelector(".workbook-grid thead th");
+      const context = canvas?.getContext("2d");
+      if (!canvas || !context || !header || canvas.width < 200) return false;
+      const headerBottom =
+        header.getBoundingClientRect().bottom - canvas.getBoundingClientRect().top;
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      const firstBodyPixel = Math.floor(headerBottom * devicePixelRatio) * canvas.width * 4;
+      let bodyVisible = false;
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (!pixels[i]) continue;
+        if (i < firstBodyPixel) return false;
+        bodyVisible = true;
+      }
+      return bodyVisible;
+    });
+    assert(true, "workbook-canvas-keeps-painted-text-below-sticky-header");
+    await workbookPage.getByRole("button", { name: "Xem thêm", exact: true }).click();
+    await workbookPage.waitForFunction(
+      () => Number(document.querySelector(".workbook-grid")?.getAttribute("aria-rowcount")) > 26,
+    );
+    const loadedCount = await grid.getAttribute("aria-rowcount");
+    const phoneCell = draftRow.locator('td[data-column="phone"]');
+    await phoneCell.focus();
+    await workbookPage.keyboard.press("Enter");
+    const phoneEditor = workbookPage
+      .getByRole("dialog", { name: "Sửa ô Điện thoại" })
+      .getByRole("textbox");
+    await phoneEditor.fill("0900987654");
+    const readMember = workbookPage.waitForResponse(
+      (response) =>
+        response.ok() &&
+        response.request().method() === "GET" &&
+        /\/members\/[a-f0-9]{24}$/.test(new URL(response.url()).pathname),
+    );
+    await phoneEditor.press("Enter");
+    const confirmedMember = (await (await readMember).json()).data;
+    await phoneCell.getByText("0900987654", { exact: true }).waitFor();
+    assert(
+      confirmedMember.phone === "0900987654" &&
+        (await grid.getAttribute("aria-rowcount")) === loadedCount,
+      "workbook-neutral-member-save-keeps-loaded-pages-using-confirmed-row",
+    );
+
+    const sortName = grid.getByRole("button", { name: "Họ và tên", exact: true });
+    const sorted = workbookPage.waitForResponse(
+      (response) =>
+        response.ok() &&
+        response.headers()["content-type"]?.startsWith("application/x-ndjson") === true,
+    );
+    await sortName.press("Enter");
+    const sortResponse = await sorted;
+    const frames = (await sortResponse.text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    await grid.locator('thead [aria-sort="descending"]').waitFor();
+    await grid
+      .locator('[data-workbook-placeholder="loading"]')
+      .first()
+      .waitFor({ state: "detached" });
+    assert(
+      frames[0]?.type === "priority" &&
+        frames.at(-1)?.type === "complete" &&
+        (await grid.getAttribute("aria-rowcount")) === loadedCount &&
+        (await sortName.evaluate((button) => button === document.activeElement)),
+      "workbook-viewport-sort-keeps-loaded-count-and-keyboard-focus",
+    );
+
+    await workbookPage.getByRole("tab", { name: "Gia đình", exact: true }).click();
+    const familyGrid = workbookPage.getByRole("grid", { name: "Gia đình", exact: true });
+    const note = familyGrid.locator('tbody td[data-column="notes"]').first();
+    await note.focus();
+    await workbookPage.keyboard.press("Enter");
+    const noteEditor = workbookPage
+      .getByRole("dialog", { name: "Sửa ô Ghi chú" })
+      .getByRole("textbox");
+    await noteEditor.fill("Ghi chú xác nhận theo hàng");
+    const readFamily = workbookPage.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        response.ok() &&
+        response.request().method() === "GET" &&
+        url.pathname.endsWith("/workbook/families") &&
+        url.searchParams.has("id")
+      );
+    });
+    await noteEditor.press("Enter");
+    const confirmedFamily = (await (await readFamily).json()).data.items[0];
+    await note.getByText("Ghi chú xác nhận theo hàng", { exact: true }).waitFor();
+    assert(
+      confirmedFamily.cells.notes === "Ghi chú xác nhận theo hàng",
+      "workbook-neutral-family-save-reads-confirmed-row-only",
+    );
+  } finally {
+    await workbookPage.close();
+  }
   const userPage = await context.newPage();
   userPage.on("pageerror", (e) => errors.push(e.message));
   for (const role of ["secretary", "pastor", "treasurer"]) {
@@ -1110,6 +1309,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   const longRow = workbook.locator("tbody tr").filter({ hasText: longName });
   const shortRow = workbook.locator("tbody tr").filter({ hasText: "An Minh" });
+  await page.emulateMedia({ forcedColors: "active" });
   const longCell = longRow.locator('td[data-column="fullName"] .workbook-cell-text');
   const tokenRow = workbook.locator("tbody tr").filter({ hasText: longToken });
   const tokenCell = tokenRow.locator('td[data-column="fullName"] .workbook-cell-text');
@@ -1173,9 +1373,11 @@ try {
       Math.abs((await height(tokenRow)) - (await height(shortRow))) <= 1,
     "workbook-long-text-keeps-desktop-row-height",
   );
-  await page.screenshot({ path: `${evidence}/workbook-text-desktop-view.png` });
-  await longCell.click();
+  await page.emulateMedia({ forcedColors: "none" });
   const nameCell = longRow.locator('td[data-column="fullName"]');
+  await nameCell.locator(".workbook-canvas-text").waitFor();
+  await page.screenshot({ path: `${evidence}/workbook-text-desktop-view.png` });
+  await nameCell.click();
   const nameDialog = page.getByRole("dialog", { name: "Sửa ô Họ và tên", exact: true });
   assert(
     (await nameCell.getAttribute("aria-selected")) === "true" &&
@@ -1184,7 +1386,7 @@ try {
     "workbook-single-click-selects-without-editing",
   );
   const beforeNameEdit = await height(longRow);
-  await longCell.dblclick();
+  await nameCell.dblclick();
   const fullEditor = nameDialog.getByRole("textbox", { name: "Họ và tên", exact: true });
   await fullEditor.waitFor();
   assert(
@@ -1218,7 +1420,7 @@ try {
   assert(
     (await nameDialog.count()) === 0 &&
       (await nameCell.evaluate((node) => node === document.activeElement)) &&
-      (await longCell.getAttribute("title")) === longName,
+      (await nameCell.getAttribute("title")) === longName,
     "workbook-escape-discards-cell-draft-and-restores-focus",
   );
   await page.keyboard.press("Enter");
@@ -1237,7 +1439,7 @@ try {
   );
   await fullEditor.press("Enter");
   await workbook
-    .locator('td[data-column="fullName"] .workbook-cell-text')
+    .locator('td[data-column="fullName"] .workbook-canvas-text')
     .filter({ hasText: corrected })
     .first()
     .waitFor();
@@ -1253,7 +1455,7 @@ try {
     (item: { fullName: string }) => item.fullName === corrected,
   );
   const phoneCell = longRow.locator('td[data-column="phone"]');
-  await longCell.dblclick();
+  await nameCell.dblclick();
   await fullEditor.fill("");
   const phoneBox = await phoneCell.boundingBox();
   if (!phoneBox) throw new Error("Missing telephone cell beside editor");
@@ -1278,13 +1480,13 @@ try {
   await undoName.click();
   await invalidNameCell.waitFor({ state: "detached" });
   assert(
-    (await longCell.getAttribute("title")) === corrected,
+    (await nameCell.getAttribute("title")) === corrected,
     "workbook-undo-in-view-restores-saved-name",
   );
-  await longCell.dblclick();
+  await nameCell.dblclick();
   await fullEditor.fill("  ");
   await fullEditor.blur();
-  await invalidNameCell.locator(".workbook-cell-text").dblclick();
+  await invalidNameCell.dblclick();
   assert(
     (await nameDialog.getAttribute("data-cell-error")) === "true" &&
       (await fullEditor.inputValue()) === "  ",
@@ -1622,7 +1824,7 @@ try {
   assert((await staleResponse).status() === 412, "g2-inline-note-stale-write-rejected");
   await noteDialog.waitFor({ state: "hidden" });
   const viewUndo = noteCell.getByRole("button", { name: "Hoàn tác ô Ghi chú", exact: true });
-  const noteText = noteCell.locator(".workbook-cell-text");
+  const noteText = noteCell.locator(".workbook-canvas-text");
   assert(
     (await noteCell.getAttribute("data-cell-error")) === "true" &&
       (await noteText.textContent()) === unsavedText &&
@@ -1666,7 +1868,7 @@ try {
   await page.screenshot({ path: `${evidence}/workbook-cell-error-view.png` });
   await page.getByRole("tab", { name: "Nhu cầu", exact: true }).click();
   await page.getByRole("tab", { name: "Lần thăm", exact: true }).click();
-  await noteCell.locator(".workbook-cell-text").dblclick();
+  await noteCell.locator(".workbook-canvas-text").dblclick();
   const issueButton = noteDialog.getByRole("button", { name: "Xem lỗi ô Ghi chú", exact: true });
   const issueTooltip = noteDialog.getByRole("tooltip", {
     name: "Dòng đã thay đổi. Hoàn tác để xem giá trị mới nhất.",
@@ -1795,7 +1997,7 @@ try {
   await noteDialog.waitFor({ state: "hidden" });
   assert(
     (await noteCell.getAttribute("data-cell-error")) === null &&
-      (await noteCell.locator(".workbook-cell-text").textContent())?.includes(latestText) &&
+      (await noteCell.locator(".workbook-canvas-text").textContent())?.includes(latestText) &&
       (await api(entries)).payload.data.items.find(
         (item: { id: string }) => item.id === savedVisit.id,
       ).version === versionBeforeUndo,

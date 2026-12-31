@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "event_id": "WORKBOOK-VIEWPORT-SORT/sort/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "WORKBOOK-VIEWPORT-SORT",
+  "scope_id": "sort",
+  "recorded_at": "2026-12-31T07:26:34+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "ui": true,
+    "complexity": "Luồng sort và tải theo vùng đọc dùng chung từ API đến Bảng tính."
+  },
+  "authority": {
+    "approval": "Khiêm duyệt hiện vùng nhìn trước, tải đệm theo hướng cuộn, triển khai và đo qua các nguồn Workbook.",
+    "scope": "Sort, phân trang và hiển thị trong Bảng tính. Kiểm trên dữ liệu tổng hợp local."
+  },
+  "skills": [
+    {
+      "skill_id": "api-and-interface-design",
+      "contribution_summary": "Nối hợp đồng snapshot, quyền, vị trí hàng và cursor qua các nguồn có phân trang.",
+      "contribution_percent_estimate": 30,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/api-and-interface-design/SKILL.md",
+        "version": null,
+        "sha256": "2550ac99404f1d52566cdd95fd809e0984eb29f1174132a864fb7beb9f688f79",
+        "fingerprint_basis": "SHA-256 của tệp skill repo áp dụng cho gói."
+      }
+    },
+    {
+      "skill_id": "performance-optimization",
+      "contribution_summary": "Đo Chrome local ở 500 hàng theo viewport và theo transport. So lỗi Tài chính với mã gốc.",
+      "contribution_percent_estimate": 30,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/performance-optimization/SKILL.md",
+        "version": null,
+        "sha256": "996080d693a0d720bc3360bf48e0a3df3ffc7b76cd71eb21b2377e6a9b20b87e",
+        "fingerprint_basis": "SHA-256 của tệp skill repo áp dụng cho gói."
+      }
+    },
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Giữ khung và vùng đọc, ghim, bàn phím, lưu ô và nối bộ điều phối vào các màn dùng chung.",
+      "contribution_percent_estimate": 40,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill repo áp dụng cho gói."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "CHROME_SYNTHETIC_500_AND_SCOPED_FIREFOX_LOCAL_API",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Các phép đo thời gian dùng dữ liệu và transport local tổng hợp. Chưa đo p95 mạng thực, Safari hoặc thiết bị thật.",
+      "Ca số dư đầu kỳ Tài chính lỗi trên bản gốc và bản sửa. Firefox dừng ở điều hướng Tổng quan sau tám ca trọng tâm.",
+      "Mỗi lượt sort tối đa 2.000 hàng. Chưa triển khai mở rộng quy tắc sửa ô."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    }
+  },
+  "evidence_refs": [
+    "docs/team-policy.md#sắp-xếp-và-phân-trang-trong-workbook",
+    "docs/tasks/CHURCH-WORKBOOK.md#datagrid--sort-ưu-tiên-vùng-đọc",
+    "output/datagrid-viewport-sort/chrome-500.json",
+    "output/datagrid-viewport-sort/chrome-dark.json",
+    "output/datagrid-viewport-sort/desktop-500.png",
+    "output/datagrid-viewport-sort/mobile-500.png",
+    "output/datagrid-viewport-sort/firefox-focused.txt",
+    "output/datagrid-viewport-sort/viewport-api.log",
+    "output/datagrid-viewport-sort/viewport-api-final.log",
+    "output/datagrid-viewport-sort/api-finance-base.log"
+  ]
+}

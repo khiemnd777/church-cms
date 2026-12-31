@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import type { prayerWorkbookSort } from "../api/prayers/workbook";
 import type { SheetColumn } from "../api/workbook/columns";
 import {
@@ -8,8 +9,11 @@ import {
   prayerVisibility,
 } from "./prayers-api";
 import { IconButton } from "./ui/components";
-import { WorkbookCellText } from "./ui/components/workbook-cell-text";
-import { type WorkbookLayoutState, WorkbookSheetGrid } from "./workbook-sheet-grid";
+import {
+  type WorkbookLayoutState,
+  WorkbookSheetGrid,
+  workbookTextCell,
+} from "./workbook-sheet-grid";
 
 export const prayerColumns = [
   { id: "content", label: "Nội dung cầu thay", kind: "text" },
@@ -25,19 +29,30 @@ export function PrayerWorkbookGrid({
   layout,
   locked,
   open,
+  ...sorting
 }: {
-  rows: PrayerWorkbookRow[];
+  rows: (PrayerWorkbookRow | undefined)[];
   layout: WorkbookLayoutState;
   locked: boolean;
   open: (id: string) => void;
-}) {
+} & Pick<
+  ComponentProps<typeof WorkbookSheetGrid>,
+  | "sortPending"
+  | "sortLocked"
+  | "displayOrder"
+  | "placeholderHeight"
+  | "viewportRoot"
+  | "onViewportChange"
+>) {
   return (
     <WorkbookSheetGrid
+      {...sorting}
       label="Lời cầu thay"
       layout={layout}
       locked={locked}
       onEdit={open}
       rows={rows.map((row) => {
+        if (!row) return undefined;
         const values: Record<string, string> = {
           content: row.content,
           sender: row.requesterSnapshot.name ?? "Chưa ghi tên",
@@ -49,7 +64,7 @@ export function PrayerWorkbookGrid({
         return {
           id: row.id,
           title: row.requesterSnapshot.name ?? prayerCategories[row.category],
-          cell: (column) => <WorkbookCellText value={values[column] ?? "—"} />,
+          cell: (column, mobile) => workbookTextCell(values[column] ?? "—", mobile),
           action: () => (
             <div className="profile-workbook-row-actions">
               <IconButton

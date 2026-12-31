@@ -16,6 +16,21 @@ Honor human stops and their resumption boundary. For running workers, distinguis
 
 Preserve domain rules, stack, contracts, existing data and others' work. Complete the requested change through its actual callers. Keep authorization, resource/tenant ownership, validation, transactions and concurrency checks appropriate to the affected risk. Never weaken assertions, hide failures, manufacture PASS or turn examples into business rules.
 
+### Rà phạm vi và chọn chỗ dùng chung trước khi sửa
+
+1. **Tìm theo hành vi trên toàn codebase.** Lần từ ca báo lỗi đến nơi sở hữu logic. Tìm điểm gọi trực tiếp, gián tiếp và các luồng thực hiện cùng việc bằng mã khác. Đối chiếu đầu vào, đầu ra, trạng thái, dữ liệu, quyền và tác dụng phụ để xác định luồng nào có cùng hợp đồng.
+2. **Chọn nơi sở hữu nhỏ nhất phù hợp với hợp đồng.** Tái sử dụng điểm dùng chung hiện có nếu phù hợp. Đặt quy tắc đặc thù trong nghiệp vụ sở hữu nó. Với nhiều điểm gọi có cùng hành vi và điều kiện an toàn, dùng một hàm, utility, hook, service hoặc component chung. Mỗi module cung cấp phần dữ liệu hoặc quy tắc riêng của mình. Tránh rẽ nhánh theo tên màn hay trường để thực hiện một hành vi chung và tránh sao chép bản sửa sang từng điểm gọi.
+3. **Chốt phạm vi trước khi viết bản sửa.** Nêu trong kế hoạch các luồng tương tự đã tìm thấy, cách áp dụng giải pháp và lý do cho từng ngoại lệ hoặc phần hoãn. Đưa khác biệt về quyền, phân trang, phiên bản hoặc tác dụng phụ vào quyết định thiết kế. Nếu phát hiện cần mở rộng phạm vi đã duyệt, trình lại phần thay đổi trước khi sửa phần đó.
+4. **Kiểm hành vi chung qua các điểm dùng thật.** Đối chiếu danh sách đã khảo sát với phần đã tích hợp và đã kiểm. Với bản sửa dùng chung, kiểm ca ban đầu, một điểm gọi tương đương khác và các biến thể hợp đồng có rủi ro liên quan. Báo riêng phần đã tích hợp, đã kiểm chứng và đã nghiệm thu. [Bài học DG-04](retro/fix-scope-and-reuse.md).
+
+### Sắp xếp và phân trang trong Workbook
+
+Khi thêm hoặc sửa nguồn Workbook, dùng bộ điều phối sắp xếp và thành phần vùng đọc dùng chung. Nguồn có phân trang chịu trách nhiệm sắp xếp ổn định theo quyền và trả cursor đúng thứ tự. Mỗi nguồn sở hữu allowlist, kiểu phân trang và quy tắc nghiệp vụ của mình. Chỉ sort tại client khi danh sách đã có đủ dữ liệu cần sắp xếp. Kiểm ở mốc 500 hàng đối với nguồn nối trang, gồm giữ vùng đọc, đủ hàng sau sort và **Xem thêm** theo cursor mới. [Chuẩn sắp xếp Workbook](ui-system.md#sắp-xếp-ưu-tiên-vùng-đọc).
+
+### Hiển thị vùng đọc trong Workbook
+
+Các nguồn desktop dùng `WorkbookGrid`. Nguồn cung cấp chữ hiển thị trực tiếp và cung cấp control HTML cho ô có thao tác. Bộ lưới chung sở hữu Canvas 2D, HTML dự phòng, tiêu đề, ghim, bàn phím và trợ năng. Các dòng ngoài vùng đọc chỉ chiếm khối đệm theo độ cao, dùng chung cách tính vị trí với danh sách thẻ mobile. Rà số phần tử DOM và thời gian khung hình ở 500 và 2.000 hàng khi thay phần hiển thị chung. [Chuẩn hiển thị](ui-system.md#canvas-và-html-trong-workbook).
+
 ## Ownership and coordination
 
 The main session owns delivery by default. Assign bounded child work only when useful and permitted: outcome, inputs, files, acceptance and permission limits. Shared files have one writer when edited. Children do not delegate. Explorer/reviewer roles return evidence without application implementation or deployment. The owner integrates results and discloses self-review versus independent review.

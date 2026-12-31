@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "event_id": "WORKBOOK-PERFORMANCE-2/grid/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "WORKBOOK-PERFORMANCE-2",
+  "scope_id": "grid",
+  "recorded_at": "2026-12-30T14:52:45+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "ui": true,
+    "complexity": "Hợp nhất hàng đã xác nhận vào tập trang đang xem, giữ phiên bản và thứ tự đối soát."
+  },
+  "authority": {
+    "approval": "Khiêm ủy quyền xác minh, lập kế hoạch và triển khai DG-04 nếu còn tái hiện trên gói 1.",
+    "scope": "Giữ trang, cursor và vị trí khi lưu trường trung tính, đối soát an toàn, kiểm local tổng hợp. DG-03 chỉ đo. Chờ Khiêm nghiệm thu thủ công."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Giữ các trang và ô chọn theo hàng đã xác nhận, bảo toàn luồng lưu và kiểm Firefox với API local.",
+      "contribution_percent_estimate": 60,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill repo áp dụng cho gói."
+      }
+    },
+    {
+      "skill_id": "performance-optimization",
+      "contribution_summary": "Đo đối chứng 500 hàng, kiểm bảy tình huống đối soát bằng phản hồi tổng hợp và ghi trace DG-03.",
+      "contribution_percent_estimate": 40,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/performance-optimization/SKILL.md",
+        "version": null,
+        "sha256": "996080d693a0d720bc3360bf48e0a3df3ffc7b76cd71eb21b2377e6a9b20b87e",
+        "fingerprint_basis": "SHA-256 của tệp skill repo áp dụng cho gói."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "CHROME_500_ROWS_AND_SCOPED_FIREFOX_WITH_LOCAL_DATABASE",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Firefox đạt các ca trọng tâm rồi dừng ở tiêu đề Tổng quan cũ trong suite Thuộc viên.",
+      "Chrome dùng phản hồi API tổng hợp. Firefox và tích hợp API dùng MongoDB/Redis local với dữ liệu tổng hợp.",
+      "Safari, IME vật lý, thiết bị thật, UAT và production chưa kiểm."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-state.md",
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "output/datagrid-package-2/before.json",
+    "output/datagrid-package-2/after.json",
+    "output/datagrid-package-2/after-save-500.png",
+    "output/datagrid-package-2/safety.json",
+    "output/datagrid-package-2/firefox-focused.txt",
+    "output/datagrid-package-2/smoke-500.json",
+    "output/datagrid-package-2/typing-desktop-500.json",
+    "output/datagrid-package-2/typing-mobile-500.json",
+    "output/datagrid-package-2/dg03.json",
+    "output/datagrid-package-2/dg03-trace.json"
+  ]
+}

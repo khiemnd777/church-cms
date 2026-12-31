@@ -4,6 +4,7 @@ Agent tra mục lục này trước khi lập kế hoạch hoặc bắt đầu t
 
 | Mã | Dấu hiệu áp dụng | Trạng thái | Retro note |
 | --- | --- | --- | --- |
+| RETRO-ENGINEERING-001 | Sửa lỗi hoặc chỉnh hành vi có điểm gọi chung, có luồng tương tự, hoặc có nguy cơ lặp bản sửa | Áp dụng | [Rà phạm vi và chọn chỗ dùng chung trước khi sửa](fix-scope-and-reuse.md) |
 | RETRO-WORKBOOK-001 | Khung sửa riêng ô trên desktop, chiều rộng vùng nhập, icon báo lỗi/Hoàn tác hoặc tooltip trong Bảng tính | Áp dụng | [Diện tích vùng nhập khi sửa ô](workbook-inline-editor.md) |
 | RETRO-WORKBOOK-002 | Phác hoặc đổi cột, nhãn, thao tác, kết quả tìm kiếm hay bản xem trước nhập/xuất của Bảng tính | Áp dụng | [Mã nội bộ và cách gọi của Hội Thánh](workbook-columns-church-language.md) |
 

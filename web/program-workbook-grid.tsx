@@ -3,9 +3,14 @@ import type { ProgramRow } from "../api/programs/validation";
 import { isRef, type SheetColumn, type SheetRef, type SheetValue } from "../api/workbook/columns";
 import { programColumns, programPersonLabel } from "../api/workbook/worship-columns";
 import { Button, IconButton, Stack } from "./ui/components";
-import { WorkbookCellText } from "./ui/components/workbook-cell-text";
+import { useWorkbookDraft, WorkbookDraftField } from "./workbook-draft";
 import { type FindChoices, WorkbookField } from "./workbook-fields";
-import { type WorkbookLayoutState, WorkbookSheetGrid } from "./workbook-sheet-grid";
+import {
+  type WorkbookLayoutState,
+  WorkbookSheetGrid,
+  workbookTextCell,
+} from "./workbook-sheet-grid";
+import { useWorkbookEditorFocus, useWorkbookMobile } from "./workbook-viewport";
 
 type Editor = { row: ProgramRow; column?: string; error?: string };
 const modes = ["Chưa phân công", "Không áp dụng"] as const;
@@ -74,10 +79,12 @@ export function ProgramWorkbookGrid({
   newRow: ProgramRow | null;
   onCloseNewRow: () => void;
 }) {
-  const [draft, setEdit] = useState<Editor | null>(null);
+  const { draft, setDraft: setEdit, draftStore } = useWorkbookDraft<Editor>();
   const edit: Editor | null = draft ?? (newRow ? { row: newRow } : null);
   const [choices, setChoices] = useState<Map<string, string>>(() => new Map());
   const root = useRef<HTMLDivElement>(null);
+  const mobile = useWorkbookMobile();
+  const rememberEditorFocus = useWorkbookEditorFocus(root, mobile, !!edit, edit?.column);
   useEffect(() => {
     if (!newRow) return;
     const field = Array.from(
@@ -97,13 +104,16 @@ export function ProgramWorkbookGrid({
     else onEditing(false);
   }
   function save(error?: string): undefined | false {
-    if (!edit || locked) return;
-    if (error || !edit.row.title.trim()) {
-      setEdit({ ...edit, error: error ?? "Nhập tên tiết mục." });
+    const current = draftStore.read() ?? edit;
+    if (!current || locked) return;
+    if (error || !current.row.title.trim()) {
+      setEdit({ ...current, error: error ?? "Nhập tên tiết mục." });
       return false;
     }
     onChange(
-      newRow ? [...rows, edit.row] : rows.map((row) => (row.id === edit.row.id ? edit.row : row)),
+      newRow
+        ? [...rows, current.row]
+        : rows.map((row) => (row.id === current.row.id ? current.row : row)),
     );
     cancel();
   }
@@ -128,18 +138,30 @@ export function ProgramWorkbookGrid({
     const { row } = draft;
     function change(value: SheetValue) {
       if (isRef(value)) setChoices((old) => new Map(old).set(value.id, value.label));
-      setEdit({ ...draft, error: undefined, row: setCell(row, column.id, value) });
+      const update = (old: Editor | null) => {
+        const current = old ?? draft;
+        return { ...current, error: undefined, row: setCell(current.row, column.id, value) };
+      };
+      if (column.kind === "text" && !draft.error) draftStore.update(update);
+      else setEdit(update);
     }
     if (column.id !== "assignment")
       return (
-        <WorkbookField
-          column={column}
-          value={text(row, column.id)}
-          onChange={change}
-          find={find}
-          inline={!!draft.column}
-          disabled={locked}
-        />
+        <WorkbookDraftField
+          store={draftStore}
+          select={(current) => text((current ?? draft).row, column.id)}
+        >
+          {(value) => (
+            <WorkbookField
+              column={column}
+              value={value}
+              onChange={change}
+              find={find}
+              inline={!!draft.column}
+              disabled={locked}
+            />
+          )}
+        </WorkbookDraftField>
       );
     const current: SheetRef | null =
       row.assignment.mode === "member"
@@ -183,7 +205,7 @@ export function ProgramWorkbookGrid({
         });
   const column = programColumns.find((col) => col.id === edit?.column);
   return (
-    <div ref={root}>
+    <div ref={root} onFocusCapture={rememberEditorFocus}>
       <Stack space="content">
         <WorkbookSheetGrid
           label="Tiết mục chương trình"
@@ -196,6 +218,8 @@ export function ProgramWorkbookGrid({
           inlineEdit={
             edit && column
               ? {
+                  rowId: edit.row.id,
+                  columnId: column.id,
                   label: column.label,
                   content: editor(column, edit),
                   error: edit.error,
@@ -207,19 +231,20 @@ export function ProgramWorkbookGrid({
           }
           rows={(newRow ? [...listed, newRow] : listed).map((row) => {
             const n = rows.indexOf(row);
-            const rowEdit = edit && !edit.column && edit.row.id === row.id ? edit : null;
+            const rowEdit = edit?.row.id === row.id && (mobile || !edit.column) ? edit : null;
             return {
               id: row.id,
               title: row.title || "Tiết mục mới",
               editing: !!rowEdit,
               canEdit: (field) => editable && field !== "position",
-              cell: (field) => {
+              cell: (field, mobile) => {
                 const col = programColumns.find((c) => c.id === field);
-                return rowEdit && col && field !== "position" ? (
-                  editor(col, rowEdit)
-                ) : (
-                  <WorkbookCellText value={text(row, field) || "—"} />
-                );
+                return rowEdit &&
+                  col &&
+                  field !== "position" &&
+                  (!rowEdit.column || rowEdit.column === field)
+                  ? editor(col, rowEdit)
+                  : workbookTextCell(text(row, field) || "—", mobile);
               },
               action: (mobile) => {
                 if (!editable) return null;
@@ -270,7 +295,7 @@ export function ProgramWorkbookGrid({
             };
           })}
         />
-        {edit?.error && !edit.column && (
+        {edit?.error && (mobile || !edit.column) && (
           <p className="ui-field-error" role="alert">
             {edit.error}
           </p>

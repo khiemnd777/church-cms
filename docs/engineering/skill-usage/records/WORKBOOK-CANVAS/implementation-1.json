@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "event_id": "WORKBOOK-CANVAS/grid/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "WORKBOOK-CANVAS",
+  "scope_id": "grid",
+  "recorded_at": "2026-12-31T14:07:05+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "ui": true,
+    "complexity": "Canvas và hình học vùng đọc dùng chung cho nhiều nguồn Workbook."
+  },
+  "authority": {
+    "approval": "Khiêm duyệt triển Canvas 2D dùng chung, giữ bàn phím, ghim, lưu ô và trợ năng.",
+    "scope": "Đo Edge ở 500 và 2.000 hàng tổng hợp local, mở sẵn Thuộc viên 500 hàng cho nghiệm thu."
+  },
+  "skills": [
+    {
+      "skill_id": "planning-and-task-breakdown",
+      "contribution_summary": "Đối chiếu phạm vi, kiểm đồng bộ bảy nhóm Workbook và chuẩn bị phiên nghiệm thu.",
+      "contribution_percent_estimate": 15,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/planning-and-task-breakdown/SKILL.md",
+        "version": null,
+        "sha256": "fb768e0a3d3a77f733eb613c078fb61dde0845a438c65cc095fc6448dc166d4c",
+        "fingerprint_basis": "SHA-256 của tệp skill repo đã áp dụng."
+      }
+    },
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Nối Canvas, HTML, vị trí vùng đọc, ghim, bàn phím và khung sửa.",
+      "contribution_percent_estimate": 50,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill repo đã áp dụng."
+      }
+    },
+    {
+      "skill_id": "performance-optimization",
+      "contribution_summary": "Đo đối chứng Edge, phân tách chi phí layout, script và kiểm kích thước DOM.",
+      "contribution_percent_estimate": 35,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/performance-optimization/SKILL.md",
+        "version": null,
+        "sha256": "996080d693a0d720bc3360bf48e0a3df3ffc7b76cd71eb21b2377e6a9b20b87e",
+        "fingerprint_basis": "SHA-256 của tệp skill repo đã áp dụng."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "EDGE_HEADFUL_SYNTHETIC_AND_REAL_LOCAL_OWNER",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Firefox dừng tại tiêu đề Tổng quan sau các ca trọng tâm đã đạt. VoiceOver, NVDA, Safari chưa kiểm.",
+      "Phiên nghiệm thu dùng dữ liệu tổng hợp và chờ Khiêm thử."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-plan.md#datagrid--canvas-2d-dùng-chung",
+    "docs/tasks/CHURCH-WORKBOOK.md#datagrid--canvas-2d-dùng-chung",
+    "output/datagrid-canvas/edge-before.json",
+    "output/datagrid-canvas/edge-after.json",
+    "output/datagrid-canvas/edge-owner.json",
+    "output/datagrid-canvas/owner-500.png",
+    "output/datagrid-canvas/edge-source-smoke.json",
+    "output/datagrid-canvas/firefox-focused.txt",
+    "output/datagrid-canvas/edge-typing.json"
+  ]
+}

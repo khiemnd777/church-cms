@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MemberSheetSort } from "../api/members/sheet-sort";
 import type { AccountSheetPage } from "../api/workbook/account-columns";
 import {
@@ -10,6 +10,7 @@ import {
   workbookPermission,
   workbookTables,
 } from "../api/workbook/columns";
+import type { WorkbookWindowArea } from "../api/workbook/window-contract";
 import { type AccountFilter, AccountWorkbook, accountWorkbookDefault } from "./account-workbook";
 import type { ResumeReset } from "./accounts-api";
 import { ApiError } from "./api";
@@ -66,10 +67,21 @@ import {
   useActionFeedback,
 } from "./ui/components";
 import { WorkbookCellText } from "./ui/components/workbook-cell-text";
-import { WorkbookGrid } from "./ui/components/workbook-grid";
+import { type WorkbookCellPosition, WorkbookGrid } from "./ui/components/workbook-grid";
+import { WorkbookRecordWindow } from "./ui/components/workbook-record-window";
 import { Icon } from "./ui/icons";
 import { useWorkbookCellIssues, workbookCellError, workbookCellKey } from "./workbook-cell-issues";
+import { useWorkbookDraft, WorkbookDraftField } from "./workbook-draft";
 import { WorkbookHeader, type WorkbookHeaderActions } from "./workbook-header";
+import { isConfirmedWorkbookCell, useWorkbookRowConfirmation } from "./workbook-row-confirmation";
+import {
+  readWorkbookSort,
+  useWorkbookSort,
+  type WorkbookOrder,
+  workbookSortAccessLost,
+  workbookSortQuery,
+} from "./workbook-sort";
+import { useWorkbookEditorFocus, useWorkbookMobile, workbookWindowArea } from "./workbook-viewport";
 import { type WorshipSheet, worshipLabels } from "./worship-workbook";
 import "./profile-workbook.css";
 
@@ -283,7 +295,7 @@ export function ProfileWorkbook({
     const query = initialProfileSearch?.trim().slice(0, 100);
     return query ? { query, label: query } : null;
   });
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const { draft, setDraft, draftStore } = useWorkbookDraft<Draft>();
   const cellIssues = useWorkbookCellIssues<ProfileDraftCell>();
   const operationalCellIssues = useWorkbookCellIssues<SheetValue>();
   const inlineRow = draft?.row;
@@ -291,7 +303,6 @@ export function ProfileWorkbook({
   const issueKey =
     inlineRow && inlineField ? workbookCellKey(path, inlineRow.id, inlineField) : null;
   const issue = issueKey ? cellIssues.issues[issueKey] : undefined;
-  const retainPageOnRefresh = useRef(false);
   const [localError, setLocalError] = useState("");
   const [settings, setSettings] = useState(false);
   const [reconcile, setReconcile] = useState(false);
@@ -299,6 +310,9 @@ export function ProfileWorkbook({
   const paging = useRef<AbortController>(null);
   const editorRoot = useRef<HTMLElement>(null);
   const focusEditor = useRef<MemberSheetSort | null>(null);
+  const selection = useRef<WorkbookCellPosition>(undefined);
+  const mobile = useWorkbookMobile();
+  const rememberEditorFocus = useWorkbookEditorFocus(editorRoot, mobile, !!draft, inlineField);
   const canRead = !!ctx?.capabilities.includes("members:read"),
     canWrite = !!ctx?.capabilities.includes("members:manage"),
     principalKey = ctx
@@ -307,6 +321,40 @@ export function ProfileWorkbook({
   const orgPath = `${base}/organization`;
   const unitPath = `${orgPath}/units`;
   const pendingUnit = pending?.path === unitPath;
+  const filters = {
+    type: sheet,
+    participation: "all",
+    sort,
+    direction,
+    ...(sheetFilter ? { q: sheetFilter.query } : {}),
+  };
+  const query = new URLSearchParams(filters).toString();
+  const searchTerm = lookup.trim();
+  const identity = JSON.stringify([
+    realm,
+    path,
+    principalKey,
+    ctx?.principal.version,
+    ctx?.policyVersion,
+    canRead,
+    canWrite,
+  ]);
+  const confirmation = useWorkbookRowConfirmation<ProfileRow, MemberPage>(
+    JSON.stringify([identity, query, refresh, operational, users, linkedSheet, searchTerm]),
+    setPage,
+  );
+  const sorting = useWorkbookSort<MemberPage, MemberSheetSort>(
+    JSON.stringify([
+      identity,
+      sheet,
+      sheetFilter,
+      refresh,
+      operational,
+      users,
+      linkedSheet,
+      searchTerm,
+    ]),
+  );
   const mutation = useTenantMutation({
     realm,
     churchId,
@@ -331,7 +379,8 @@ export function ProfileWorkbook({
         setRefresh((n) => n + 1);
       }
     },
-    onSuccess: (result) => {
+    onSuccess: (result, operation) => {
+      if (!confirmation.isCurrent()) return;
       const unit = (result as { unit?: UnitDto })?.unit;
       if (unit?.kind === "age_ministry" || unit?.kind === "service_ministry") {
         const field = ministryCell(unit.kind);
@@ -347,16 +396,48 @@ export function ProfileWorkbook({
         );
         return;
       }
-      if (!(result as MemberMutation)?.member?.id) {
+      const member = (result as MemberMutation)?.member;
+      if (!member?.id) {
         setLocalError("Chưa đọc được mã hồ sơ đã lưu. Hãy tải lại bảng để đối soát.");
+        setDraft(null);
+        reloadMembers();
         return;
       }
-      if (issueKey) {
-        cellIssues.clear(issueKey);
-        retainPageOnRefresh.current = true;
-      }
+      if (issueKey) cellIssues.clear(issueKey);
       setDraft(null);
-      setRefresh((n) => n + 1);
+      const field = inlineField;
+      const body = operation.intent.body as Record<string, unknown> | undefined;
+      if (
+        inlineRow &&
+        (field === "phone" || field === "gender") &&
+        !sheetFilter &&
+        !searchTerm &&
+        sort !== field &&
+        body &&
+        Object.keys(body).length === 1 &&
+        Object.hasOwn(body, field) &&
+        page?.items.some((row) => row.id === inlineRow.id && row.version === inlineRow.version) &&
+        isConfirmedWorkbookCell(operation, path, inlineRow, member)
+      ) {
+        confirmation.confirm(
+          inlineRow,
+          async (signal) => {
+            const { data } = await tenantRequest<ProfileRow>(realm, `${path}/${inlineRow.id}`, {
+              signal,
+            });
+            const value = data?.[field];
+            return typeof value === "string" || (field === "phone" && value === null)
+              ? data
+              : undefined;
+          },
+          (loaded, confirmed) => ({
+            ...loaded,
+            [field]: confirmed[field],
+            version: confirmed.version,
+          }),
+          reloadMembers,
+        );
+      } else reloadMembers();
     },
   });
   const canReadAccounts = realm === "owner" && !!ctx?.capabilities.includes("accounts:manage");
@@ -371,26 +452,29 @@ export function ProfileWorkbook({
         : "import"
       : null;
   const exchangeMode = exchange ?? pendingExchange;
-  const locked = !!pending || mutation.busy || cellIssues.restoring;
-  const navigationLocked = locked || !!draft;
+  const locked = !!pending || mutation.busy || cellIssues.restoring || confirmation.waiting;
+  const navigationLocked = locked || !!draft || sorting.pending;
   const canImport = !!ctx?.capabilities.includes("data:import");
   const canExport = !!ctx?.capabilities.includes("data:export");
   const columnIds = order[sheet];
-  const filters = {
-    type: sheet,
-    participation: "all",
-    sort,
-    direction,
-    ...(sheetFilter ? { q: sheetFilter.query } : {}),
-  };
-  const query = new URLSearchParams(filters).toString();
-  const searchTerm = lookup.trim();
+  const visibleColumns = useMemo(() => columnIds.map(getColumn), [columnIds]);
   const rows = page?.items ?? [];
   const activeDraft = draft?.row?.id ?? (draft ? newId : null);
 
   function readError(error: unknown) {
     if (error instanceof ApiError && authErrorCodes.includes(error.code)) onAuthError(error);
     return error instanceof Error ? error.message : "Không thể kết nối. Hãy tải lại.";
+  }
+  function reloadMembers(error?: unknown) {
+    if (error instanceof ApiError && authErrorCodes.includes(error.code)) onAuthError(error);
+    setPage(null);
+    setRefresh((n) => n + 1);
+  }
+
+  function stopPaging() {
+    paging.current?.abort();
+    paging.current = null;
+    setLoadingMore(false);
   }
 
   useEffect(() => {
@@ -437,13 +521,13 @@ export function ProfileWorkbook({
   }, [realm, base, accountPath]);
 
   useEffect(() => {
-    if (!canRead || operational || users) return;
+    if (!canRead || !principalKey || operational || users) return;
+    if (sorting.consume({ sort, direction })) return;
     const abort = new AbortController();
     paging.current?.abort();
     paging.current = null;
     setLoadingMore(false);
-    if (!retainPageOnRefresh.current) setPage(null);
-    retainPageOnRefresh.current = false;
+    setPage(null);
     setLoadError("");
     void tenantRequest<MemberPage>(realm, `${path}?${query}`, { signal: abort.signal })
       .then((r) => {
@@ -456,7 +540,7 @@ export function ProfileWorkbook({
       abort.abort();
       paging.current?.abort();
     };
-  }, [canRead, realm, path, query, refresh, operational, users]);
+  }, [canRead, principalKey, realm, path, query, refresh, operational, users]);
 
   const prayerSheetOpen = linkedSheet === "prayers";
   const financeSheetOpen = linkedSheet === "finance";
@@ -565,7 +649,7 @@ export function ProfileWorkbook({
   }, [activeDraft]);
 
   async function loadMore() {
-    if (!page?.nextCursor || paging.current) return;
+    if (navigationLocked || !page?.nextCursor || paging.current) return;
     const request = new AbortController();
     paging.current = request;
     setLoadingMore(true);
@@ -628,6 +712,7 @@ export function ProfileWorkbook({
   }
 
   function rejectCell(message: string) {
+    const draft = draftStore.read();
     const row = inlineRow;
     const field = inlineField;
     if (!draft || !issueKey || !row || !field) return false;
@@ -670,10 +755,41 @@ export function ProfileWorkbook({
     setLookup("");
   }
 
-  function changeSort(column: MemberSheetSort) {
-    if (navigationLocked) return;
-    setDirection(sort === column && direction === "asc" ? "desc" : "asc");
-    setSort(column);
+  function applySort(order: WorkbookOrder<MemberSheetSort>, area?: WorkbookWindowArea) {
+    if (locked || draft || !canRead) return;
+    if (!page?.items.length) {
+      setSort(order.sort);
+      setDirection(order.direction);
+      return;
+    }
+    stopPaging();
+    setLoadError("");
+    const viewport = area ?? workbookWindowArea(editorRoot.current);
+    sorting.start(
+      order,
+      (signal, report) =>
+        readWorkbookSort<MemberPage>(
+          realm,
+          `${path}?${workbookSortQuery(query, order)}`,
+          page.items.length,
+          viewport,
+          report,
+          { signal },
+        ),
+      (updated, next) => {
+        setPage(updated);
+        setSort(next.sort);
+        setDirection(next.direction);
+      },
+      (error) => {
+        if (workbookSortAccessLost(error)) setPage(null);
+        setLoadError(readError(error));
+      },
+    );
+  }
+
+  function changeSort(column: MemberSheetSort, area?: WorkbookWindowArea) {
+    applySort(sorting.next({ sort, direction }, column), area);
   }
 
   function moveColumn(from: string, to: string) {
@@ -742,6 +858,7 @@ export function ProfileWorkbook({
   );
 
   function save() {
+    const draft = draftStore.read();
     if (!draft || !canWrite || locked) return;
     const { row, values } = draft;
     const original = rowValues(row);
@@ -803,6 +920,7 @@ export function ProfileWorkbook({
       cancel();
       return;
     }
+    stopPaging();
     mutation.send(
       row ? `${path}/${row.id}` : path,
       row ? "PATCH" : "POST",
@@ -899,18 +1017,30 @@ export function ProfileWorkbook({
           onRemove={() => setDraft((old) => old && { ...old, caregiver: null })}
         />
       );
-    else
-      editor = (
+    else {
+      const renderInput = (value: string) => (
         <ProfileCellInput
           {...shared}
-          value={current.values[id]}
+          value={value}
           error={error ?? (current.field === id ? issue?.message : undefined)}
           onChange={(value) => {
-            setDraft((old) => old && { ...old, values: { ...old.values, [id]: value } });
-            mutation.setFields((old) => ({ ...old, [key]: "" }));
+            const change = (old: Draft | null) =>
+              old && { ...old, values: { ...old.values, [id]: value } };
+            if (column.options || column.type === "date") setDraft(change);
+            else draftStore.update(change);
+            if (mutation.fields[key]) mutation.setFields((old) => ({ ...old, [key]: "" }));
           }}
         />
       );
+      editor = (
+        <WorkbookDraftField
+          store={draftStore}
+          select={(latest) => latest?.values[id] ?? current.values[id]}
+        >
+          {renderInput}
+        </WorkbookDraftField>
+      );
+    }
     return (
       <Stack space="compact" className="profile-workbook-cell">
         {editor}
@@ -1348,7 +1478,12 @@ export function ProfileWorkbook({
 
   const displayedRows = draft && !draft.row ? [...rows, undefined] : rows;
   return (
-    <main className="profile-workbook" aria-labelledby="profile-workbook-heading" ref={editorRoot}>
+    <main
+      className="profile-workbook"
+      aria-labelledby="profile-workbook-heading"
+      ref={editorRoot}
+      onFocusCapture={rememberEditorFocus}
+    >
       <WorkbookHeader
         workspace={workspaceHeader}
         title={profileSheetLabels[sheet]}
@@ -1414,17 +1549,22 @@ export function ProfileWorkbook({
             {page && !rows.length && !draft && (
               <EmptyState message={sheetFilter ? "Không tìm thấy hồ sơ." : "Chưa có hồ sơ."} />
             )}
-            {(page || !loadError) && (
+            {!mobile && (page || !loadError) && (
               <div className="profile-workbook-desktop">
                 <WorkbookGrid
                   label={profileSheetLabels[sheet]}
-                  columns={columnIds.map(getColumn)}
-                  sort={sort}
-                  direction={direction}
+                  columns={visibleColumns}
+                  selection={selection}
+                  sort={sorting.order?.sort ?? sort}
+                  direction={sorting.order?.direction ?? direction}
                   pinRows={pins[sheet].rows}
                   pinColumns={pins[sheet].columns}
                   locked={navigationLocked}
-                  onSort={(id) => changeSort(id as MemberSheetSort)}
+                  sortPending={sorting.pending}
+                  sortLocked={!page || locked || !!draft}
+                  placeholderHeight={sorting.rowHeight}
+                  onViewportChange={sorting.showViewport}
+                  onSort={(id, area) => changeSort(id as MemberSheetSort, area)}
                   onMove={moveColumn}
                   onEdit={(rowId, column) => {
                     const row = rows.find((r) => r.id === rowId);
@@ -1435,6 +1575,8 @@ export function ProfileWorkbook({
                   inlineEdit={
                     inlineRow && inlineField && draft
                       ? {
+                          rowId: inlineRow.id,
+                          columnId: inlineField,
                           label: getColumn(inlineField).label,
                           content:
                             inlineField === "family" ? (
@@ -1457,13 +1599,14 @@ export function ProfileWorkbook({
                         }
                       : undefined
                   }
-                  rows={displayedRows.map((row) => {
+                  rows={(sorting.preview?.rows ?? displayedRows).map((row) => {
+                    if (!row && sorting.preview) return undefined;
                     const id = row?.id ?? newId;
                     const active = activeDraft === id && !draft?.field ? draft : null;
-                    const values = active?.values ?? rowValues(row);
+                    let values = active?.values;
                     return {
                       id,
-                      action: active ? editActions : row && profileActions(row),
+                      action: () => (active ? editActions : row && profileActions(row)),
                       editing: !!active,
                       canEdit: (column) =>
                         !!row &&
@@ -1476,11 +1619,7 @@ export function ProfileWorkbook({
                         const failed = cellIssues.issues[workbookCellKey(path, id, column)];
                         if (failed)
                           return {
-                            content: (
-                              <WorkbookCellText
-                                value={profileCellLabel(column as MemberSheetSort, failed.value)}
-                              />
-                            ),
+                            content: profileCellLabel(column as MemberSheetSort, failed.value),
                             message: failed.message,
                             onRevert: () => revertCell(row, column as MemberSheetSort),
                           };
@@ -1488,21 +1627,25 @@ export function ProfileWorkbook({
                       cell: (key) => {
                         const id = key as MemberSheetSort,
                           column = getColumn(id);
-                        return active && column.id !== "age" ? (
-                          renderCell(id, active)
-                        ) : (
-                          <WorkbookCellText value={cellLabel(column, values[id])} />
-                        );
+                        if (active && column.id !== "age") return renderCell(id, active);
+                        values ??= rowValues(row);
+                        return cellLabel(column, values[id]);
                       },
                     };
                   })}
                 />
               </div>
             )}
-            {page && (
+            {mobile && page && (
               <div className="profile-workbook-mobile">
-                <div className="workbook-record-list">
-                  {displayedRows.map((row) => {
+                <WorkbookRecordWindow
+                  className="workbook-record-list"
+                  rows={sorting.preview?.rows ?? displayedRows}
+                  pending={sorting.pending}
+                  rowHeight={sorting.rowHeight}
+                  onViewportChange={sorting.showViewport}
+                  keep={activeDraft}
+                  render={(row) => {
                     const id = row?.id ?? newId;
                     const active = activeDraft === id ? draft : null;
                     const values = active?.values ?? rowValues(row);
@@ -1533,7 +1676,11 @@ export function ProfileWorkbook({
                                   <dd>
                                     {active &&
                                     column.id !== "age" &&
-                                    (!active.field || active.field === key) ? (
+                                    (!active.field ||
+                                      active.field === key ||
+                                      (active.field === "family" &&
+                                        key === "area" &&
+                                        active.family?.newName)) ? (
                                       renderCell(key, active)
                                     ) : (
                                       <WorkbookCellText value={cellLabel(column, values[key])} />
@@ -1547,8 +1694,8 @@ export function ProfileWorkbook({
                         </Stack>
                       </section>
                     );
-                  })}
-                </div>
+                  }}
+                />
               </div>
             )}
             {draft && !locked && (localError || mutation.inlineError) && (
@@ -1562,7 +1709,11 @@ export function ProfileWorkbook({
               </Button>
             )}
             {page?.nextCursor && (
-              <PaginationControl loading={loadingMore} onMore={() => void loadMore()} />
+              <PaginationControl
+                disabled={navigationLocked}
+                loading={loadingMore}
+                onMore={() => void loadMore()}
+              />
             )}
             {loadError && <Button onClick={() => setRefresh((n) => n + 1)}>Tải lại bảng</Button>}
           </Stack>
@@ -1574,10 +1725,9 @@ export function ProfileWorkbook({
           <Field label="Cột sắp xếp">
             <Select
               value={sort}
-              onChange={(e) => {
-                setSort(e.target.value as MemberSheetSort);
-                setDirection("asc");
-              }}
+              onChange={(e) =>
+                applySort({ sort: e.target.value as MemberSheetSort, direction: "asc" })
+              }
             >
               {columnIds.map((id) => (
                 <option key={id} value={id}>
@@ -1589,7 +1739,9 @@ export function ProfileWorkbook({
           <Field label="Thứ tự">
             <Select
               value={direction}
-              onChange={(e) => setDirection(e.target.value === "desc" ? "desc" : "asc")}
+              onChange={(e) =>
+                applySort({ sort, direction: e.target.value === "desc" ? "desc" : "asc" })
+              }
             >
               <option value="asc">Tăng dần</option>
               <option value="desc">Giảm dần</option>
