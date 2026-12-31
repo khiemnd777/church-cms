@@ -7,6 +7,7 @@ import { Finance } from "../../api/finance/service";
 import { Identity } from "../../api/identity/service";
 import { Database, initialize } from "../../api/infrastructure/database";
 import { RateLimit } from "../../api/infrastructure/rate-limit";
+import { businessDay, monthPeriod } from "../../api/members/dates";
 import {
   localOnly,
   SyntheticClient,
@@ -626,10 +627,8 @@ describe("P54 payment/book public contracts", () => {
     ).rejects.toThrow();
   });
   test("opening/closing are cumulative book values, not a manually seeded balance", async () => {
-    const f = await newFund(),
-      old = new Date();
-    old.setUTCMonth(old.getUTCMonth() - 1);
-    const day = `${old.toISOString().slice(0, 7)}-01`;
+    const f = await newFund();
+    const day = `${monthPeriod(businessDay(new Date(Date.now() + offset)), -1)}-01`;
     await receipt("500", f, day);
     const id = await approved("100", s, f);
     expect((await pay(id)).r.status).toBe(201);
