@@ -2,6 +2,8 @@
 
 ## Ảnh đại diện Thuộc viên và Thân hữu
 
+**Tải ảnh qua `bun start`** đã kiểm chứng Firefox với PNG **5 MiB** ở Thuộc viên và JPEG **5 MiB** ở Thân hữu. Cả hai lưu thành công và mở lại đúng mức zoom trên `Bun 1.3.1`. Ảnh quá giới hạn bị từ chối. JSON và tuyến khác giữ mức **16 KiB** tại điểm khởi động. Chưa deploy. [Kiểm thử Firefox](../output/member-avatar-start/browser-results.json) · [PR #15](https://github.com/khiemnd777/church-cms/pull/15).
+
 **Mở lại và chỉnh mức zoom đã lưu** đã được Khiêm nghiệm thu trên bản local **3490** cho cả Thuộc viên và Thân hữu. Hai hồ sơ tổng hợp được mở sẵn ở **150%**. Firefox đạt **34/34** kiểm tra. Mỗi sheet mở lại đúng **150%** sau tải lại, giữ mức cũ khi hủy, rồi lưu tiếp ở **100%** với khung ảnh khớp xem trước. Tích hợp đạt **31/31** và xác minh checksum hai bản ảnh cùng mức zoom sau phục hồi MongoDB. Safari và thiết bị thật `NOT_RUN`. Chưa deploy. [Nghiệm thu](engineering/skill-usage/records/MEMBER-AVATAR/reedit-human-review-1.json) · [Kết quả Firefox](../output/member-avatar-reedit/browser-results.json) · [Log tích hợp](../output/member-avatar-reedit/integration.log).
 
 **Kiểm chứng trước đó cho zoom 50–200%, mặc định 100%.** Firefox đạt **23 kiểm tra** trên bản local **3488**. Ảnh lưu và xem trước trùng mép ảnh ở **Thuộc viên 200%** và **Thân hữu 50% với JPEG xoay EXIF**. Sai khác kênh màu lớn nhất ở 7 điểm mỗi ảnh là **0/255** và **3/255**. Tích hợp đạt **30/30**. [Bằng chứng zoom](../output/member-avatar-zoom/browser-results.json) · [Nhật ký skill](engineering/skill-usage/records/MEMBER-AVATAR/zoom-implementation-1.json).

@@ -2,11 +2,10 @@ import { mkdir } from "node:fs/promises";
 import { firefox, type Locator } from "@playwright/test";
 import { ObjectId } from "mongodb";
 import sharp from "sharp";
-import { createApp } from "../api/app";
 import type { Config } from "../api/config";
-import { Identity } from "../api/identity/service";
+import { defaultRequestBodyLimit } from "../api/http";
 import { Database, initialize } from "../api/infrastructure/database";
-import { RateLimit } from "../api/infrastructure/rate-limit";
+import { avatarUploadLimit } from "../api/members/avatar-contract";
 import type { MemberAvatar } from "../api/members/avatar-image";
 import type { Member } from "../api/members/models";
 import { localTls } from "./local-tls";
@@ -17,6 +16,7 @@ if (process.platform !== "linux" || !process.env.CHURCH_BROWSER_CONTAINER)
 const evidence = process.env.CHURCH_EVIDENCE_DIR ?? "output/member-avatar";
 const run = crypto.randomUUID().replaceAll("-", "");
 const tls = await localTls("/tmp/church-avatar-tls");
+const ca = await Bun.file(tls.ca).text();
 const conf: Config = {
   cert: tls.cert,
   key: tls.key,
@@ -28,11 +28,10 @@ const conf: Config = {
   csrfKey: crypto.randomUUID() + crypto.randomUUID(),
 };
 const db = new Database(conf);
-const rate = new RateLimit(conf.redisUrl, conf.csrfKey);
 const restoredConf = { ...conf, database: `church_cms_test_avatar_restore_${run}` };
 const target = new Database(restoredConf);
 let targetConnected = false;
-let server: ReturnType<typeof Bun.serve> | undefined;
+let server: ReturnType<typeof startServer> | undefined;
 const checks: string[] = [];
 const measurements: Record<string, unknown> = {};
 const profile = "/tmp/church-avatar-firefox";
@@ -62,6 +61,43 @@ function verify(condition: unknown, label: string): asserts condition {
   if (!condition) throw new Error(label);
   checks.push(label);
   console.info(label);
+}
+function startServer(config: Config) {
+  return Bun.spawn(["bun", "start"], {
+    env: {
+      ...process.env,
+      APP_PORT: String(config.port),
+      APP_ORIGIN: config.origin,
+      MONGO_URL: config.mongoUrl,
+      MONGO_DB: config.database,
+      REDIS_URL: config.redisUrl,
+      CSRF_KEY: config.csrfKey,
+      TLS_CERT: config.cert,
+      TLS_KEY: config.key,
+    },
+    stdout: "ignore",
+    stderr: "inherit",
+  });
+}
+function localFetch(request: Request | string, options?: RequestInit) {
+  return fetch(request, { ...options, tls: { ca, rejectUnauthorized: true } });
+}
+async function waitForServer(child: ReturnType<typeof startServer>) {
+  for (let attempt = 0; attempt < 50 && child.exitCode === null; attempt++) {
+    const ready = await localFetch(`${conf.origin}/owner/login`).catch(() => null);
+    if (ready?.ok) {
+      await ready.body?.cancel();
+      return;
+    }
+    await Bun.sleep(100);
+  }
+  throw new Error("bun start did not become ready");
+}
+async function stopServer() {
+  if (!server) return;
+  server.kill();
+  await server.exited;
+  server = undefined;
 }
 async function login(credentials: { email: string; password: string }, path: string) {
   await page.goto(`${conf.origin}/owner/login`);
@@ -120,6 +156,28 @@ async function framingImage(format: "jpeg" | "png") {
   return format === "jpeg"
     ? pipeline.withMetadata({ orientation: 6 }).jpeg({ quality: 95 }).toBuffer()
     : pipeline.png().toBuffer();
+}
+
+function atUploadLimit(encoded: Buffer, format: "jpeg" | "png") {
+  const spare = avatarUploadLimit - encoded.length;
+  if (format === "png") {
+    // A valid private ancillary chunk preserves the dimensions and pixels of the image.
+    const chunk = Buffer.alloc(spare);
+    chunk.writeUInt32BE(spare - 12);
+    chunk.write("ruSt", 4, "ascii");
+    chunk.writeUInt32BE(Bun.hash.crc32(chunk.subarray(4, -4)), spare - 4);
+    return Buffer.concat([encoded.subarray(0, -12), chunk, encoded.subarray(-12)]);
+  }
+  // JPEG comment segments preserve the EXIF orientation and pixel data.
+  const comments = Buffer.alloc(spare);
+  for (let offset = 0; offset < spare; ) {
+    const remaining = spare - offset;
+    const size = remaining <= 65_537 ? remaining : Math.min(65_537, remaining - 4);
+    comments.writeUInt16BE(0xfffe, offset);
+    comments.writeUInt16BE(size - 2, offset + 2);
+    offset += size;
+  }
+  return Buffer.concat([encoded.subarray(0, 2), comments, encoded.subarray(2)]);
 }
 
 async function imageSamples(locator: Locator) {
@@ -240,20 +298,19 @@ async function verifyReopenAndReframe(
 
 try {
   await db.client.connect();
-  await rate.connect();
   await initialize(db.db);
-  const identity = new Identity(db, rate, conf);
-  await identity.initialize();
-  const app = createApp(identity, conf, { log: () => {} });
-  server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: conf.port,
-    tls: { cert: Bun.file(tls.cert), key: Bun.file(tls.key) },
-    fetch: (req) => app(req, { ip: "avatar-browser-local" }),
+  server = startServer(conf);
+  await waitForServer(server);
+  const api = new SyntheticClient("owner", conf.origin, async (req) => {
+    const response = await localFetch(req);
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(
+        `Fixture ${req.method} ${new URL(req.url).pathname}: ${response.status} ${error.error?.code}`,
+      );
+    }
+    return response;
   });
-  const api = new SyntheticClient("owner", conf.origin, (req) =>
-    app(req, { ip: "avatar-fixture" }),
-  );
   const credentials = await syntheticOwner(db, api);
   const church = await syntheticChurch(api, "Hội Thánh ảnh đại diện synthetic");
   const workbook = `owner/churches/${church.id}/workbook`;
@@ -263,6 +320,37 @@ try {
   const member = await api.call(endpoint, { fullName: memberName, type: "believer" });
   const visitor = await api.call(endpoint, { fullName: visitorName, type: "visitor" });
   verify(member.status === 201 && visitor.status === 201, "Tạo hồ sơ tổng hợp cho hai sheet");
+  const avatarPath = `${conf.origin}/api/v1/${endpoint}/${member.payload.data.member.id}/avatar`;
+  const headers = { cookie: api.cookie(), origin: conf.origin, "x-csrf-token": api.csrf };
+  const oversized = await localFetch(avatarPath, {
+    method: "POST",
+    headers: { ...headers, "content-type": "image/png" },
+    body: new Uint8Array(avatarUploadLimit + 1),
+  });
+  verify(oversized.status === 413, "bun start từ chối ảnh 5 MiB cộng 1 byte");
+  await oversized.body?.cancel();
+  const json = JSON.stringify({ padding: "x".repeat(defaultRequestBodyLimit) });
+  const jsonHeaders = { ...headers, "content-type": "application/json" };
+  for (const body of [
+    json,
+    new ReadableStream<Uint8Array>({
+      start(stream) {
+        stream.enqueue(new TextEncoder().encode(json));
+        stream.close();
+      },
+    }),
+  ]) {
+    const response = await localFetch(avatarPath, { method: "POST", headers: jsonHeaders, body });
+    verify(response.status === 413, "bun start giữ giới hạn 16 KiB cho JSON chỉnh zoom");
+    await response.body?.cancel();
+  }
+  const otherUpload = await localFetch(`${conf.origin}/api/v1/${endpoint}`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "image/png" },
+    body: new Uint8Array(defaultRequestBodyLimit + 1),
+  });
+  verify(otherUpload.status === 413, "Định dạng ảnh không nâng giới hạn của tuyến tạo hồ sơ");
+  await otherUpload.body?.cancel();
   await login(credentials, workbook);
   const row = page.locator(".workbook-grid tbody tr").filter({ hasText: memberName });
   const cell = row.locator('td[data-column="avatar"]');
@@ -299,7 +387,7 @@ try {
   );
   await page.emulateMedia({ colorScheme: "dark" });
   await cell.dblclick();
-  const zoomPng = await framingImage("png");
+  const zoomPng = atUploadLimit(await framingImage("png"), "png");
   await choose(editor, zoomPng);
   const desktopCanvas = editor.locator("canvas:visible");
   const desktopZoom = editor.getByRole("slider", { name: "Mức zoom" });
@@ -320,7 +408,15 @@ try {
     "Phím End phóng to 200%, vùng ảnh thay đổi và khóa nút ở mức tối đa",
   );
   await page.screenshot({ path: `${evidence}/desktop-dark.png` });
+  const desktopUpload = page.waitForResponse(
+    (res) => res.request().method() === "POST" && res.url() === avatarPath,
+  );
   await editor.getByRole("button", { name: "Lưu ảnh" }).click();
+  const savedPng = await desktopUpload;
+  verify(
+    savedPng.status() === 201 && savedPng.request().postDataBuffer()?.length === avatarUploadLimit,
+    "bun start nhận PNG đúng 5 MiB từ ô Ảnh đại diện Thuộc viên",
+  );
   await editor.waitFor({ state: "hidden" });
   const saved = await loadedImage(cell);
   verifyFraming(
@@ -346,7 +442,8 @@ try {
   const visitorButton = page.getByRole("button", { name: `Sửa ảnh đại diện của ${visitorName}` });
   await visitorButton.click();
   const modal = page.getByRole("dialog", { name: "Ảnh đại diện", exact: true });
-  await choose(modal, await framingImage("jpeg"), "image/jpeg");
+  const zoomJpeg = atUploadLimit(await framingImage("jpeg"), "jpeg");
+  await choose(modal, zoomJpeg, "image/jpeg");
   const mobileCanvas = modal.locator("canvas:visible");
   const mobileZoom = modal.getByRole("slider", { name: "Mức zoom" });
   await mobileCanvas.waitFor();
@@ -364,7 +461,18 @@ try {
   await page.screenshot({ path: `${evidence}/mobile-dark.png` });
   await page.emulateMedia({ colorScheme: "light" });
   await page.screenshot({ path: `${evidence}/mobile-light.png` });
+  const mobileUpload = page.waitForResponse(
+    (res) =>
+      res.request().method() === "POST" &&
+      res.url().endsWith(`/${visitor.payload.data.member.id}/avatar`),
+  );
   await modal.getByRole("button", { name: "Lưu ảnh" }).click();
+  const savedJpeg = await mobileUpload;
+  verify(
+    savedJpeg.status() === 201 &&
+      savedJpeg.request().postDataBuffer()?.length === avatarUploadLimit,
+    "bun start nhận JPEG đúng 5 MiB từ ô Ảnh đại diện Thân hữu",
+  );
   await modal.waitFor({ state: "hidden" });
   const visitorSaved = await loadedImage(visitorButton);
   await page.reload();
@@ -459,8 +567,7 @@ try {
   const tools = process.env.CHURCH_BROWSER_MONGO_TOOLS;
   if (tools) {
     // Stop the synthetic HTTP listener before taking the archive. No app writes can arrive.
-    await server.stop();
-    server = undefined;
+    await stopServer();
     await target.client.connect();
     targetConnected = true;
     verify(!(await target.db.listCollections().hasNext()), "Database nhận restore trống");
@@ -498,15 +605,8 @@ try {
     await target.db
       .collection<MemberAvatar>("member_avatars")
       .deleteMany({ expiresAt: { $exists: true } });
-    const restoredIdentity = new Identity(target, rate, restoredConf);
-    await restoredIdentity.initialize();
-    const restoredApp = createApp(restoredIdentity, restoredConf, { log: () => {} });
-    server = Bun.serve({
-      hostname: "127.0.0.1",
-      port: conf.port,
-      tls: { cert: Bun.file(tls.cert), key: Bun.file(tls.key) },
-      fetch: (req) => restoredApp(req, { ip: "avatar-browser-restored" }),
-    });
+    server = startServer(restoredConf);
+    await waitForServer(server);
     await context.clearCookies();
     await login(credentials, workbook);
     verify(
@@ -537,10 +637,9 @@ try {
   throw error;
 } finally {
   await context.close();
-  if (server) await server.stop(true);
+  await stopServer();
   if (targetConnected) await target.db.dropDatabase();
   await target.client.close();
   await db.db.dropDatabase();
   await db.client.close();
-  if (rate.client.isOpen) rate.client.destroy();
 }
