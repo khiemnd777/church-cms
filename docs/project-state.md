@@ -1,5 +1,13 @@
 # Hiện trạng Church CMS
 
+## Ảnh đại diện Thuộc viên và Thân hữu
+
+**Mở lại và chỉnh mức zoom đã lưu** đã được Khiêm nghiệm thu trên bản local **3490** cho cả Thuộc viên và Thân hữu. Hai hồ sơ tổng hợp được mở sẵn ở **150%**. Firefox đạt **34/34** kiểm tra. Mỗi sheet mở lại đúng **150%** sau tải lại, giữ mức cũ khi hủy, rồi lưu tiếp ở **100%** với khung ảnh khớp xem trước. Tích hợp đạt **31/31** và xác minh checksum hai bản ảnh cùng mức zoom sau phục hồi MongoDB. Safari và thiết bị thật `NOT_RUN`. Chưa deploy. [Nghiệm thu](engineering/skill-usage/records/MEMBER-AVATAR/reedit-human-review-1.json) · [Kết quả Firefox](../output/member-avatar-reedit/browser-results.json) · [Log tích hợp](../output/member-avatar-reedit/integration.log).
+
+**Kiểm chứng trước đó cho zoom 50–200%, mặc định 100%.** Firefox đạt **23 kiểm tra** trên bản local **3488**. Ảnh lưu và xem trước trùng mép ảnh ở **Thuộc viên 200%** và **Thân hữu 50% với JPEG xoay EXIF**. Sai khác kênh màu lớn nhất ở 7 điểm mỗi ảnh là **0/255** và **3/255**. Tích hợp đạt **30/30**. [Bằng chứng zoom](../output/member-avatar-zoom/browser-results.json) · [Nhật ký skill](engineering/skill-usage/records/MEMBER-AVATAR/zoom-implementation-1.json).
+
+**Kiểm chứng trước đó cho lưu và phục hồi ảnh.** **30/30** test tích hợp đạt. Firefox đạt **15 kiểm tra**, gồm đọc ảnh của cả hai sheet bằng phiên đăng nhập mới sau `mongodump` và `mongorestore`. Mẫu 500 hàng phát sinh **28 URL ảnh khác nhau**, giữ ô chọn và vị trí cuộn **23.887 px**. Typecheck, lint, build và `ui:check` đạt. Safari và thiết bị thật `NOT_RUN`. Chưa áp schema lên cơ sở dữ liệu dùng chung. [Kế hoạch](project-plan.md#ảnh-đại-diện-thuộc-viên-và-thân-hữu) · [Tích hợp](../output/member-avatar/integration.log) · [Firefox](../output/member-avatar/browser-results.json) · [Nhật ký skill](engineering/skill-usage/records/MEMBER-AVATAR/implementation-1.json).
+
 ## Điều tra hiệu năng DataGrid
 
 **DataGrid gói 1 đã triển khai local, chờ Khiêm nghiệm thu.** Ở 500 hàng, trung vị từ lúc gõ đến sau hai frame đạt **24,7 ms desktop**, **24,0 ms mobile**, dưới mục tiêu **80 ms**. Phép đo đối chứng desktop cùng đợt là **211,65 ms**. Chrome và ca Firefox trọng tâm kiểm giữ bản nháp, focus, bàn phím, ghim và lưu một lần. Tích hợp API đạt **10/10**, chuẩn UI Firefox đạt **314 kiểm tra**. Tám bộ Firefox diện rộng dừng ở cùng điểm điều hướng cũ trên cả hai bản. [Kế hoạch](project-plan.md#datagrid--gói-1--hiển-thị-và-sửa-ô-ở-500-hàng) · [Kiểm chứng gói 1](tasks/CHURCH-WORKBOOK.md#datagrid--kiểm-chứng-gói-1-ở-500-hàng) · [Báo cáo điều tra](performance/CUSTOM_DATAGRID_PERFORMANCE_AUDIT.md).

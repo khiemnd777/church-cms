@@ -39,7 +39,7 @@ export function WorkbookRimAction({
   );
 }
 
-export interface WorkbookInlineEdit {
+export type WorkbookInlineEdit = {
   rowId: string;
   columnId: string;
   label: string;
@@ -47,12 +47,15 @@ export interface WorkbookInlineEdit {
   locked: boolean;
   error?: string;
   onRevert?: () => void;
-  onSave: (error?: string) => undefined | false;
   onCancel: () => void;
-}
+} & (
+  | { saveMode: "explicit"; onSave?: never }
+  | { saveMode?: undefined; onSave: (error?: string) => undefined | false }
+);
 
 function focusCellControl(content: HTMLElement | null) {
-  const fields = "input:not(:disabled), select:not(:disabled), textarea:not(:disabled)";
+  const fields =
+    "input:not(:disabled):not([hidden]), select:not(:disabled), textarea:not(:disabled)";
   const field =
     content?.querySelector<HTMLElement>(`:is(${fields})[data-workbook-editor]`) ??
     content?.querySelector<HTMLElement>(fields) ??
@@ -75,6 +78,7 @@ export function WorkbookInlineEditor({
   const pointerInside = useRef(false);
   const errorId = useId();
   const { locked, onSave } = edit;
+  const explicit = edit.saveMode === "explicit";
 
   useLayoutEffect(() => {
     const panel = ref.current;
@@ -134,17 +138,18 @@ export function WorkbookInlineEditor({
 
   const saveOnExit = useCallback(() => {
     // A breakpoint can hide the desktop editor before React switches branches.
-    if (locked || requested.current || isWorkbookMobile()) return;
+    if (explicit || locked || requested.current || isWorkbookMobile()) return;
     requested.current = true;
     leaving.current = true;
     const invalid = content.current?.querySelector<HTMLInputElement>("input:invalid");
-    if (onSave(invalid ? "Giá trị nhập chưa hợp lệ." : undefined) === false) {
+    if (onSave?.(invalid ? "Giá trị nhập chưa hợp lệ." : undefined) === false) {
       requested.current = false;
       leaving.current = false;
     }
-  }, [locked, onSave]);
+  }, [explicit, locked, onSave]);
 
   useLayoutEffect(() => {
+    if (explicit) return;
     function pointerDown(event: PointerEvent) {
       if (!(event.target instanceof Node)) return;
       pointerInside.current = !!ref.current?.contains(event.target);
@@ -165,9 +170,10 @@ export function WorkbookInlineEditor({
       document.removeEventListener("pointercancel", pointerEnd, true);
       document.removeEventListener("click", outsideClick, true);
     };
-  }, [saveOnExit]);
+  }, [explicit, saveOnExit]);
 
   function blur(event: FocusEvent<HTMLDivElement>) {
+    if (explicit) return;
     if (
       event.currentTarget.contains(event.relatedTarget) ||
       (!event.relatedTarget && pointerInside.current)
@@ -226,23 +232,25 @@ export function WorkbookInlineEditor({
           {edit.error}
         </span>
       )}
-      <div className="workbook-editor-rim">
-        {edit.error && (
+      {!explicit && (
+        <div className="workbook-editor-rim">
+          {edit.error && (
+            <WorkbookRimAction
+              icon="cellAlert"
+              label={`Xem lỗi ô ${edit.label}`}
+              tooltip={edit.error}
+              boundary={ref}
+            />
+          )}
           <WorkbookRimAction
-            icon="cellAlert"
-            label={`Xem lỗi ô ${edit.label}`}
-            tooltip={edit.error}
+            icon={edit.onRevert ? "undo" : "close"}
+            label={edit.onRevert ? "Hoàn tác" : "Hủy sửa ô"}
             boundary={ref}
+            disabled={edit.locked}
+            onClick={edit.onRevert ?? edit.onCancel}
           />
-        )}
-        <WorkbookRimAction
-          icon={edit.onRevert ? "undo" : "close"}
-          label={edit.onRevert ? "Hoàn tác" : "Hủy sửa ô"}
-          boundary={ref}
-          disabled={edit.locked}
-          onClick={edit.onRevert ?? edit.onCancel}
-        />
-      </div>
+        </div>
+      )}
     </div>
   );
 }

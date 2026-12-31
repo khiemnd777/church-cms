@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { MongoError, ObjectId } from "mongodb";
+import sharp from "sharp";
 import { createApp } from "../../api/app";
 import type { TenantGrant } from "../../api/authorization/tenant-grant";
 import { config } from "../../api/config";
@@ -8,6 +10,15 @@ import { OwnerOperations } from "../../api/identity/owner-operations";
 import { Identity } from "../../api/identity/service";
 import { Database, initialize } from "../../api/infrastructure/database";
 import { RateLimit } from "../../api/infrastructure/rate-limit";
+import {
+  avatarSize,
+  avatarSourceLimit,
+  avatarSourceSide,
+  avatarStoredLimit,
+  avatarUploadLimit,
+  avatarZoomHeader,
+} from "../../api/members/avatar-contract";
+import type { MemberAvatar } from "../../api/members/avatar-image";
 import { businessDay } from "../../api/members/dates";
 import { Members } from "../../api/members/service";
 import { writeEvidence } from "../evidence";
@@ -28,14 +39,17 @@ class Client {
   jar = new Map<string, string>();
   csrf = "";
   ip = crypto.randomUUID();
-  constructor(public realm: "owner" | "church" = "owner") {}
-  async call(
+  constructor(
+    public realm: "owner" | "church" = "owner",
+    private handler?: typeof app,
+  ) {}
+  async fetch(
     path: string,
     body?: object,
     method = body ? "POST" : "GET",
     headers: Record<string, string> = {},
   ) {
-    const response = await app(
+    const response = await (this.handler ?? app)(
       new Request(`${conf.origin}/api/v1/${path}`, {
         method,
         headers: {
@@ -45,7 +59,7 @@ class Client {
             : {}),
           ...headers,
         },
-        ...(body ? { body: JSON.stringify(body) } : {}),
+        ...(body ? { body: body instanceof Blob ? body : JSON.stringify(body) } : {}),
       }),
       { ip: this.ip },
     );
@@ -55,6 +69,15 @@ class Client {
       if (pair.slice(i + 1)) this.jar.set(pair.slice(0, i), pair.slice(i + 1));
       else this.jar.delete(pair.slice(0, i));
     }
+    return response;
+  }
+  async call(
+    path: string,
+    body?: object,
+    method = body ? "POST" : "GET",
+    headers: Record<string, string> = {},
+  ) {
+    const response = await this.fetch(path, body, method, headers);
     const json = response.status === 204 ? null : await response.json();
     if (json?.data?.csrfToken) this.csrf = json.data.csrfToken;
     return { status: response.status, json, headers: response.headers };
@@ -84,12 +107,12 @@ class Client {
 const defaults = { unitType: "area", defaultAssignmentMode: "auto" };
 const path = (id: string, realm: "owner" | "church" = "owner") =>
   `${realm === "owner" ? "owner/" : ""}churches/${id}/organization`;
-async function newOwner() {
-  const fixture = await new OwnerOperations(db).create({
+async function newOwner(target = db, handler?: typeof app) {
+  const fixture = await new OwnerOperations(target).create({
       email: `${crypto.randomUUID()}@example.test`,
       displayName: "Owner synthetic",
     }),
-    c = new Client(),
+    c = new Client("owner", handler),
     pw = `Owner 🌿 ${crypto.randomUUID()}`;
   expect((await c.login(fixture.email, fixture.temporaryPassword)).status).toBe(200);
   expect(
@@ -175,6 +198,365 @@ const visitor = {
   referrer: null,
   caregiverId: null,
 };
+
+const avatars = db.db.collection<MemberAvatar>("member_avatars");
+const imageBlob = async (format: "jpeg" | "png" = "png") => {
+  const bytes = await sharp({
+    create: { width: 360, height: 240, channels: 3, background: "#536e94" },
+  })
+    .toFormat(format)
+    .toBuffer();
+  return new Blob([new Uint8Array(bytes)], { type: `image/${format}` });
+};
+const stageAvatar = (client: Client, path: string, image: Blob, zoom?: string) =>
+  client.call(`${path}/avatar`, image, "POST", {
+    "content-type": image.type,
+    ...(zoom !== undefined ? { [avatarZoomHeader]: zoom } : {}),
+  });
+const avatarUrl = (path: string, id: string) => `${path}/avatar?v=${id}`;
+const avatarEditUrl = (path: string, id: string) => `${avatarUrl(path, id)}&edit=1`;
+
+describe("AvatarField · local synthetic MongoDB", () => {
+  test("reopens the saved zoom, reframes the same bounded source and handles older avatars", async () => {
+    const c = await church();
+    const outside = await church();
+    const row = await made(c);
+    const otherRow = await made(c);
+    const profile = `${mp(c.id)}/${row.id}`;
+    const outsideUser = (await user(outside, "secretary")).client;
+    const memberUser = (await user(c, "member")).client;
+    const churchProfile = `${mp(c.id, "church")}/${row.id}`;
+    const original = await sharp({
+      create: { width: 1537, height: 811, channels: 3, background: "#3256a8" },
+    })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    const upload = await stageAvatar(
+      owner,
+      profile,
+      new Blob([new Uint8Array(original)], { type: "image/jpeg" }),
+      "150",
+    );
+    expect(upload.status).toBe(201);
+    const firstId: string = upload.json.data.id;
+    expect((await owner.fetch(avatarEditUrl(profile, firstId))).status).toBe(404);
+    expect((await owner.write(profile, { avatarUploadId: firstId }, row.version)).status).toBe(200);
+
+    const source = await owner.fetch(avatarEditUrl(profile, firstId));
+    expect(source.status).toBe(200);
+    expect(source.headers.get(avatarZoomHeader)).toBe("150");
+    expect(source.headers.get("cache-control")).toBe("no-store");
+    const sourceBytes = new Uint8Array(await source.arrayBuffer());
+    expect(sourceBytes.length).toBeLessThanOrEqual(avatarSourceLimit);
+    const sourceInfo = await sharp(sourceBytes).metadata();
+    expect(sourceInfo.height).toBe(avatarSourceSide);
+    expect(sourceInfo.width).toBeLessThan(sourceInfo.height);
+    expect(sourceInfo.exif).toBeUndefined();
+    expect((await memberUser.fetch(avatarEditUrl(churchProfile, firstId))).status).toBe(403);
+    expect((await outsideUser.fetch(avatarEditUrl(churchProfile, firstId))).status).toBe(403);
+    expect(
+      (
+        await owner.write(`${mp(c.id)}/${otherRow.id}/avatar`, {
+          sourceAvatarId: firstId,
+          zoom: 100,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await owner.write(`${profile}/avatar`, { sourceAvatarId: firstId, zoom: 201 })).status,
+    ).toBe(422);
+    const thumbnail = await owner.fetch(avatarUrl(profile, firstId));
+    expect(thumbnail.headers.get(avatarZoomHeader)).toBeNull();
+    expect((await thumbnail.arrayBuffer()).byteLength).toBeLessThanOrEqual(avatarStoredLimit);
+
+    const reframed = await owner.write(`${profile}/avatar`, { sourceAvatarId: firstId, zoom: 100 });
+    expect(reframed.status).toBe(201);
+    const secondId: string = reframed.json.data.id;
+    expect((await owner.fetch(avatarEditUrl(profile, firstId))).headers.get(avatarZoomHeader)).toBe(
+      "150",
+    );
+    expect((await owner.write(profile, { avatarUploadId: secondId }, row.version + 1)).status).toBe(
+      200,
+    );
+    const edited = await owner.fetch(avatarEditUrl(profile, secondId));
+    expect(edited.status).toBe(200);
+    expect(edited.headers.get(avatarZoomHeader)).toBe("100");
+    expect(new Uint8Array(await edited.arrayBuffer())).toEqual(sourceBytes);
+    expect((await owner.fetch(avatarEditUrl(profile, firstId))).status).toBe(404);
+    expect(
+      (await owner.write(`${profile}/avatar`, { sourceAvatarId: firstId, zoom: 100 })).status,
+    ).toBe(404);
+
+    await avatars.updateOne({ _id: new ObjectId(secondId) }, { $unset: { edit: "" } });
+    const legacy = await owner.fetch(avatarEditUrl(profile, secondId));
+    expect(legacy.status).toBe(204);
+    expect(legacy.headers.get(avatarZoomHeader)).toBeNull();
+    expect((await owner.fetch(avatarUrl(profile, secondId))).status).toBe(200);
+    const unsupported = await owner.write(`${profile}/avatar`, {
+      sourceAvatarId: secondId,
+      zoom: 150,
+    });
+    expect(unsupported.status).toBe(422);
+    expect(unsupported.json.error.code).toBe("AVATAR_RESELECT");
+  }, 30_000);
+
+  test("checks input and scope, replaces atomically, and replays a committed request", async () => {
+    const c = await church();
+    const d = await church();
+    const row = await made(c);
+    const profile = `${mp(c.id)}/${row.id}`;
+    const secretary = (await user(c, "secretary")).client;
+    const outsider = (await user(d, "secretary")).client;
+    const readOnly = (await user(c, "member")).client;
+    const churchProfile = `${mp(c.id, "church")}/${row.id}`;
+    const image = await imageBlob();
+    const wrongType = new Blob(["synthetic"], { type: "image/gif" });
+    const malformed = new Blob(["synthetic"], { type: "image/png" });
+    const oversized = new Blob([new Uint8Array(avatarUploadLimit + 1)], { type: "image/png" });
+    const largeDimensions = await sharp({
+      create: { width: 4500, height: 4500, channels: 3, background: "#536e94" },
+    })
+      .png()
+      .toBuffer();
+    expect((await stageAvatar(owner, profile, wrongType)).status).toBe(415);
+    expect((await stageAvatar(owner, profile, malformed)).status).toBe(422);
+    expect((await stageAvatar(owner, profile, oversized)).status).toBe(413);
+    expect(
+      (
+        await stageAvatar(
+          owner,
+          profile,
+          new Blob([new Uint8Array(largeDimensions)], { type: "image/png" }),
+        )
+      ).status,
+    ).toBe(422);
+    expect((await stageAvatar(readOnly, churchProfile, image)).status).toBe(403);
+    expect((await stageAvatar(outsider, churchProfile, image)).status).toBe(403);
+    for (const zoom of ["49", "201", "125.5", "100, 150", ""]) {
+      const response = await stageAvatar(owner, profile, image, zoom);
+      expect(response.status).toBe(422);
+      expect(response.json.error.code).toBe("AVATAR_ZOOM_INVALID");
+    }
+    expect(await avatars.countDocuments({ memberId: new ObjectId(row.id) })).toBe(0);
+
+    const staged = await stageAvatar(secretary, churchProfile, image);
+    expect(staged.status).toBe(201);
+    const avatarUploadId: string = staged.json.data.id;
+    expect((await secretary.fetch(avatarUrl(churchProfile, avatarUploadId))).status).toBe(404);
+    expect(
+      (await owner.write(profile, { avatarUploadId, fullName: "Ngoài phạm vi" }, row.version))
+        .status,
+    ).toBe(422);
+    expect((await owner.write(profile, { avatarUploadId }, row.version)).status).toBe(422);
+    const otherMember = await made(c);
+    expect(
+      (
+        await secretary.write(
+          `${mp(c.id, "church")}/${otherMember.id}`,
+          { avatarUploadId },
+          otherMember.version,
+        )
+      ).status,
+    ).toBe(422);
+    const key = crypto.randomUUID();
+    const saved = await secretary.write(churchProfile, { avatarUploadId }, row.version, key);
+    expect(saved.status).toBe(200);
+    expect(saved.json.data.member.version).toBe(row.version + 1);
+    const replay = await secretary.write(churchProfile, { avatarUploadId }, row.version, key);
+    expect(replay.status).toBe(200);
+    expect(replay.json.meta.replayed).toBe(true);
+    const photo = await owner.fetch(avatarUrl(profile, avatarUploadId));
+    expect(photo.status).toBe(200);
+    expect(photo.headers.get("content-type")).toBe("image/webp");
+    expect(photo.headers.get("cache-control")).toBe("no-store");
+    const bytes = new Uint8Array(await photo.arrayBuffer());
+    expect(bytes.length).toBeLessThanOrEqual(avatarStoredLimit);
+    const metadata = await sharp(bytes).metadata();
+    expect([metadata.width, metadata.height]).toEqual([avatarSize, avatarSize]);
+    expect(metadata.exif).toBeUndefined();
+    expect((await outsider.fetch(avatarUrl(churchProfile, avatarUploadId))).status).toBe(403);
+    const stored = await avatars.findOne({ _id: new ObjectId(avatarUploadId) });
+    expect(stored?.hash).toBe(createHash("sha256").update(bytes).digest("hex"));
+    expect(stored?.expiresAt).toBeUndefined();
+
+    const nextStage = await stageAvatar(secretary, churchProfile, await imageBlob("jpeg"));
+    expect(nextStage.status).toBe(201);
+    const nextId: string = nextStage.json.data.id;
+    const competing = await stageAvatar(secretary, churchProfile, image);
+    expect(competing.status).toBe(201);
+    const results = await Promise.all([
+      secretary.write(churchProfile, { avatarUploadId: nextId }, row.version + 1),
+      secretary.write(churchProfile, { avatarUploadId: competing.json.data.id }, row.version + 1),
+    ]);
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 412]);
+    const detail = await owner.call(profile);
+    expect(detail.json.data.version).toBe(row.version + 2);
+    expect(detail.json.data.avatarId).not.toBe(avatarUploadId);
+    const unusedId = results[0]?.status === 412 ? nextId : competing.json.data.id;
+    await avatars.updateOne({ _id: new ObjectId(unusedId) }, { $set: { expiresAt: new Date(0) } });
+    expect(
+      (await secretary.write(churchProfile, { avatarUploadId: unusedId }, row.version + 2)).status,
+    ).toBe(422);
+    expect((await owner.fetch(avatarUrl(profile, avatarUploadId))).status).toBe(404);
+    expect(
+      await avatars.countDocuments({
+        memberId: new ObjectId(row.id),
+        expiresAt: { $exists: false },
+      }),
+    ).toBe(1);
+    const history = await db.db.collection("member_history").findOne({
+      memberId: new ObjectId(row.id),
+      version: row.version + 2,
+    });
+    expect(history?.changedFields).toEqual(["avatarId"]);
+    expect(history?.after.avatarId).toBe(detail.json.data.avatarId);
+    const list = await owner.call(`${mp(c.id)}?type=believer`);
+    const listed = list.json.data.items.find((item: { id: string }) => item.id === row.id);
+    expect(listed.avatarId).toBe(detail.json.data.avatarId);
+    expect(listed.bytes).toBeUndefined();
+  }, 30_000);
+
+  const restoreContainer = process.env.CHURCH_AVATAR_MONGO_TOOLS_CONTAINER;
+  test.skipIf(!restoreContainer)(
+    "backup and restore verify both sheets, bytes, validators, TTL and fresh authorization",
+    async () => {
+      const c = await church();
+      const fixtures = [
+        await made(c, { fullName: "Avatar Thuộc viên" }),
+        await made(c, { fullName: "Avatar Thân hữu", type: "visitor", membership: null, visitor }),
+      ];
+      const expected: {
+        memberId: string;
+        type: string;
+        id: string;
+        hash: string;
+        sourceHash: string;
+      }[] = [];
+      for (const row of fixtures) {
+        const profile = `${mp(c.id)}/${row.id}`;
+        const staged = await stageAvatar(owner, profile, await imageBlob(), "150");
+        expect(staged.status).toBe(201);
+        const id: string = staged.json.data.id;
+        expect((await owner.write(profile, { avatarUploadId: id }, row.version)).status).toBe(200);
+        const linked = await avatars.findOne({ _id: new ObjectId(id) });
+        if (!linked?.edit) throw new Error("Missing avatar source before backup");
+        expected.push({
+          memberId: row.id,
+          type: row.type,
+          id,
+          hash: linked.hash,
+          sourceHash: linked.edit.hash,
+        });
+      }
+      const pending = await stageAvatar(owner, `${mp(c.id)}/${fixtures[0].id}`, await imageBlob());
+      expect(pending.status).toBe(201);
+      const restoreName = `church_cms_test_avatar_restore_${crypto.randomUUID().replaceAll("-", "")}`;
+      const restoreConf = {
+        ...conf,
+        database: restoreName,
+        csrfKey: crypto.randomUUID() + crypto.randomUUID(),
+      };
+      const target = new Database(restoreConf);
+      const restoreRate = new RateLimit(conf.redisUrl, restoreConf.csrfKey);
+      await target.client.connect();
+      try {
+        expect(await target.db.listCollections().hasNext()).toBe(false);
+        // This suite issues requests serially apart from awaited races. There are no writers in
+        // flight on the synthetic source database while its archive is produced.
+        const tools = ["docker", "exec", "-i", restoreContainer as string];
+        const archive = Bun.spawnSync([
+          ...tools,
+          "mongodump",
+          "--db",
+          conf.database,
+          "--archive",
+          "--gzip",
+        ]);
+        expect(archive.exitCode).toBe(0);
+        expect(archive.stdout.length).toBeGreaterThan(0);
+        const restored = Bun.spawnSync(
+          [
+            ...tools,
+            "mongorestore",
+            "--archive",
+            "--gzip",
+            "--nsInclude",
+            `${conf.database}.*`,
+            "--nsFrom",
+            `${conf.database}.*`,
+            "--nsTo",
+            `${restoreName}.*`,
+          ],
+          { stdin: archive.stdout },
+        );
+        expect(restored.exitCode).toBe(0);
+        const recovered = target.db.collection<MemberAvatar>("member_avatars");
+        const sourceSchema = (
+          await db.db.listCollections({ name: "member_avatars" }, { nameOnly: false }).next()
+        )?.options;
+        expect(
+          (await target.db.listCollections({ name: "member_avatars" }, { nameOnly: false }).next())
+            ?.options,
+        ).toEqual(sourceSchema);
+        expect(
+          (await recovered.listIndexes().toArray()).find((i) => i.name === "member_avatar_expiry")
+            ?.expireAfterSeconds,
+        ).toBe(0);
+        expect(
+          await recovered.countDocuments({
+            _id: new ObjectId(pending.json.data.id),
+            expiresAt: { $exists: true },
+          }),
+        ).toBe(1);
+        await recovered.deleteMany({ expiresAt: { $exists: true } });
+        await target.sessions.updateMany(
+          { revokedAt: { $exists: false } },
+          { $set: { revokedAt: new Date() }, $inc: { writeFence: 1 } },
+        );
+        await restoreRate.connect();
+        const identity = new Identity(target, restoreRate, restoreConf);
+        await identity.initialize();
+        const recoveredApp = createApp(identity, restoreConf, { log: () => {} });
+        const recoveredOwner = await newOwner(target, recoveredApp);
+        for (const item of expected) {
+          const linked = await recovered.findOne({ _id: new ObjectId(item.id) });
+          expect(linked?.churchId.toHexString()).toBe(c.id);
+          expect(linked?.memberId.toHexString()).toBe(item.memberId);
+          expect(linked?.expiresAt).toBeUndefined();
+          const row = await recoveredOwner.call(`${mp(c.id)}?type=${item.type}`);
+          expect(
+            row.json.data.items.find((x: { id: string }) => x.id === item.memberId)?.avatarId,
+          ).toBe(item.id);
+          const photo = await recoveredOwner.fetch(
+            avatarUrl(`${mp(c.id)}/${item.memberId}`, item.id),
+          );
+          expect(photo.status).toBe(200);
+          expect(
+            createHash("sha256")
+              .update(new Uint8Array(await photo.arrayBuffer()))
+              .digest("hex"),
+          ).toBe(item.hash);
+          const source = await recoveredOwner.fetch(
+            avatarEditUrl(`${mp(c.id)}/${item.memberId}`, item.id),
+          );
+          expect(source.status).toBe(200);
+          expect(source.headers.get(avatarZoomHeader)).toBe("150");
+          expect(
+            createHash("sha256")
+              .update(new Uint8Array(await source.arrayBuffer()))
+              .digest("hex"),
+          ).toBe(item.sourceHash);
+        }
+      } finally {
+        if (restoreRate.client.isOpen) restoreRate.client.destroy();
+        await target.db.dropDatabase();
+        await target.client.close();
+      }
+    },
+    60_000,
+  );
+});
 describe("P2.2 real Mongo/HTTP contracts", () => {
   test("workbook sorts all matching rows with nullable values and binds the cursor to tenant and sort", async () => {
     const c = await church();

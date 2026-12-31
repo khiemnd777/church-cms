@@ -1,4 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  avatarSourceLimit,
+  avatarZoom,
+  avatarZoomHeader,
+  parseAvatarZoom,
+} from "../api/members/avatar-contract";
 import type { MemberSheetSort } from "../api/members/sheet-sort";
 import type { AccountSheetPage } from "../api/workbook/account-columns";
 import {
@@ -13,7 +19,7 @@ import {
 import type { WorkbookWindowArea } from "../api/workbook/window-contract";
 import { type AccountFilter, AccountWorkbook, accountWorkbookDefault } from "./account-workbook";
 import type { ResumeReset } from "./accounts-api";
-import { ApiError } from "./api";
+import { ApiError, requestWorkbookStream } from "./api";
 import type { SettingsContext } from "./church-settings";
 import { DataExchangePanel } from "./data-exchange";
 import type { ExpenseContext } from "./expenses-api";
@@ -31,6 +37,7 @@ import {
   ministryLabels,
   ProfileCellInput,
   type ProfileChoice,
+  type ProfileColumnId,
   ProfileLookup,
   type ProfileRow,
   type ProfileSheet,
@@ -66,6 +73,7 @@ import {
   TextInput,
   useActionFeedback,
 } from "./ui/components";
+import { AvatarField, AvatarThumbnail } from "./ui/components/avatar-field";
 import { WorkbookCellText } from "./ui/components/workbook-cell-text";
 import { type WorkbookCellPosition, WorkbookGrid } from "./ui/components/workbook-grid";
 import { WorkbookRecordWindow } from "./ui/components/workbook-record-window";
@@ -170,6 +178,7 @@ function profileCellLabel(field: MemberSheetSort, cell: ProfileDraftCell): strin
 const sheetTypes = ["believer", "visitor"] as const;
 const tabsId = "profile-workbook-sheets";
 const newId = "new";
+const avatarColumn = { id: "avatar", label: "Ảnh đại diện", sortable: false } as const;
 const profileFields: Partial<Record<MemberSheetSort, string>> = {
   firstVisit: "visitor.firstVisit",
   believedOn: "visitor.believedOn",
@@ -296,6 +305,17 @@ export function ProfileWorkbook({
     return query ? { query, label: query } : null;
   });
   const { draft, setDraft, draftStore } = useWorkbookDraft<Draft>();
+  const [avatarEdit, setAvatarEdit] = useState<{
+    row: ProfileRow;
+    file?: File;
+    source?: "loading" | "legacy" | { blob: Blob; zoom: number };
+    zoom: number;
+    error?: string;
+    conflict?: boolean;
+  } | null>(null);
+  const avatarUpload = useRef<AbortController | null>(null);
+  const avatarSourceRead = useRef<AbortController | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
   const cellIssues = useWorkbookCellIssues<ProfileDraftCell>();
   const operationalCellIssues = useWorkbookCellIssues<SheetValue>();
   const inlineRow = draft?.row;
@@ -369,12 +389,27 @@ export function ProfileWorkbook({
       (value === unitPath && !!ctx?.capabilities.includes("organization:manage")) ||
       value === path ||
       (value.startsWith(`${path}/`) && /^[a-f0-9]{24}$/.test(value.slice(path.length + 1))),
-    onRejected: (error, intent) =>
-      intent.path !== unitPath &&
-      !!inlineField &&
-      rejectCell(workbookCellError(error, profileFieldPath(inlineField))),
+    onRejected: (error, intent) => {
+      if (Object.hasOwn(intent.body, "avatarUploadId") && avatarEdit) {
+        setAvatarEdit({
+          ...avatarEdit,
+          conflict: error.code === "VERSION_CONFLICT",
+          error:
+            error.code === "VERSION_CONFLICT"
+              ? "Hồ sơ đã thay đổi. Hủy và mở lại ô ảnh để kiểm tra trước khi lưu."
+              : error.message,
+        });
+        return true;
+      }
+      return (
+        intent.path !== unitPath &&
+        !!inlineField &&
+        rejectCell(workbookCellError(error, profileFieldPath(inlineField)))
+      );
+    },
     onAccessLoss: (error) => {
       if (error.code === "FORBIDDEN") {
+        setAvatarEdit(null);
         setDraft(null);
         setRefresh((n) => n + 1);
       }
@@ -397,6 +432,30 @@ export function ProfileWorkbook({
         return;
       }
       const member = (result as MemberMutation)?.member;
+      const body = operation.intent.body as Record<string, unknown>;
+      if (typeof body.avatarUploadId === "string") {
+        const row = avatarEdit?.row ?? page?.items.find((item) => item.id === member?.id);
+        setAvatarEdit(null);
+        if (row && isConfirmedWorkbookCell(operation, path, row, member)) {
+          confirmation.confirm(
+            row,
+            async (signal) => {
+              const { data } = await tenantRequest<ProfileRow>(realm, `${path}/${row.id}`, {
+                signal,
+              });
+              return data?.avatarId === body.avatarUploadId ? data : undefined;
+            },
+            (loaded, confirmed) => ({
+              ...loaded,
+              avatarId: confirmed.avatarId,
+              version: confirmed.version,
+              updatedAt: confirmed.updatedAt,
+            }),
+            reloadMembers,
+          );
+        } else reloadMembers();
+        return;
+      }
       if (!member?.id) {
         setLocalError("Chưa đọc được mã hồ sơ đã lưu. Hãy tải lại bảng để đối soát.");
         setDraft(null);
@@ -406,7 +465,6 @@ export function ProfileWorkbook({
       if (issueKey) cellIssues.clear(issueKey);
       setDraft(null);
       const field = inlineField;
-      const body = operation.intent.body as Record<string, unknown> | undefined;
       if (
         inlineRow &&
         (field === "phone" || field === "gender") &&
@@ -452,12 +510,17 @@ export function ProfileWorkbook({
         : "import"
       : null;
   const exchangeMode = exchange ?? pendingExchange;
-  const locked = !!pending || mutation.busy || cellIssues.restoring || confirmation.waiting;
-  const navigationLocked = locked || !!draft || sorting.pending;
+  const locked =
+    !!pending || mutation.busy || avatarUploading || cellIssues.restoring || confirmation.waiting;
+  const navigationLocked = locked || !!draft || !!avatarEdit || sorting.pending;
   const canImport = !!ctx?.capabilities.includes("data:import");
   const canExport = !!ctx?.capabilities.includes("data:export");
   const columnIds = order[sheet];
-  const visibleColumns = useMemo(() => columnIds.map(getColumn), [columnIds]);
+  const profileColumns = useMemo(() => columnIds.filter((id) => id !== "avatar"), [columnIds]);
+  const visibleColumns = useMemo(
+    () => columnIds.map((id) => (id === "avatar" ? avatarColumn : getColumn(id))),
+    [columnIds],
+  );
   const rows = page?.items ?? [];
   const activeDraft = draft?.row?.id ?? (draft ? newId : null);
 
@@ -687,6 +750,131 @@ export function ProfileWorkbook({
     mutation.setFields({});
   }
 
+  useEffect(() => {
+    setAvatarEdit(null);
+    setAvatarUploading(false);
+    return () => {
+      avatarUpload.current?.abort();
+      avatarUpload.current = null;
+      avatarSourceRead.current?.abort();
+      avatarSourceRead.current = null;
+    };
+  }, [realm, path, principalKey, canWrite]);
+
+  function avatarSrc(row: ProfileRow) {
+    return row.avatarId ? `/api/v1/${path}/${row.id}/avatar?v=${row.avatarId}` : undefined;
+  }
+
+  async function beginAvatar(row: ProfileRow) {
+    if (!canWrite || navigationLocked) return;
+    clearError();
+    setAvatarEdit({
+      row,
+      zoom: avatarZoom.initial,
+      source: row.avatarId ? "loading" : undefined,
+    });
+    if (!row.avatarId) return;
+    const request = new AbortController();
+    avatarSourceRead.current = request;
+    try {
+      const response = await requestWorkbookStream(
+        realm,
+        `${path}/${row.id}/avatar?v=${row.avatarId}&edit=1`,
+        { signal: request.signal },
+      );
+      if (request.signal.aborted) return;
+      if (response.status === 204) {
+        setAvatarEdit({ row, zoom: avatarZoom.initial, source: "legacy" });
+        return;
+      }
+      const header = response.headers.get(avatarZoomHeader);
+      const zoom = header === null ? undefined : parseAvatarZoom(header);
+      const blob = await response.blob();
+      if (request.signal.aborted) return;
+      if (zoom === undefined || !blob.size || blob.size > avatarSourceLimit)
+        throw new Error("Không đọc được ảnh và mức zoom đã lưu. Vui lòng chọn lại ảnh.");
+      setAvatarEdit({ row, zoom, source: { blob, zoom } });
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (
+        error instanceof ApiError &&
+        (authErrorCodes.includes(error.code) || error.code === "FORBIDDEN")
+      ) {
+        setAvatarEdit(null);
+        mutation.fail(error);
+      } else {
+        const conflict = error instanceof ApiError && error.code === "NOT_FOUND";
+        setAvatarEdit({
+          row,
+          zoom: avatarZoom.initial,
+          conflict,
+          error: conflict
+            ? "Ảnh đại diện đã thay đổi. Hủy và mở lại ô để tải ảnh hiện hành."
+            : readError(error),
+        });
+      }
+    } finally {
+      if (avatarSourceRead.current === request) avatarSourceRead.current = null;
+    }
+  }
+
+  function cancelAvatar() {
+    if (locked) return;
+    avatarSourceRead.current?.abort();
+    avatarSourceRead.current = null;
+    if (avatarEdit?.conflict) reloadMembers();
+    setAvatarEdit(null);
+  }
+
+  async function saveAvatar() {
+    if (!canWrite || locked || !avatarEdit || avatarEdit.conflict || avatarUpload.current) return;
+    const { row, file, source, zoom } = avatarEdit;
+    if (!file && (!row.avatarId || typeof source !== "object" || source.zoom === zoom)) return;
+    const request = new AbortController();
+    avatarUpload.current = request;
+    setAvatarUploading(true);
+    setAvatarEdit({ ...avatarEdit, error: undefined });
+    stopPaging();
+    try {
+      const { data } = await tenantRequest<{ id: string }>(realm, `${path}/${row.id}/avatar`, {
+        method: "POST",
+        ...(file
+          ? {
+              rawBody: file,
+              headers: { "Content-Type": file.type, [avatarZoomHeader]: String(zoom) },
+            }
+          : { body: { sourceAvatarId: row.avatarId, zoom } }),
+        signal: request.signal,
+      });
+      if (!request.signal.aborted)
+        mutation.send(`${path}/${row.id}`, "PATCH", { avatarUploadId: data.id }, row.version);
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (
+        error instanceof ApiError &&
+        (authErrorCodes.includes(error.code) || error.code === "FORBIDDEN")
+      ) {
+        setAvatarEdit(null);
+        mutation.fail(error);
+      } else {
+        const conflict =
+          error instanceof ApiError && ["VERSION_CONFLICT", "NOT_FOUND"].includes(error.code);
+        setAvatarEdit({
+          ...avatarEdit,
+          conflict,
+          error: conflict
+            ? "Ảnh đại diện đã thay đổi. Hủy và mở lại ô để tải ảnh hiện hành."
+            : readError(error),
+        });
+      }
+    } finally {
+      if (avatarUpload.current === request) {
+        avatarUpload.current = null;
+        setAvatarUploading(false);
+      }
+    }
+  }
+
   function begin(row?: ProfileRow, field: MemberSheetSort = "fullName", inline = false) {
     if (!canWrite || locked || draft) return;
     clearError();
@@ -795,8 +983,8 @@ export function ProfileWorkbook({
   function moveColumn(from: string, to: string) {
     if (locked || from === to) return;
     const next = [...columnIds];
-    const fromIndex = next.indexOf(from as MemberSheetSort),
-      toIndex = next.indexOf(to as MemberSheetSort);
+    const fromIndex = next.indexOf(from as ProfileColumnId),
+      toIndex = next.indexOf(to as ProfileColumnId);
     if (fromIndex < 0 || toIndex < 0) return;
     const column = next[fromIndex];
     if (!column) return;
@@ -1073,6 +1261,36 @@ export function ProfileWorkbook({
       </div>
     );
   }
+
+  const avatarPending =
+    !!pendingRow && Object.hasOwn(pendingRow.body, "avatarUploadId") && !mutation.busy;
+  const savedAvatar = typeof avatarEdit?.source === "object" ? avatarEdit.source : undefined;
+  const avatarContent = avatarEdit && (
+    <AvatarField
+      name={avatarEdit.row.fullName}
+      src={avatarSrc(avatarEdit.row)}
+      image={avatarEdit.file ?? savedAvatar?.blob}
+      zoom={avatarEdit.zoom}
+      error={avatarEdit.error}
+      conflict={!!avatarEdit.conflict}
+      locked={locked || !canWrite}
+      busy={avatarUploading || mutation.busy}
+      loading={avatarEdit.source === "loading"}
+      legacy={avatarEdit.source === "legacy" && !avatarEdit.file}
+      changed={!!avatarEdit.file || (!!savedAvatar && savedAvatar.zoom !== avatarEdit.zoom)}
+      onChange={(file) =>
+        setAvatarEdit({
+          ...avatarEdit,
+          file,
+          error: undefined,
+          zoom: file ? avatarZoom.initial : (savedAvatar?.zoom ?? avatarZoom.initial),
+        })
+      }
+      onZoom={(zoom) => setAvatarEdit({ ...avatarEdit, zoom })}
+      onSave={() => void saveAvatar()}
+      onCancel={cancelAvatar}
+    />
+  );
 
   const editActions = (
     <div className="profile-workbook-row-actions">
@@ -1561,7 +1779,7 @@ export function ProfileWorkbook({
                   pinColumns={pins[sheet].columns}
                   locked={navigationLocked}
                   sortPending={sorting.pending}
-                  sortLocked={!page || locked || !!draft}
+                  sortLocked={!page || locked || !!draft || !!avatarEdit}
                   placeholderHeight={sorting.rowHeight}
                   onViewportChange={sorting.showViewport}
                   onSort={(id, area) => changeSort(id as MemberSheetSort, area)}
@@ -1569,35 +1787,49 @@ export function ProfileWorkbook({
                   onEdit={(rowId, column) => {
                     const row = rows.find((r) => r.id === rowId);
                     if (!row || column === "age") return;
+                    if (column === "avatar") {
+                      void beginAvatar(row);
+                      return;
+                    }
                     const field = column as MemberSheetSort;
                     begin(row, field, true);
                   }}
                   inlineEdit={
-                    inlineRow && inlineField && draft
+                    avatarEdit && !avatarPending
                       ? {
-                          rowId: inlineRow.id,
-                          columnId: inlineField,
-                          label: getColumn(inlineField).label,
-                          content:
-                            inlineField === "family" ? (
-                              <Stack space="compact">
-                                {renderCell(inlineField, draft)}
-                                {draft.family?.newName && renderCell("area", draft)}
-                              </Stack>
-                            ) : (
-                              renderCell(inlineField, draft)
-                            ),
+                          rowId: avatarEdit.row.id,
+                          columnId: avatarColumn.id,
+                          label: avatarColumn.label,
+                          saveMode: "explicit",
+                          content: avatarContent,
                           locked,
-                          error: localError || mutation.error || issue?.message,
-                          onRevert: issue && (() => revertCell(inlineRow, inlineField)),
-                          onCancel: cancel,
-                          onSave: (error) => {
-                            if (error) rejectCell(error);
-                            else save();
-                            return undefined;
-                          },
+                          onCancel: cancelAvatar,
                         }
-                      : undefined
+                      : inlineRow && inlineField && draft
+                        ? {
+                            rowId: inlineRow.id,
+                            columnId: inlineField,
+                            label: getColumn(inlineField).label,
+                            content:
+                              inlineField === "family" ? (
+                                <Stack space="compact">
+                                  {renderCell(inlineField, draft)}
+                                  {draft.family?.newName && renderCell("area", draft)}
+                                </Stack>
+                              ) : (
+                                renderCell(inlineField, draft)
+                              ),
+                            locked,
+                            error: localError || mutation.error || issue?.message,
+                            onRevert: issue && (() => revertCell(inlineRow, inlineField)),
+                            onCancel: cancel,
+                            onSave: (error) => {
+                              if (error) rejectCell(error);
+                              else save();
+                              return undefined;
+                            },
+                          }
+                        : undefined
                   }
                   rows={(sorting.preview?.rows ?? displayedRows).map((row) => {
                     if (!row && sorting.preview) return undefined;
@@ -1615,7 +1847,7 @@ export function ProfileWorkbook({
                         column !== "area" &&
                         !navigationLocked,
                       cellIssue: (column) => {
-                        if (!row || active || !canWrite) return;
+                        if (!row || active || !canWrite || column === "avatar") return;
                         const failed = cellIssues.issues[workbookCellKey(path, id, column)];
                         if (failed)
                           return {
@@ -1625,6 +1857,12 @@ export function ProfileWorkbook({
                           };
                       },
                       cell: (key) => {
+                        if (key === "avatar")
+                          return row ? (
+                            <AvatarThumbnail name={row.fullName} src={avatarSrc(row)} />
+                          ) : (
+                            "—"
+                          );
                         const id = key as MemberSheetSort,
                           column = getColumn(id);
                         if (active && column.id !== "age") return renderCell(id, active);
@@ -1644,7 +1882,7 @@ export function ProfileWorkbook({
                   pending={sorting.pending}
                   rowHeight={sorting.rowHeight}
                   onViewportChange={sorting.showViewport}
-                  keep={activeDraft}
+                  keep={activeDraft ?? avatarEdit?.row.id}
                   render={(row) => {
                     const id = row?.id ?? newId;
                     const active = activeDraft === id ? draft : null;
@@ -1658,6 +1896,19 @@ export function ProfileWorkbook({
                       >
                         <Stack space={active ? "content" : "compact"}>
                           <div className="profile-workbook-mobile-heading">
+                            {row &&
+                              (canWrite ? (
+                                <Button
+                                  variant="link"
+                                  aria-label={`Sửa ảnh đại diện của ${row.fullName}`}
+                                  disabled={navigationLocked}
+                                  onClick={() => void beginAvatar(row)}
+                                >
+                                  <AvatarThumbnail name={row.fullName} src={avatarSrc(row)} />
+                                </Button>
+                              ) : (
+                                <AvatarThumbnail name={row.fullName} src={avatarSrc(row)} />
+                              ))}
                             <strong>
                               {active ? (
                                 (row?.fullName ?? "Dòng mới")
@@ -1668,7 +1919,7 @@ export function ProfileWorkbook({
                             {!active && row && profileActions(row)}
                           </div>
                           <dl className="profile-workbook-mobile-data">
-                            {columnIds.map((key) => {
+                            {profileColumns.map((key) => {
                               const column = getColumn(key);
                               return (
                                 <div key={key} className="profile-workbook-mobile-field">
@@ -1720,6 +1971,14 @@ export function ProfileWorkbook({
         )}
       </Stack>
       {footer(navigationLocked)}
+      <Modal
+        open={!!avatarEdit && mobile && !avatarPending}
+        title="Ảnh đại diện"
+        onClose={cancelAvatar}
+        locked={locked}
+      >
+        {mobile && !avatarPending && avatarContent}
+      </Modal>
       <Modal open={settings} title="Sắp xếp và ghim bảng" onClose={() => setSettings(false)}>
         <Stack space="content">
           <Field label="Cột sắp xếp">
@@ -1729,7 +1988,7 @@ export function ProfileWorkbook({
                 applySort({ sort: e.target.value as MemberSheetSort, direction: "asc" })
               }
             >
-              {columnIds.map((id) => (
+              {profileColumns.map((id) => (
                 <option key={id} value={id}>
                   {getColumn(id).label}
                 </option>
@@ -1816,7 +2075,7 @@ export function ProfileWorkbook({
             filterSummary={`${profileSheetLabels[sheet]}${sheetFilter ? ` · ${sheetFilter.label}` : ""}`}
             embeddedMode={exchangeMode}
             profile={sheet}
-            initialColumns={columnIds.map((id) => (id === "family" ? "familyName" : id))}
+            initialColumns={profileColumns.map((id) => (id === "family" ? "familyName" : id))}
             pending={pending}
             onPending={onPending}
             onAuthError={onAuthError}

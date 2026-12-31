@@ -34,6 +34,18 @@ Khiêm ghi nhận bảy phân hệ sau để làm sau. Phạm vi từng phân h�
 | Báo cáo Hội Thánh | Để sau |
 | Quản trị Hội Thánh của Owner | Để sau |
 
+## Ảnh đại diện Thuộc viên và Thân hữu
+
+Khiêm duyệt gói bàn giao một lần cho hai sheet hồ sơ đã có. Desktop sửa ô **Ảnh đại diện** bằng nhấp đúp hoặc Enter. Mobile mở cùng trường nhập từ ảnh cạnh tên. Người dùng chọn, xem trước và bấm **Lưu ảnh**. Sau khi xác nhận, lưới cập nhật đúng hàng. Tài khoản, Cổng tín hữu, in, CSV/XLSX và hồ sơ chưa tạo nằm ngoài phạm vi.
+
+Lưu ảnh BSON Binary trong `member_avatars`, cùng database với `members`. Mỗi hồ sơ giữ một `avatarId` hiện hành. Chấp nhận JPEG/PNG tĩnh tối đa **5 MiB** và **20 triệu điểm ảnh**. Máy chủ chuẩn hóa thành WebP **192 × 192 px**, tối đa **64 KiB**, bỏ metadata. Ảnh tạm hết hạn sau **15 phút**. Gắn ảnh, tăng phiên bản hồ sơ, ghi lịch sử và loại ảnh cũ trong một giao dịch.
+
+Khiêm duyệt bổ sung mức zoom **50–200%**, mặc định **100%**, cho cả hai sheet. Đổi mức zoom cập nhật ảnh xem trước. Nút **Lưu ảnh** áp dụng cùng bố cục khi tạo WebP. Vùng đệm khi thu nhỏ giữ trong suốt và hiển thị trên nền avatar.
+
+Khiêm duyệt lưu thêm bản WebP chưa cắt và mức zoom trong `member_avatars`. Bản dùng để chỉnh có cạnh dài tối đa **1.024 px** và dung lượng tối đa **256 KiB**. Mở lại trình chỉnh ảnh ở đúng mức đã lưu và cho phép đổi zoom ngay trên ảnh đó. Ảnh đã lưu theo định dạng cũ cần chọn lại một lần để có bản dùng để chỉnh.
+
+Nghiệm thu với dữ liệu tổng hợp local, gồm tải ảnh, từ chối sai quyền, xung đột phiên bản, giữ vị trí cuộn ở 500 hàng và phục hồi ảnh ở cả hai sheet từ cùng bản backup. [Cấu hình và quy trình kiểm chứng](tasks/CHURCH-WORKBOOK.md#ảnh-đại-diện-thuộc-viên-và-thân-hữu).
+
 ## Chuyển Church CMS sang phiên bản Excel-like
 
 Kiểu bàn giao **Theo roadmap**, nối tiếp sau G7. Khiêm đã nghiệm thu gói 1 trên bản review local. Owner có đúng một Hội Thánh đang hoạt động thì mở thẳng Excel-like, có nhiều thì chọn. Nếu chưa có Hội Thánh đang hoạt động, Owner đến màn quản trị. Tài khoản nghiệp vụ vào đúng Hội Thánh theo phiên và quyền. Tín hữu vào khu vực cá nhân.

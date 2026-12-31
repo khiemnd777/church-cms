@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "event_id": "MEMBER-AVATAR/workbook-profiles-avatar-reedit/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "MEMBER-AVATAR",
+  "scope_id": "workbook-profiles-avatar-reedit",
+  "recorded_at": "2026-12-31T23:01:17+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "complexity": "Lưu bản chưa cắt và mức zoom, kiểm mở lại ở hai sheet và mở bản nghiệm thu local.",
+    "ui": true
+  },
+  "authority": {
+    "approval": "Khiêm duyệt lưu bản chưa cắt tối đa 256 KiB trong MongoDB.",
+    "scope": "Thuộc viên và Thân hữu, kiểm mở lại và chỉnh tiếp, mở nghiệm thu local, chưa deploy."
+  },
+  "skills": [
+    {
+      "skill_id": "planning-and-task-breakdown",
+      "contribution_summary": "Chốt phạm vi hai sheet, giới hạn bản chưa cắt và tiêu chí mở lại ở mức đã lưu.",
+      "contribution_percent_estimate": 15,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/planning-and-task-breakdown/SKILL.md",
+        "version": null,
+        "sha256": "fb768e0a3d3a77f733eb613c078fb61dde0845a438c65cc095fc6448dc166d4c",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc và áp dụng."
+      }
+    },
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Phục hồi mức zoom và bản ảnh trong AvatarField, kiểm hủy và lưu tiếp trên desktop/mobile.",
+      "contribution_percent_estimate": 35,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc và áp dụng."
+      }
+    },
+    {
+      "skill_id": "incremental-implementation",
+      "contribution_summary": "Nối nguồn ảnh và hợp đồng API với MongoDB, kiểm quyền và phục hồi, mở bản nghiệm thu local.",
+      "contribution_percent_estimate": 50,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/incremental-implementation/SKILL.md",
+        "version": null,
+        "sha256": "4663b276ac0d2f38be6f14a23d792783a255efe714710726af21c0f52c873359",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc và áp dụng."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_FIREFOX_WEBP_MONGODB_RESTORE",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Safari và thiết bị thật NOT_RUN.",
+      "Bản nghiệm thu chạy ở cổng 3489, dùng database tổng hợp riêng.",
+      "Ảnh lưu theo định dạng cũ cần chọn lại một lần để bật chỉnh zoom."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-state.md#ảnh-đại-diện-thuộc-viên-và-thân-hữu",
+    "docs/tasks/CHURCH-WORKBOOK.md#mở-lại-và-chỉnh-mức-zoom-đã-lưu",
+    "output/member-avatar-reedit/browser-results.json",
+    "output/member-avatar-reedit/integration.log",
+    "output/member-avatar-reedit/reopen-mobile-150.png"
+  ]
+}
