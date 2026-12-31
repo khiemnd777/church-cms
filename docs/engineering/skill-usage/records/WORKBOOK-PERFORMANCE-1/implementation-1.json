@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "event_id": "WORKBOOK-PERFORMANCE-1/grid/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "WORKBOOK-PERFORMANCE-1",
+  "scope_id": "grid",
+  "recorded_at": "2026-12-30T14:34:52+07:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "ui": true,
+    "complexity": "Gói tối ưu UI dùng chung với nhiều caller trong Bảng tính."
+  },
+  "authority": {
+    "approval": "Khiêm đã duyệt triển khai gói 1 ở 500 hàng và mục tiêu ≤ 80 ms.",
+    "scope": "Chỉ gắn nhánh responsive hiện hành, cô lập nhập liệu, giữ bản nháp, bàn phím, ghim, lưu ô và kiểm chứng local. Không cấp quyền xuất bản."
+  },
+  "skills": [
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Chỉ gắn nhánh đang hiển thị, giữ phiên sửa khi đổi viewport, cô lập giá trị editor và kiểm tương tác.",
+      "contribution_percent_estimate": 65,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của tệp skill repo áp dụng cho gói."
+      }
+    },
+    {
+      "skill_id": "performance-optimization",
+      "contribution_summary": "Đo lặp ở 500 hàng, kiểm props ô ngoài vùng sửa và đối chiếu lỗi điều hướng với baseline.",
+      "contribution_percent_estimate": 35,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/performance-optimization/SKILL.md",
+        "version": null,
+        "sha256": "996080d693a0d720bc3360bf48e0a3df3ffc7b76cd71eb21b2377e6a9b20b87e",
+        "fingerprint_basis": "SHA-256 của tệp skill repo áp dụng cho gói."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "CHROME_500_ROWS_AND_SCOPED_FIREFOX_WITH_LOCAL_DATABASE",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Tám bộ Firefox diện rộng dừng tại cùng điểm điều hướng có sẵn trên hai bản. Các bước sau chưa được xác minh bằng những bộ đó.",
+      "Chrome dùng phản hồi API tổng hợp. Firefox ca trọng tâm và tích hợp API dùng MongoDB/Redis local với dữ liệu tổng hợp.",
+      "Safari, IME vật lý, thiết bị thật và production chưa chạy."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có bộ đếm phase độc lập đã xác minh."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-plan.md",
+    "docs/tasks/CHURCH-WORKBOOK.md",
+    "docs/project-state.md",
+    "output/datagrid-package-1/candidate-500.json",
+    "output/datagrid-package-1/candidate-mobile-500.json",
+    "output/datagrid-package-1/firefox-evidence.json"
+  ]
+}

@@ -58,8 +58,16 @@ export class SyntheticClient {
     const binary = /text\/csv|spreadsheetml/.test(response.headers.get("content-type") ?? ""),
       bytes = binary ? new Uint8Array(await response.arrayBuffer()) : null,
       html = /text\/html|application\/javascript/.test(response.headers.get("content-type") ?? ""),
+      stream = response.headers.get("content-type")?.startsWith("application/x-ndjson"),
       text = html ? await response.text() : null,
-      payload = response.status === 204 || binary || html ? null : await response.json();
+      payload = stream
+        ? (await response.text())
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line))
+        : response.status === 204 || binary || html
+          ? null
+          : await response.json();
     if (payload?.data?.csrfToken) this.csrf = payload.data.csrfToken;
     return { status: response.status, payload, headers: response.headers, bytes, text };
   }

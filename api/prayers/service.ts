@@ -210,16 +210,21 @@ export class Prayers {
     };
   }
 
-  async workbook(g: PrayerGrant, raw: unknown) {
+  async workbook(g: PrayerGrant, raw: unknown, windowSize?: number) {
     this.authorized(g);
     const input = parse(prayerWorkbookQuery, raw);
+    requireCondition(
+      !windowSize || (input.view === "sheet" && !input.cursor && input.limit === undefined),
+      400,
+      "INVALID_REQUEST",
+    );
     const sharedSearch = input.view === "shared-search";
     const visibility = sharedSearch ? "shared" : (input.visibility ?? "all");
     const state = input.state ?? (sharedSearch ? "all" : "active");
     const term = searchName(input.q ?? "");
     const sort = prayerWorkbookSort[input.sort ?? "receivedOn"];
     const direction = input.direction === "asc" ? 1 : -1;
-    const limit = input.limit ?? 25;
+    const limit = windowSize ?? input.limit ?? 25;
     const filter = this.listFilter(g, state, input.category ?? null, visibility, term, false);
     const context = this.context(g, "workbook", [
       input.view,

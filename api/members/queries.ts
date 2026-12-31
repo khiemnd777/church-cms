@@ -62,6 +62,7 @@ export class MemberQueries extends TenantQueries {
     families: Families,
     summary = false,
     reporting?: { stages: Document[]; fingerprint: string },
+    windowSize?: number,
   ) {
     this.allow(
       q,
@@ -249,7 +250,10 @@ export class MemberQueries extends TenantQueries {
       });
     }
     if (!summary)
-      stages.push({ $sort: { [field]: sign, _id: sign } }, { $limit: this.limit(q) + 1 });
+      stages.push(
+        { $sort: { [field]: sign, _id: sign } },
+        { $limit: (windowSize ?? this.limit(q)) + 1 },
+      );
     return { stages, context, keyField: field };
   }
 }

@@ -9,6 +9,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
+import { isWorkbookMobile } from "../../workbook-viewport";
 import { Button, Icon, type IconName, Tooltip } from "./index";
 
 export function WorkbookRimAction({
@@ -39,6 +40,8 @@ export function WorkbookRimAction({
 }
 
 export interface WorkbookInlineEdit {
+  rowId: string;
+  columnId: string;
   label: string;
   content: ReactNode;
   locked: boolean;
@@ -130,7 +133,8 @@ export function WorkbookInlineEditor({
   }, [locked]);
 
   const saveOnExit = useCallback(() => {
-    if (locked || requested.current) return;
+    // A breakpoint can hide the desktop editor before React switches branches.
+    if (locked || requested.current || isWorkbookMobile()) return;
     requested.current = true;
     leaving.current = true;
     const invalid = content.current?.querySelector<HTMLInputElement>("input:invalid");

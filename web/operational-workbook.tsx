@@ -13,6 +13,7 @@ import {
   workbookLabels,
   workbookPermission,
 } from "../api/workbook/columns";
+import type { WorkbookWindowArea } from "../api/workbook/window-contract";
 import { ApiError } from "./api";
 import {
   authErrorCodes,
@@ -38,15 +39,26 @@ import {
   useActionFeedback,
 } from "./ui/components";
 import { WorkbookCellText } from "./ui/components/workbook-cell-text";
-import { WorkbookGrid } from "./ui/components/workbook-grid";
+import { type WorkbookCellPosition, WorkbookGrid } from "./ui/components/workbook-grid";
+import { WorkbookRecordWindow } from "./ui/components/workbook-record-window";
 import {
   type WorkbookCellIssues,
   workbookCellError,
   workbookCellKey,
 } from "./workbook-cell-issues";
-import { WorkbookField, WorkbookValue } from "./workbook-fields";
+import { useWorkbookDraft, WorkbookDraftField } from "./workbook-draft";
+import { WorkbookField, WorkbookValue, workbookGridValue } from "./workbook-fields";
 import { WorkbookHeader } from "./workbook-header";
+import { isConfirmedWorkbookCell, useWorkbookRowConfirmation } from "./workbook-row-confirmation";
+import {
+  readWorkbookSort,
+  useWorkbookSort,
+  type WorkbookOrder,
+  workbookSortAccessLost,
+  workbookSortQuery,
+} from "./workbook-sort";
 import { WorkbookTransfer } from "./workbook-transfer";
+import { useWorkbookEditorFocus, useWorkbookMobile, workbookWindowArea } from "./workbook-viewport";
 
 const defaults: Partial<Record<WorkbookTable, SheetCells>> = {
   cases: { priority: "normal", state: "open" },
@@ -150,13 +162,12 @@ export function OperationalWorkbook({
     columns: workbookColumns[table],
     pins: { rows: 0, columns: 0 },
   };
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const { draft, setDraft, draftStore } = useWorkbookDraft<Draft>();
   const inlineRow = draft?.row;
   const inlineField = draft?.field;
   const issueKey =
     inlineRow && inlineField ? workbookCellKey(path, inlineRow.id, inlineField) : null;
   const issue = issueKey ? cellIssues.issues[issueKey] : undefined;
-  const retainPageOnRefresh = useRef(false);
   const [evaluating, setEvaluating] = useState(false);
   const [settings, setSettings] = useState(false);
   const [transfer, setTransfer] = useState<"import" | "export" | null>(null);
@@ -168,6 +179,9 @@ export function OperationalWorkbook({
   } | null>(null);
   const [existingBaptism, setExistingBaptism] = useState("");
   const root = useRef<HTMLElement>(null);
+  const selection = useRef<WorkbookCellPosition>(undefined);
+  const mobile = useWorkbookMobile();
+  const rememberEditorFocus = useWorkbookEditorFocus(root, mobile, !!draft, inlineField);
   const authError = useRef(onAuthError);
   useEffect(() => {
     authError.current = onAuthError;
@@ -186,12 +200,38 @@ export function OperationalWorkbook({
     ...(filter?.q ? { q: filter.q } : {}),
   }).toString();
   const rows = page?.items ?? [];
+  const confirmation = useWorkbookRowConfirmation<SheetRow, SheetPage>(
+    JSON.stringify([realm, path, principalKey, canRead, canWrite, query, version, !!searchResults]),
+    setPage,
+  );
+  const sorting = useWorkbookSort<SheetPage>(
+    JSON.stringify([
+      realm,
+      path,
+      principalKey,
+      canRead,
+      canWrite,
+      filter,
+      version,
+      !!searchResults,
+    ]),
+  );
 
   function errorText(error: unknown) {
     if (error instanceof ApiError && authErrorCodes.includes(error.code)) onAuthError(error);
     return error instanceof Error ? error.message : "Không thể tải bảng.";
   }
   const refresh = () => setVersion((n) => n + 1);
+  function reloadRows(error?: unknown) {
+    if (error instanceof ApiError && authErrorCodes.includes(error.code)) onAuthError(error);
+    setPage(null);
+    refresh();
+  }
+  function stopPaging() {
+    paging.current?.abort();
+    paging.current = null;
+    setMore(false);
+  }
   const mutation = useTenantMutation({
     realm,
     churchId,
@@ -215,32 +255,59 @@ export function OperationalWorkbook({
         refresh();
       }
     },
-    onSuccess: () => {
-      if (issueKey) {
-        cellIssues.clear(issueKey);
-        retainPageOnRefresh.current = true;
-      }
+    onSuccess: (result, operation) => {
+      if (!confirmation.isCurrent()) return;
+      if (issueKey) cellIssues.clear(issueKey);
       setDecision(null);
       setDraft(null);
-      refresh();
+      const field = inlineField;
+      const receipt = (result as { family?: { id: string; version: number } })?.family;
+      if (
+        family &&
+        inlineRow &&
+        (field === "address" || field === "notes") &&
+        !filter &&
+        !searchResults &&
+        sort !== field &&
+        page?.items.some((row) => row.id === inlineRow.id && row.version === inlineRow.version) &&
+        isConfirmedWorkbookCell(operation, path, inlineRow, receipt)
+      ) {
+        confirmation.confirm(
+          inlineRow,
+          async (signal) => {
+            const query = new URLSearchParams({ id: inlineRow.id, limit: "1" });
+            const { data } = await tenantRequest<SheetPage>(realm, `${path}?${query}`, { signal });
+            const row = data.items[0];
+            const value = row?.cells[field];
+            return typeof value === "string" || value === null ? row : undefined;
+          },
+          (loaded, confirmed) => ({
+            ...loaded,
+            cells: { ...loaded.cells, [field]: confirmed.cells[field] ?? null },
+            version: confirmed.version,
+          }),
+          reloadRows,
+        );
+      } else reloadRows();
     },
   });
-  const locked = !!pending || mutation.busy || cellIssues.restoring;
-  const navigationLocked = evaluating || locked || !!draft || !!decision || !!transfer;
+  const locked = !!pending || mutation.busy || cellIssues.restoring || confirmation.waiting;
+  const sortLocked = evaluating || locked || !!draft || !!decision || !!transfer;
+  const navigationLocked = sortLocked || sorting.pending;
   const pendingHere =
     pending?.churchId === churchId && pending.path.startsWith(path) ? pending : null;
   const draftId = draft?.row?.id ?? (draft ? "new" : null);
 
   // A different sort, search result or refresh invalidates previous pages.
   useEffect(() => {
-    if (!canRead) return;
+    if (!canRead || !principalKey) return;
+    if (sorting.consume({ sort, direction })) return;
     const controller = new AbortController();
     paging.current?.abort();
     paging.current = null;
     setMore(false);
     setLoadError("");
-    if (!retainPageOnRefresh.current) setPage(null);
-    retainPageOnRefresh.current = false;
+    setPage(null);
     void tenantRequest<SheetPage>(realm, `${path}?${query}`, { signal: controller.signal })
       .then((r) => {
         if (!controller.signal.aborted) setPage(r.data);
@@ -255,7 +322,7 @@ export function OperationalWorkbook({
       controller.abort();
       paging.current?.abort();
     };
-  }, [canRead, realm, path, query, version]);
+  }, [canRead, principalKey, realm, path, query, version]);
 
   useEffect(() => {
     if (!draftId || !focus.current) return;
@@ -283,7 +350,7 @@ export function OperationalWorkbook({
   );
 
   async function loadMore() {
-    if (!page?.nextCursor || paging.current) return;
+    if (navigationLocked || !page?.nextCursor || paging.current) return;
     const controller = new AbortController();
     paging.current = controller;
     setMore(true);
@@ -341,15 +408,13 @@ export function OperationalWorkbook({
     }
     setDraft(next);
   }
-  function update(field: string, value: SheetValue) {
-    setDraft((old) => old && { ...old, cells: { ...old.cells, [field]: value } });
-  }
   function cancel() {
     if (locked) return;
     setDraft(null);
     clear();
   }
   function rejectCell(message: string) {
+    const draft = draftStore.read();
     if (!draft || !inlineRow || !inlineField || !issueKey) return false;
     cellIssues.record(issueKey, {
       value: draft.cells[inlineField] ?? null,
@@ -383,6 +448,7 @@ export function OperationalWorkbook({
     );
   }
   function save() {
+    const draft = draftStore.read();
     if (!draft || locked) return;
     const { row, cells, field } = draft;
     if (row && field && cellValueKey(row.cells[field]) === cellValueKey(cells[field])) {
@@ -396,6 +462,7 @@ export function OperationalWorkbook({
         ? { [field]: cells[field] ?? null }
         : Object.fromEntries(Object.entries(cells).filter(([id]) => id !== "members"))
       : cells;
+    stopPaging();
     void mutation.execute({
       realm,
       churchId,
@@ -458,14 +525,35 @@ export function OperationalWorkbook({
       setEvaluating(false);
     }
   }
-  function changeSort(id: string) {
-    if (navigationLocked) return;
-    onView({
-      columns,
-      pins,
-      sort: id,
-      direction: id === sort && direction === "asc" ? "desc" : "asc",
-    });
+  function applySort(order: WorkbookOrder, area?: WorkbookWindowArea) {
+    if (sortLocked || !canRead) return;
+    if (!page?.items.length) {
+      onView({ columns, pins, ...order });
+      return;
+    }
+    stopPaging();
+    setLoadError("");
+    const viewport = area ?? workbookWindowArea(root.current);
+    sorting.start(
+      order,
+      (signal, report) =>
+        readWorkbookSort<SheetPage>(
+          realm,
+          `${path}?${workbookSortQuery(query, order)}`,
+          page.items.length,
+          viewport,
+          report,
+          { signal },
+        ),
+      (updated, next) => {
+        setPage(updated);
+        onView({ columns, pins, ...next });
+      },
+      (error) => {
+        if (workbookSortAccessLost(error)) setPage(null);
+        setLoadError(errorText(error));
+      },
+    );
   }
   function move(from: string, to: string) {
     const source = columns.findIndex((column) => column.id === from);
@@ -496,15 +584,28 @@ export function OperationalWorkbook({
   function editor(column: SheetColumn, current: Draft) {
     return (
       <div className="profile-workbook-cell">
-        <WorkbookField
-          column={column}
-          value={current.cells[column.id]}
-          find={find}
-          disabled={locked}
-          invalid={current.field === column.id && !!issue}
-          inline={current.field === column.id}
-          onChange={(next) => update(column.id, next)}
-        />
+        <WorkbookDraftField
+          store={draftStore}
+          select={(latest) => (latest ?? current).cells[column.id]}
+        >
+          {(value) => (
+            <WorkbookField
+              column={column}
+              value={value}
+              find={find}
+              disabled={locked}
+              invalid={current.field === column.id && !!issue}
+              inline={current.field === column.id}
+              onChange={(next) => {
+                const change = (old: Draft | null) =>
+                  old && { ...old, cells: { ...old.cells, [column.id]: next } };
+                if (column.kind === "text" || column.kind === "announcements")
+                  draftStore.update(change);
+                else setDraft(change);
+              }}
+            />
+          )}
+        </WorkbookDraftField>
       </div>
     );
   }
@@ -523,7 +624,11 @@ export function OperationalWorkbook({
     )
       return editor(column, active);
     const value = (active?.cells ?? row?.cells)?.[column.id];
-    return <WorkbookValue column={column} value={value} compact={compact} />;
+    return compact === "grid" ? (
+      workbookGridValue(column, value)
+    ) : (
+      <WorkbookValue column={column} value={value} compact="record" />
+    );
   }
   function action(row: SheetRow | undefined, id: string, mobile = false) {
     if (draftId === id && (!draft?.field || mobile))
@@ -591,6 +696,7 @@ export function OperationalWorkbook({
       className="profile-workbook workbook-operational"
       aria-labelledby="profile-workbook-heading"
       ref={root}
+      onFocusCapture={rememberEditorFocus}
     >
       <WorkbookHeader
         workspace={workspace}
@@ -680,97 +786,118 @@ export function OperationalWorkbook({
           {page && !rows.length && !draft && (
             <EmptyState message={filter ? "Không tìm thấy dòng phù hợp." : "Chưa có dòng nào."} />
           )}
-          {page && (
+          {canRead && page && (
             <>
-              <div className="profile-workbook-desktop">
-                <WorkbookGrid
-                  label={workbookLabels[table]}
-                  columns={columns}
-                  rows={displayed.map((row) => {
-                    const id = row?.id ?? "new";
-                    return {
-                      id,
-                      action: action(row, id),
-                      editing: draftId === id && !draft?.field,
-                      cell: (field) => {
-                        const column = columns.find((c) => c.id === field);
-                        return column ? renderCell(column, row, id, "grid") : null;
-                      },
-                      canEdit: (field) =>
-                        columns.some((c) => c.id === field && canEdit(c, row)) && !navigationLocked,
-                      cellIssue: (field) => {
-                        if (!row || (draftId === id && !draft?.field) || !canWrite) return;
-                        const failed = cellIssues.issues[workbookCellKey(path, id, field)];
-                        const column = columns.find((item) => item.id === field);
-                        if (failed && column)
-                          return {
-                            content: (
-                              <WorkbookValue column={column} value={failed.value} compact="grid" />
-                            ),
-                            message: failed.message,
-                            onRevert: () => revertCell(row, field),
-                          };
-                      },
-                    };
-                  })}
-                  sort={sort}
-                  direction={direction}
-                  pinRows={pins.rows}
-                  pinColumns={pins.columns}
-                  locked={navigationLocked}
-                  onSort={changeSort}
-                  onMove={move}
-                  onEdit={(id, field) => {
-                    const row = rows.find((row) => row.id === id);
-                    const column = columns.find((item) => item.id === field);
-                    if (row && column && canEdit(column, row)) begin(row, field, true);
-                  }}
-                  inlineEdit={
-                    inlineRow && cellColumn && draft
-                      ? {
-                          label: cellColumn.label,
-                          content: editor(cellColumn, draft),
-                          locked,
-                          error: mutation.error || issue?.message,
-                          onRevert: issue && (() => revertCell(inlineRow, cellColumn.id)),
-                          onCancel: cancel,
-                          onSave: (error) => {
-                            if (error) rejectCell(error);
-                            else save();
-                            return undefined;
-                          },
-                        }
-                      : undefined
-                  }
-                />
-              </div>
-              <div className="profile-workbook-mobile">
-                <Stack space="content">
-                  {displayed.map((row) => {
-                    const id = row?.id ?? "new";
-                    return (
-                      <Card key={id} spacing="compact">
-                        <div className="profile-workbook-mobile-heading">
-                          <strong>
-                            <WorkbookCellText value={row?.label ?? "Dòng mới"} />
-                          </strong>
-                          {action(row, id, true)}
-                        </div>
-                        <dl className="profile-workbook-mobile-data">
-                          {columns.map((column) => (
-                            <div key={column.id} className="profile-workbook-mobile-field">
-                              <dt>{column.label}</dt>
-                              <dd>{renderCell(column, row, id, "record")}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      </Card>
-                    );
-                  })}
-                </Stack>
-              </div>
+              {!mobile ? (
+                <div className="profile-workbook-desktop">
+                  <WorkbookGrid
+                    label={workbookLabels[table]}
+                    columns={columns}
+                    selection={selection}
+                    rows={(sorting.preview?.rows ?? displayed).map((row) => {
+                      if (!row && sorting.preview) return undefined;
+                      const id = row?.id ?? "new";
+                      return {
+                        id,
+                        action: () => action(row, id),
+                        editing: draftId === id && !draft?.field,
+                        cell: (field) => {
+                          const column = columns.find((c) => c.id === field);
+                          return column ? renderCell(column, row, id, "grid") : null;
+                        },
+                        canEdit: (field) =>
+                          columns.some((c) => c.id === field && canEdit(c, row)) &&
+                          !navigationLocked,
+                        cellIssue: (field) => {
+                          if (!row || (draftId === id && !draft?.field) || !canWrite) return;
+                          const failed = cellIssues.issues[workbookCellKey(path, id, field)];
+                          const column = columns.find((item) => item.id === field);
+                          if (failed && column)
+                            return {
+                              content: workbookGridValue(column, failed.value),
+                              message: failed.message,
+                              onRevert: () => revertCell(row, field),
+                            };
+                        },
+                      };
+                    })}
+                    sort={sorting.order?.sort ?? sort}
+                    direction={sorting.order?.direction ?? direction}
+                    pinRows={pins.rows}
+                    pinColumns={pins.columns}
+                    locked={navigationLocked}
+                    sortPending={sorting.pending}
+                    sortLocked={sortLocked}
+                    placeholderHeight={sorting.rowHeight}
+                    onViewportChange={sorting.showViewport}
+                    onSort={(column, area) =>
+                      applySort(sorting.next({ sort, direction }, column), area)
+                    }
+                    onMove={move}
+                    onEdit={(id, field) => {
+                      const row = rows.find((row) => row.id === id);
+                      const column = columns.find((item) => item.id === field);
+                      if (row && column && canEdit(column, row)) begin(row, field, true);
+                    }}
+                    inlineEdit={
+                      inlineRow && cellColumn && draft
+                        ? {
+                            rowId: inlineRow.id,
+                            columnId: cellColumn.id,
+                            label: cellColumn.label,
+                            content: editor(cellColumn, draft),
+                            locked,
+                            error: mutation.error || issue?.message,
+                            onRevert: issue && (() => revertCell(inlineRow, cellColumn.id)),
+                            onCancel: cancel,
+                            onSave: (error) => {
+                              if (error) rejectCell(error);
+                              else save();
+                              return undefined;
+                            },
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
+              ) : (
+                <div className="profile-workbook-mobile">
+                  <WorkbookRecordWindow
+                    rows={sorting.preview?.rows ?? displayed}
+                    pending={sorting.pending}
+                    rowHeight={sorting.rowHeight}
+                    onViewportChange={sorting.showViewport}
+                    keep={draftId}
+                    render={(row) => {
+                      const id = row?.id ?? "new";
+                      return (
+                        <Card key={id} spacing="compact">
+                          <div className="profile-workbook-mobile-heading">
+                            <strong>
+                              <WorkbookCellText value={row?.label ?? "Dòng mới"} />
+                            </strong>
+                            {action(row, id, true)}
+                          </div>
+                          <dl className="profile-workbook-mobile-data">
+                            {columns.map((column) => (
+                              <div key={column.id} className="profile-workbook-mobile-field">
+                                <dt>{column.label}</dt>
+                                <dd>{renderCell(column, row, id, "record")}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </Card>
+                      );
+                    }}
+                  />
+                </div>
+              )}
               {page.nextCursor && (
-                <PaginationControl loading={more} onMore={() => void loadMore()} />
+                <PaginationControl
+                  disabled={navigationLocked}
+                  loading={more}
+                  onMore={() => void loadMore()}
+                />
               )}
             </>
           )}
@@ -796,9 +923,7 @@ export function OperationalWorkbook({
           <Field label="Cột sắp xếp">
             <Select
               value={sort}
-              onChange={(e) => {
-                onView({ columns, pins, sort: e.target.value, direction: "asc" });
-              }}
+              onChange={(e) => applySort({ sort: e.target.value, direction: "asc" })}
             >
               {columns.map((column) => (
                 <option key={column.id} value={column.id}>
@@ -811,12 +936,7 @@ export function OperationalWorkbook({
             <Select
               value={direction}
               onChange={(e) =>
-                onView({
-                  sort,
-                  columns,
-                  pins,
-                  direction: e.target.value === "desc" ? "desc" : "asc",
-                })
+                applySort({ sort, direction: e.target.value === "desc" ? "desc" : "asc" })
               }
             >
               <option value="asc">Tăng dần</option>

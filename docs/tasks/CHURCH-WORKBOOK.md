@@ -280,3 +280,134 @@ Khiêm duyệt sáu bảng **Quỹ**, **Thu và dâng hiến**, **Đề xuất c
 #### Nghiệm thu G7
 
 Khiêm xác nhận “Nghiệm thu G7 · Tài chính.” G7 đã nghiệm thu local theo phạm vi đã duyệt. CSV/XLSX ngoài gói. [Biên bản nghiệm thu](../engineering/skill-usage/records/CHURCH-WORKBOOK/human-review-10.json).
+
+## DataGrid · Kiểm chứng gói 1 ở 500 hàng
+
+Khiêm duyệt gói riêng cho DG-01 và DG-02. Từ 901 px, các màn chỉ gắn bảng desktop. Từ 900 px trở xuống, các màn chỉ gắn danh sách mobile. Phiên sửa sống theo hàng/cột qua lần đổi giao diện. Ô văn bản nhận cập nhật tại editor. Luồng lưu đọc bản nháp mới nhất và dùng kiểm tra phiên bản, quyền, và đối soát hiện có. [Kế hoạch đã duyệt](../project-plan.md#datagrid--gói-1--hiển-thị-và-sửa-ô-ở-500-hàng).
+
+### Số đo local
+
+Chrome headless 159, macOS ARM64, bundle production. Thuộc viên tải 500 hàng × 18 cột bằng **Xem thêm**. Mỗi nhóm có 5 lượt × 20 ký tự. Độ trễ đo từ sự kiện gõ đến sau hai frame. Dữ liệu và phản hồi API Chrome là tổng hợp. Phép đo đối chứng cùng đợt dùng bản gốc `08c9455e`, với nhiều mẫu hơn đợt điều tra đầu.
+
+| Bản đo | Trung vị | p95 | Tác vụ > 50 ms lúc gõ | Nhánh dữ liệu ẩn |
+|---|---:|---:|---:|---:|
+| Desktop bản gốc | 211,65 ms | 284,6 ms | 100 | 500 dòng mobile |
+| Desktop 1440 px gói 1 | 24,7 ms | 29,7 ms | 0 | 0 dòng mobile |
+| Mobile 390 px gói 1 | 24,0 ms | 34,9 ms | 0 | 0 hàng desktop |
+
+Trong lúc gõ, phép quan sát props của ô HTML ghi nhận **0/9.481** ô ngoài hàng sửa thay đổi ở desktop và **0/8.982** ở mobile trong mỗi lượt. Ca Chrome ở 500 hàng giữ bản nháp và focus qua cả hai chiều 900 ↔ 901 px, giữ Enter khi IME đang ghép trong sự kiện mô phỏng, Home/End, Tab trong khung và Alt+mũi tên để đổi cột. Cột thao tác giữ vị trí khi ghim thêm 0 cột. Lưu sau khi đổi giao diện gửi một PATCH. Ca xung đột riêng giữ bản nháp mới nhất, Hoàn tác tải giá trị đã lưu. [Mẫu desktop](../../output/datagrid-package-1/candidate-500.json) · [Mẫu mobile](../../output/datagrid-package-1/candidate-mobile-500.json) · [Luồng bàn phím và lưu](../../output/datagrid-package-1/smoke-500.json) · [Ảnh desktop](../../output/datagrid-package-1/desktop-edit.png) · [Ảnh mobile](../../output/datagrid-package-1/mobile-edit.png).
+
+### Hồi quy
+
+- Firefox với API local qua 5 kiểm tra trọng tâm về mũi tên/Home/Enter/Escape, đổi 900/901 px và giữ focus, lưu một lần có `If-Match` và idempotency, và vị trí ghim 3 hàng cùng 3 cột dữ liệu khi cuộn. Bộ chuẩn UI qua **314 kiểm tra**. Bun tích hợp API Bảng tính qua **10/10**, ô chữ qua **3/3**. Typecheck, lint, `ui:check`, build production, build UI tham chiếu và `git diff --check` đạt. Lint ghi 10 cảnh báo CSS nguồn có sẵn. [Firefox](../../output/datagrid-package-1/firefox-evidence.json) · [Tích hợp API](../../output/datagrid-package-1/workbook-integration.log).
+- **RETRO-WORKBOOK-001.** Firefox đo ô Tiết mục ở ba trạng thái thường, lỗi và tooltip. Khung **298 × 59 px**, vùng nhập **276 × 37 px**, hàng cao **50,5 px**. Cùng nội dung và vị trí cuộn cho kết quả giống nhau. **RETRO-WORKBOOK-002.** Firefox xác nhận bộ cột Chương trình ban và nhãn mobile ở cả hai theme. Ca Thuộc viên kiểm nhãn **Họ và tên** xuyên suốt khi chuyển viewport. [Số đo và kiểm tra](../../output/datagrid-package-1/firefox-evidence.json).
+- Tám bộ Firefox diện rộng gồm Thuộc viên, Tài khoản, Chương trình, Lịch, Cầu thay, Thu/dâng hiến, Đề xuất chi và Phiếu chi dừng ở cùng bước chờ menu hoặc tiêu đề điều hướng trên bản gốc và bản sửa. Các bước sau điểm dừng chưa được kiểm bằng những bộ đó. Safari, IME qua bàn phím vật lý, thiết bị thật và production chưa chạy. [Đối chiếu từng bộ](../../output/datagrid-package-1/firefox-evidence.json).
+
+**Trạng thái.** Đạt mục tiêu 80 ms và các ca kiểm tập trung local. Chờ Khiêm nghiệm thu gói 1.
+
+## DataGrid · Kiểm chứng gói 2 · DG-04
+
+Phép đối chứng xác nhận gói 1 đọc lại trang đầu sau khi lưu, làm 500 hàng còn 25. Gói 2 đọc lại riêng hàng sau khi kiểm tra ID và phiên bản của kết quả PATCH. Trường đã lưu và phiên bản mới được cập nhật vào hàng hiện có. Cách này áp dụng cho sửa ô **Điện thoại**, **Giới tính** ở hồ sơ và **Địa chỉ**, **Ghi chú** ở Gia đình, khi trường không chi phối sắp xếp và màn hình không có tìm kiếm hoặc lọc đang áp dụng. Khi kết quả không đủ để đối soát hoặc thay đổi có thể làm đổi tập hàng/thứ tự, màn hình đọc lại danh sách. [Kế hoạch được ủy quyền](../project-plan.md#datagrid--gói-2--giữ-hàng-đã-tải-khi-lưu-ô).
+
+### Số đo local ở 500 hàng
+
+Chrome headless 159 trên macOS ARM64, hai bundle production local trên nền `08c9455e`. Mỗi bản chạy ba lượt, 1440 × 1000 px. Trình duyệt sửa **Điện thoại** ở hàng 490 khi sắp xếp theo tên và dùng API tổng hợp. Giữ cùng điều kiện đo, từ ngay trước khi gửi phím Enter đến khi bảng đạt điều kiện quan sát. Ở gói 1, điều kiện là danh sách tải lại còn 25 hàng. Ở gói 2, điều kiện là ô hiển thị giá trị xác nhận và bảng giữ 500 hàng.
+
+| Quan sát | Gói 1 | Gói 2 |
+|---|---:|---:|
+| Hàng trước → sau khi lưu | 500 → 25 | 500 → 500 |
+| Vị trí cuộn dọc trước → sau | 23.642 → 538 px | 23.642 → 23.642 px |
+| Ô Điện thoại ở hàng 490 | Mất ô chọn | Giữ ô chọn và hiện giá trị mới |
+| Yêu cầu cho lượt lưu | 1 PATCH + 1 GET danh sách | 1 PATCH + 1 GET hàng đã lưu |
+| Cursor lần Xem thêm tiếp theo | 25 | 500 |
+| Số hàng sau Xem thêm | 50 | 525 |
+| Trung vị Enter đến kết quả hiển thị | 270,8 ms | 160,6 ms |
+
+[Mẫu gói 1](../../output/datagrid-package-2/before.json) · [Mẫu gói 2](../../output/datagrid-package-2/after.json) · [Ảnh sau khi lưu](../../output/datagrid-package-2/after-save-500.png).
+
+### Hồi quy và giới hạn
+
+- **Firefox với API local.** Ca Điện thoại xác nhận giữ trang đã tải và đọc lại đúng hồ sơ. Ca Gia đình xác nhận đọc lại đúng hàng theo ID và hiển thị Ghi chú đã lưu. Năm ca về bàn phím, bản nháp khi đổi viewport, lưu một lần và ghim hàng/cột cũng đạt. Suite Thuộc viên dừng sau các ca này ở tiêu đề **Tổng quan** của luồng điều hướng cũ. Tám suite diện rộng vẫn mang giới hạn đã ghi ở gói 1. [Trích kết quả Firefox](../../output/datagrid-package-2/firefox-focused.txt).
+- **Chrome ở 500 hàng.** Chạy lại ca đổi giao diện cả hai chiều trên bundle gói 2. Giữ bản nháp, focus, Enter lúc ghép chữ trong IME mô phỏng, Tab trong editor, Home/End, đổi cột bằng bàn phím và ghim cột thao tác. Lưu sau khi đổi giao diện gửi một PATCH có `If-Match` và khóa idempotency. [Kết quả](../../output/datagrid-package-2/smoke-500.json).
+- **Mục tiêu gõ ≤ 80 ms.** Chạy lại phép đo gói 1 trên bundle gói 2, với 100 mẫu mỗi giao diện. Trung vị đạt **25,85 ms** ở desktop và **24,75 ms** ở mobile. Cả hai có 0 tác vụ dài khi gõ. [Desktop](../../output/datagrid-package-2/typing-desktop-500.json) · [Mobile](../../output/datagrid-package-2/typing-mobile-500.json).
+- **Chrome với phản hồi tổng hợp.** Bảy ca đạt gồm tải thêm đồng thời rồi tải lại cursor đúng và không lặp ID, `412` giữ bản nháp và cho Hoàn tác, mất phản hồi gửi lại cùng khóa idempotency và chỉ ghi một lần, sửa trường sắp xếp, sửa trường lọc, mất quyền đọc và đọc được phiên bản mới hơn kết quả PATCH. [Kết quả từng ca](../../output/datagrid-package-2/safety.json).
+- **RETRO-WORKBOOK-001 và RETRO-WORKBOOK-002.** Kiểm lại vòng đời editor, focus, vị trí ghim và ô sửa theo nhãn **Điện thoại** và **Ghi chú**. `bun run typecheck`, `bun run lint`, `bun run ui:check`, build production và `git diff --check` đạt. Lint ghi 10 cảnh báo CSS có sẵn. `bun test` đạt **3/3** ở `workbook-text.test.ts` và **10/10** ở `integration/workbook.test.ts`. Safari, IME vật lý, thiết bị thật, UAT và production chưa kiểm chứng.
+
+### Đo DG-03 sau gói 2
+
+Đo ba lượt Thuộc viên 500 hàng đã nạp, font đã sẵn sàng, một phần tên tổng hợp dài. Cửa sổ đo gồm bốn khung hình sau thao tác. Lượt đầu có trace luồng chính đã lọc theo thao tác. Cột cuối là mô phỏng bằng cách đổi CSS width của cột Họ và tên. Thời gian Canvas có thể nằm trong callback nên không cộng hai số.
+
+| Thao tác | Trung vị toàn cửa sổ | Lần đăng ký theo dõi / lần gọi callback ô chữ | Trung vị callback / Canvas | Tác vụ dài nhất trong trace |
+|---|---:|---:|---:|---:|
+| Gắn lại desktop ở 900 → 1440 px | 600,0 ms | 9.000 / 9.000 | 28,9 / 12,9 ms | 501,4 ms |
+| Đổi viewport desktop 1440 → 1170 px | 199,0 ms | 0 / 0 | 0 / 5,6 ms | 77,9 ms |
+| Mô phỏng đổi độ rộng một cột | 99,9 ms | 0 / 500 | 4,3 / 1,3 ms | 34,4 ms |
+
+Mở lại desktop có tác vụ dài ngay tại 500 hàng. Trace ghi khoảng 422 ms script theo trung vị ở thao tác này, còn thời gian callback quan sát được khoảng 29 ms. Phép đo có bộ đếm gắn thêm và chưa tách riêng chi phí tạo observer trong lúc dựng bảng. Chưa đủ bằng chứng để ưu tiên DG-03 theo phương án chỉ gom đo chữ. [Số đo](../../output/datagrid-package-2/dg03.json) · [Trace](../../output/datagrid-package-2/dg03-trace.json).
+
+**Trạng thái.** DG-04 đạt kiểm chứng trọng tâm local. Gói 1 và gói 2 chờ Khiêm nghiệm thu thủ công.
+
+## DataGrid · Sort ưu tiên vùng đọc
+
+**Phạm vi đã duyệt.** Sort trên Bảng tính theo chuẩn dùng chung từ API đến giao diện. Kết quả local dùng dữ liệu tổng hợp trên nền `08c9455e`. [Kế hoạch](../project-plan.md#datagrid--sort-ưu-tiên-vùng-đọc) · [Chuẩn UI](../ui-system.md#sắp-xếp-ưu-tiên-vùng-đọc).
+
+| Luồng | Điểm dùng chung | Trách nhiệm riêng |
+|---|---|---|
+| Hồ sơ, các sheet Nghiệp vụ, Tài khoản, Lịch, Cầu thay | Bộ điều phối sort, vùng đọc và tải đệm, API truyền từng phần có vị trí hàng | Mỗi nguồn quyết định trường sort, dữ liệu, quyền và cursor. Lịch truy vấn riêng theo khoảng thời gian. Cầu thay kiểm phạm vi xem trước khi áp dụng vùng ưu tiên và khi chốt kết quả. |
+| Tài chính | Giữ bảng và phản hồi đang sắp xếp theo bộ điều phối chung | Đọc theo trang **Trước/Tiếp** và áp dụng kết quả cho trang mới. |
+| Tiết mục Chương trình ban | Trạng thái sort và tiêu đề dùng chung với các bảng | Sort toàn bộ tiết mục đã có ở client. |
+
+Khi bấm tiêu đề, client giữ dữ liệu và khung cũ cho đến khi đủ vùng ưu tiên. API áp dụng sort ổn định trong phạm vi quyền và trả vùng nhìn cùng hàng ghim trước. Phần còn lại được gửi theo hướng cuộn, với vùng đệm tính từ kích thước và tốc độ cuộn. Client chốt tập mới và cursor **Xem thêm** khi nhận đủ các vị trí. Lượt đã hủy, vị trí trùng hoặc thiếu, và cursor chưa hoàn tất không được dùng để nối trang. Bảng hiện đưa tối đa 2.000 hàng vào một lượt sort. Nếu đã nạp nhiều hơn, hiện lỗi và giữ tập hiện tại.
+
+### Kiểm chứng local
+
+Chrome chạy bundle production ở 1440 × 1000 và 390 × 844, với dữ liệu tổng hợp và transport HTTP local. Đối chứng giữ cùng dữ liệu, cùng độ trễ 25 ms mỗi phần, rồi gửi các phần cùng lúc. Số đo tính từ thao tác sort đến khi DOM hiện vùng mới hoặc chốt đủ hàng. MongoDB/Redis local được kiểm bằng bộ tích hợp riêng. Các số Chrome không đo thời gian truy vấn của từng nguồn hay độ trễ mạng sản xuất.
+
+| Nguồn | Hiện vùng mới | Đủ 500 hàng | Hiện vùng mới khi giữ phản hồi |
+|---|---:|---:|---:|
+| Thuộc viên desktop | 57 ms | 359–366 ms | 369 ms |
+| Gia đình desktop | 48–55 ms | 340–359 ms | 363 ms |
+| Cầu thay desktop | 58–59 ms | 354–365 ms | 354 ms |
+| Lịch desktop | 75–77 ms | 403–409 ms | 374 ms |
+| Tài khoản desktop | 47–55 ms | 343–344 ms | 365 ms |
+| Thuộc viên mobile | 39–41 ms | 356–368 ms | 362 ms |
+
+Mỗi nguồn có hai lượt ưu tiên vùng đọc và một lượt đối chứng. Bảng dựng 26 hàng dữ liệu desktop hoặc 9 thẻ mobile sau khi chốt. Vị trí cuộn ghi được giữ nguyên ở lúc chuyển vùng. [Số đo Chrome](../../output/datagrid-viewport-sort/chrome-500.json) · [Fixture](../../output/datagrid-viewport-sort/chrome-fixture.mjs) · [Ảnh desktop](../../output/datagrid-viewport-sort/desktop-500.png) · [Ảnh mobile](../../output/datagrid-viewport-sort/mobile-500.png).
+
+Chế độ tối được kiểm riêng với Thuộc viên ở 500 hàng trên hai viewport. Desktop hiện vùng mới sau 62 ms, mobile sau 41 ms. [Số đo nền tối](../../output/datagrid-viewport-sort/chrome-dark.json) · [Ảnh mobile nền tối](../../output/datagrid-viewport-sort/chrome-dark-mobile-500.png).
+
+- Sort 500 hàng gửi một yêu cầu cho mỗi tập dữ liệu. Lịch gửi hai yêu cầu song song cho **Sáu Chúa nhật** và **Lịch tuần**. Sau khi chốt đủ 500 hàng, **Xem thêm** dùng cursor mới và lên 525. Kiểm tại vùng gần cuối bảng. Ca bàn phím chuyển bằng mũi tên từ hàng ghim thứ ba sang hàng thứ tư đang nằm ngoài vùng được dựng. Ca lưu **Điện thoại** sau sort giữ đủ 500 hàng, dùng một PATCH có `If-Match` và khóa idempotency, sau đó đọc lại hàng đã xác nhận.
+- Tài chính giữ trang cũ trong lúc chờ, hiện 30 hàng mới sau **176–180 ms** với độ trễ phản hồi tổng hợp 140 ms, và kiểm **Trước/Tiếp**. Chương trình ban đổi thứ tự 50 tiết mục tại client sau **34–38 ms**.
+- `bun test` đạt **6/6** kiểm tra luồng và text. Ba bộ Bảng tính, Lịch và Cầu thay với MongoDB/Redis local đạt **52/52**. Bộ mở rộng đạt **121/122**. Ca số dư đầu kỳ Tài chính trả `0` thay vì `500` trên cả hai bản, gồm bản gốc `08c9455e`. [Tích hợp tập trung](../../output/datagrid-viewport-sort/viewport-api.log) · [Tích hợp mở rộng](../../output/datagrid-viewport-sort/viewport-api-final.log) · [Đối chiếu bản gốc](../../output/datagrid-viewport-sort/api-finance-base.log).
+- Firefox với API local đạt tám ca trọng tâm về focus tiêu đề sort, bàn phím, bản nháp, ghim, lưu một lần và hai ca đọc lại hàng đã xác nhận. Sau đó suite dừng ở tiêu đề **Tổng quan**, cũng là điểm dừng trên bản gốc. `bun run typecheck`, `bun run lint`, `bun run ui:check`, build production và `git diff --check` đạt. Lint ghi 10 cảnh báo CSS có sẵn. [Đối chiếu Firefox](../../output/datagrid-viewport-sort/firefox-focused.txt).
+- **RETRO-ENGINEERING-001.** Đối chiếu các nguồn nối trang, nguồn phân trang theo nút và danh sách có đủ dữ liệu trước khi chọn bộ dùng chung. **RETRO-WORKBOOK-001.** Kiểm vị trí cuộn, hàng/cột ghim, mở editor và focus. **RETRO-WORKBOOK-002.** Kiểm theo nhãn **Họ và tên**, **Điện thoại** và **Ghi chú** trên UI thật.
+
+**Trạng thái.** Đã triển khai local, chờ Khiêm nghiệm thu. Phép đo 500 hàng gồm năm nguồn desktop, đại diện cho các nhóm dùng chung, và Thuộc viên ở viewport mobile. Safari, thiết bị thật, IME vật lý, p95 trên mạng thực và môi trường phát hành chưa kiểm. Việc mở rộng DG-04 sang các luồng lưu khác cần quyết định riêng.
+
+## DataGrid · Canvas 2D dùng chung
+
+Khiêm duyệt triển khai bộ hiển thị Canvas 2D desktop và vùng đọc dùng chung cho Workbook. Mã nối trực tiếp Hồ sơ, các bảng Nghiệp vụ và Tài khoản vào `WorkbookGrid`. Lịch, Cầu thay, Tài chính và Chương trình ban nối qua `WorkbookSheetGrid`. Canvas vẽ chữ của các ô đang nhìn. Tiêu đề, bố cục ghim, ô có focus, điều khiển, ô sửa, trạng thái lỗi và lớp ngữ nghĩa dùng HTML. Phần ngoài vùng nhìn được gom thành khối đệm. Mobile dùng thẻ HTML có chiều cao theo nội dung. [Kế hoạch](../project-plan.md#datagrid--canvas-2d-dùng-chung) · [Chuẩn kỹ thuật](../team-policy.md#hiển-thị-vùng-đọc-trong-workbook).
+
+### Edge · Đối chứng trước và sau
+
+Edge headful, cùng máy, cùng dữ liệu tổng hợp và quãng cuộn lập trình 2.100 px trong 60 khung hình. Dùng tần số màn hình hiện hành. Mỗi cấu hình chạy ba lượt. Cột p95 là trung vị của p95 mỗi lượt. Layout và script là tổng thời gian trong cả quãng cuộn, lấy trung vị. Trong lúc cuộn không có yêu cầu API.
+
+| Chỉ số | 500 hàng trước → sau | 2.000 hàng trước → sau |
+|---|---:|---:|
+| p95 khoảng cách khung hình | 8,9 → 9,0 ms | 16,7 → 8,8 ms |
+| Layout | 46,7 → 6,2 ms | 132,0 → 6,9 ms |
+| Script | 150,6 → 48,6 ms | 240,3 → 50,5 ms |
+| Hàng dữ liệu HTML + hàng đệm | 50 + 450 → 33 + 2 | 50 + 1.950 → 33 + 2 |
+
+Mở trang 25 hàng trên Edge headless đạt trung vị 128 ms ở cả hai bản, năm lượt mỗi bản. Phép đo cuộn kiểm bundle ứng dụng dùng phản hồi API tổng hợp. Phép thử Owner dùng API và MongoDB/Redis local thật với DB tổng hợp riêng. [Trước](../../output/datagrid-canvas/edge-before.json) · [Sau](../../output/datagrid-canvas/edge-after.json) · [Kịch bản đo](../../output/datagrid-canvas/edge-scroll.mjs) · [Trang đầu trước](../../output/datagrid-canvas/open-before.json) · [Trang đầu sau](../../output/datagrid-canvas/open-after.json).
+
+Đo 22 lần gõ ở 500 hàng trên Edge headless. Trung vị từ sự kiện nhập tới sau hai khung hình là **17,2 ms**, mẫu cao nhất **34 ms**. [Số đo gõ](../../output/datagrid-canvas/edge-typing.json).
+
+### Kiểm chứng và nghiệm thu
+
+- Edge Owner nạp 500 hàng, cuộn gần cuối, bấm sort trên tab kiểm riêng. Vị trí cuộn giữ 23.874 px. **Xem thêm** nối đến 525. Kiểm ghim 3 hàng và 3 cột, điều hướng ra ngoài vùng dựng, giữ bản nháp khi đổi desktop/mobile, Enter trong IME mô phỏng, một PATCH có `If-Match` và khóa idempotency. Cây trợ năng Edge có grid và giá trị ô. Tương phản cao dùng HTML. [Bằng chứng Owner](../../output/datagrid-canvas/edge-owner.json) · [Ảnh tab nghiệm thu](../../output/datagrid-canvas/owner-500.png).
+- Edge qua năm nguồn phân trang ở 500 hàng, Tài chính **Trước/Tiếp** ở 30 hàng, Chương trình ban sort 50 tiết mục, so desktop/mobile màu tối. Mobile giữ vùng nhìn với offset thay đổi 20 px khi cập nhật chiều cao thẻ. [Các nguồn](../../output/datagrid-canvas/edge-source-smoke.json) · [Màu tối](../../output/datagrid-canvas/edge-dark.json).
+- Firefox qua chín ca trọng tâm với API local, gồm lớp Canvas dưới tiêu đề khi cuộn, ghim, focus, đổi giao diện, lưu một lần, sort và định vị hàng xác nhận. Suite dừng tại tiêu đề **Tổng quan**, điểm dừng đã thấy ở bản trước. Unit 8/8, typecheck, lint, `ui:check`, build và `git diff --check` đạt. Lint ghi 10 cảnh báo CSS có sẵn. [Firefox](../../output/datagrid-canvas/firefox-focused.txt).
+- Áp dụng `RETRO-ENGINEERING-001` qua danh mục điểm gọi và renderer chung. Ca ghim, focus, đổi giao diện, giữ khung sửa và kiểm chữ nằm dưới tiêu đề áp dụng `RETRO-WORKBOOK-001`. Giữ tên cột và cách gọi của từng nguồn theo `RETRO-WORKBOOK-002`.
+
+**Trạng thái.** Tab Edge Owner chờ Khiêm thử trực tiếp ở 500 hàng. Đã kiểm cây trợ năng và bàn phím. VoiceOver/NVDA, Safari và môi trường phát hành chưa kiểm.

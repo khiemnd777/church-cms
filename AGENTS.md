@@ -41,6 +41,12 @@ Git publication, deployment, production/real-data operations, paid,
 destructive and external actions retain their explicit permission
 boundaries. Honor human stops and preserve others' work.
 
+## Rà phạm vi trước khi sửa lỗi
+
+Trước khi đề xuất hoặc viết bản sửa, rà toàn codebase theo hành vi và thành phần bị tác động. Tìm điểm gọi trực tiếp, gián tiếp và luồng tương tự được viết riêng. Dùng kết quả để giải thích trong kế hoạch nơi sở hữu giải pháp, các điểm áp dụng và lý do của từng ngoại lệ hoặc phần hoãn.
+
+Đặt hành vi có cùng hợp đồng tại một nơi dùng chung phù hợp. Giữ quy tắc riêng tại module sở hữu nghiệp vụ. Trước bàn giao, đối chiếu các điểm đã khảo sát với phần đã nối và đã kiểm thử. Xem [quy tắc kỹ thuật](docs/team-policy.md#rà-phạm-vi-và-chọn-chỗ-dùng-chung-trước-khi-sửa) và [RETRO-ENGINEERING-001](docs/retro/fix-scope-and-reuse.md).
+
 ## Adapt preparation to the task
 
 - Long tasks: complete all production code files and real wiring

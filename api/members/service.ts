@@ -191,17 +191,17 @@ export class Members {
     return row;
   }
   private async enrich(g: TenantGrant, rows: Member[], tx?: ClientSession, w?: ReportingWindow) {
-    const fs = await this.families.byIds(
-      g.churchId,
-      [
-        ...new Map(
-          rows.flatMap((m) =>
-            m.familyId ? [[m.familyId.toHexString(), m.familyId] as const] : [],
-          ),
-        ).values(),
-      ],
-      tx,
-    );
+    // The read window can exceed the per-call limits of the existing lookup ports.
+    const readBatch = 100;
+    const familyIds = [
+      ...new Map(
+        rows.flatMap((m) => (m.familyId ? [[m.familyId.toHexString(), m.familyId] as const] : [])),
+      ).values(),
+    ];
+    const fs: Awaited<ReturnType<Families["byIds"]>> = [];
+    for (let i = 0; i < familyIds.length; i += readBatch) {
+      fs.push(...(await this.families.byIds(g.churchId, familyIds.slice(i, i + readBatch), tx)));
+    }
     const ids = [
       ...new Map(
         [
@@ -224,18 +224,25 @@ export class Members {
         { session: tx, projection: { _id: 1, fullName: 1 } },
       )
       .toArray();
-    const reports =
-      tx && w && this.reporting
-        ? await this.reporting.members(
-            g,
-            rows.map((m) => m._id),
-            tx,
-            w,
-          )
-        : null;
+    let reports: Awaited<ReturnType<AttendanceReporting["members"]>> | null = null;
+    if (tx && w && this.reporting) {
+      reports = new Map();
+      for (let i = 0; i < rows.length; i += readBatch) {
+        const batch = await this.reporting.members(
+          g,
+          rows.slice(i, i + readBatch).map((m) => m._id),
+          tx,
+          w,
+        );
+        for (const [id, report] of batch) reports.set(id, report);
+      }
+    }
+    const familyById = new Map(fs.map((f) => [f._id.toHexString(), f]));
+    const labelById = new Map(labels.map((label) => [label.id, label]));
+    const caregiverById = new Map(caregivers.map((c) => [c._id.toHexString(), c.fullName]));
     return rows.map((m) => {
-      const f = fs.find((f) => f._id.equals(m.familyId)),
-        area = f?.areaId ? labels.find((u) => u.id === f.areaId?.toHexString()) : null;
+      const f = m.familyId ? familyById.get(m.familyId.toHexString()) : null,
+        area = f?.areaId ? labelById.get(f.areaId.toHexString()) : null;
       return {
         id: m._id.toHexString(),
         churchId: m.churchId.toHexString(),
@@ -250,12 +257,12 @@ export class Members {
           areaStatus: area?.status ?? null,
         },
         units: m.assignment.unitIds.flatMap((id) => {
-          const label = labels.find((u) => u.id === id.toHexString());
+          const label = labelById.get(id.toHexString());
           return label ? [label] : [];
         }),
-        caregiverName:
-          caregivers.find((c) => c._id.toHexString() === m.visitor?.caregiverId?.toHexString())
-            ?.fullName ?? null,
+        caregiverName: m.visitor?.caregiverId
+          ? (caregiverById.get(m.visitor.caregiverId.toHexString()) ?? null)
+          : null,
         version: m.version,
         createdAt: m.createdAt.toISOString(),
         updatedAt: m.updatedAt.toISOString(),
@@ -304,12 +311,20 @@ export class Members {
       };
     });
   }
-  async list(g: TenantGrant, q: URLSearchParams) {
+  async list(g: TenantGrant, q: URLSearchParams, windowSize?: number) {
+    requireCondition(!windowSize || (!q.has("cursor") && !q.has("limit")), 400, "INVALID_REQUEST");
     return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
       await g.fence(tx);
       const w = await this.reportingWindow(g, tx, q),
-        query = this.queries.pipeline(g, q, this.families, false, this.reportPlan(g, w)),
-        limit = this.queries.limit(q),
+        query = this.queries.pipeline(
+          g,
+          q,
+          this.families,
+          false,
+          this.reportPlan(g, w),
+          windowSize,
+        ),
+        limit = windowSize ?? this.queries.limit(q),
         rows = await this.rows
           .aggregate<Member & Record<string, string>>(query.stages, {
             session: tx,

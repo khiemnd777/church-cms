@@ -1,10 +1,22 @@
 # Hiện trạng Church CMS
 
+## Điều tra hiệu năng DataGrid
+
+**DataGrid gói 1 đã triển khai local, chờ Khiêm nghiệm thu.** Ở 500 hàng, trung vị từ lúc gõ đến sau hai frame đạt **24,7 ms desktop**, **24,0 ms mobile**, dưới mục tiêu **80 ms**. Phép đo đối chứng desktop cùng đợt là **211,65 ms**. Chrome và ca Firefox trọng tâm kiểm giữ bản nháp, focus, bàn phím, ghim và lưu một lần. Tích hợp API đạt **10/10**, chuẩn UI Firefox đạt **314 kiểm tra**. Tám bộ Firefox diện rộng dừng ở cùng điểm điều hướng cũ trên cả hai bản. [Kế hoạch](project-plan.md#datagrid--gói-1--hiển-thị-và-sửa-ô-ở-500-hàng) · [Kiểm chứng gói 1](tasks/CHURCH-WORKBOOK.md#datagrid--kiểm-chứng-gói-1-ở-500-hàng) · [Báo cáo điều tra](performance/CUSTOM_DATAGRID_PERFORMANCE_AUDIT.md).
+
+**DataGrid gói 2 · DG-04 đã kiểm chứng local, chờ Khiêm nghiệm thu.** Sửa Điện thoại ở hàng 490 giữ **500/500 hàng**, vị trí cuộn và ô chọn trong 3/3 lượt Chrome. **Xem thêm** nối lên 525 hàng. Hai ca Firefox với API local và 7 tình huống đối soát có phản hồi tổng hợp đạt. **DG-03** đã đo ở 500 hàng. Chưa đủ bằng chứng để ưu tiên sửa phần đo chữ. [Kế hoạch](project-plan.md#datagrid--gói-2--giữ-hàng-đã-tải-khi-lưu-ô) · [Kết quả và giới hạn](tasks/CHURCH-WORKBOOK.md#datagrid--kiểm-chứng-gói-2--dg-04).
+
+**DataGrid · Sort ưu tiên vùng đọc đã triển khai local, chờ Khiêm nghiệm thu.** Năm nguồn Workbook desktop hiện vùng mới sau **47–77 ms**, đủ **500 hàng sau 340–409 ms**. Thuộc viên ở viewport mobile hiện vùng mới sau **39–41 ms**, đủ **500 hàng sau 356–368 ms**. Ca local giữ vị trí cuộn và **Xem thêm** lên 525. Chuẩn sort dùng chung đã ghi vào chính sách kỹ thuật. Tích hợp tập trung **52/52**, hồi quy rộng **121/122** với lỗi số dư đầu kỳ Tài chính tái hiện trên mã gốc. [Kết quả và giới hạn](tasks/CHURCH-WORKBOOK.md#datagrid--sort-ưu-tiên-vùng-đọc) · [Chính sách](team-policy.md#sắp-xếp-và-phân-trang-trong-workbook).
+
+**DataGrid · Canvas 2D đã triển khai local, chờ Khiêm nghiệm thu.** Edge ở **2.000 hàng** giảm p95 khoảng cách khung hình từ **16,7 ms xuống 8,8 ms**, tổng thời gian layout trên cùng quãng cuộn từ **132 ms xuống 6,9 ms**. Edge Owner đã mở sẵn **500 hàng Thuộc viên** ở gần cuối bảng. Các ca trọng tâm xác nhận giữ vị trí khi sort, nối đến 525, ghim, điều hướng bàn phím, lớp ngữ nghĩa và một lần lưu sau khi đổi giao diện. [Kết quả và giới hạn](tasks/CHURCH-WORKBOOK.md#datagrid--canvas-2d-dùng-chung).
+
 ## Retro repo-local
 
 Đã triển khai và chờ Khiêm nghiệm thu. [Quy tắc Retro](../AGENTS.md#bài-học-triển-khai--retro) yêu cầu agent tra [mục lục](retro/README.md) đầu task, đưa note liên quan vào tiêu chí kiểm tra và báo kết quả ở bàn giao. Note đầu tiên là [RETRO-WORKBOOK-001](retro/workbook-inline-editor.md). Skill `retro` và bản mirror khớp nhau. Đã kiểm liên kết và rà ba tình huống từ mã nguồn hướng dẫn. Kiểm tra manifest còn hai hash lệch có sẵn ở `.gitignore` và `README.md`. Chưa xác minh discovery và hành vi tự nạp trong phiên Codex mới vì lần kiểm CLI bị giới hạn quyền chạy local.
 
 [RETRO-WORKBOOK-002](retro/workbook-columns-church-language.md) áp dụng cho bản phác và phần triển khai mở rộng Bảng tính. G4 và G5 dùng tên người dùng nhận biết để hiển thị, giữ mã nội bộ trong dữ liệu và rà nhãn theo cách gọi của Hội Thánh.
+
+Khiêm đã duyệt lưu [RETRO-ENGINEERING-001](retro/fix-scope-and-reuse.md) và đưa quy tắc rà toàn codebase, nhận diện luồng tương tự và chọn nơi sở hữu bản sửa vào [chính sách kỹ thuật](team-policy.md#rà-phạm-vi-và-chọn-chỗ-dùng-chung-trước-khi-sửa). Quy tắc áp dụng từ bước lập kế hoạch cho mọi bản sửa tiếp theo.
 
 <a id="ui-feedback-01"></a>
 

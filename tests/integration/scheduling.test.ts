@@ -124,6 +124,17 @@ test("G5 workbook sorts scoped occurrences and imports CSV/XLSX as a single draf
     expect(result.status).toBe(201);
   }
   const url = `${root(c)}/occurrences?q=Bu%E1%BB%95i&sort=label&direction=desc&limit=2`;
+  const priority = await owner.call(url.replace("&limit=2", ""), undefined, {
+    headers: { "x-workbook-window": "3,1,3,1,0" },
+  });
+  expect(priority.status).toBe(200);
+  expect(priority.payload[0]).toMatchObject({
+    access: { principalKey: expect.any(String) },
+    batches: [
+      { start: 1, items: [{ input: { label: "Buổi Bình" } }, { input: { label: "Buổi An" } }] },
+    ],
+  });
+  expect(priority.payload[1].items[0].input.label).toBe("Buổi Cầu nguyện");
   const first = await owner.call(url);
   expect(
     first.payload.data.items.map((row: { input: { label: string } }) => row.input.label),

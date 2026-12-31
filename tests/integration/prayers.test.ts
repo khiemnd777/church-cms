@@ -132,6 +132,22 @@ test("G6 workbook filters before counts, search and pagination, with no sensitiv
   expect(privateList.payload.data.items[0].id).toBe(privateRow.id);
   const all = await s.call(endpoint(s), query);
   expect(all.payload.data.summary.total).toBe(3);
+  const { limit: _, ...unboundedQuery } = query;
+  const headers = { "x-workbook-window": "3,1,2,1,0" };
+  const restricted = await owner.call(endpoint(), unboundedQuery, { headers });
+  expect(restricted.status).toBe(200);
+  expect(restricted.payload[0]).toMatchObject({
+    length: 2,
+    batches: [{ start: 1, items: [{ id: sharedB.id }] }],
+  });
+  expect(restricted.payload[1].items[0].id).toBe(sharedA.id);
+  expect(JSON.stringify(restricted.payload)).not.toContain(privateRow.id);
+  const granted = await s.call(endpoint(s), unboundedQuery, { headers });
+  expect(granted.payload[0]).toMatchObject({
+    length: 3,
+    access: { principalKey: expect.any(String) },
+  });
+  expect(granted.payload[1].items[0].id).toBe(privateRow.id);
   expect(all.payload.data.items[0].id).toBe(privateRow.id);
   const cursor = all.payload.data.nextCursor as string;
   const [encoded] = cursor.split(".");

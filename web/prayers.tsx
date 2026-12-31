@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PrayerCommand } from "../api/prayers/validation";
+import type { WorkbookWindowArea } from "../api/workbook/window-contract";
 import { ApiError } from "./api";
 import { PrayerWorkbookGrid, prayerColumns } from "./prayer-workbook-grid";
 import {
@@ -46,6 +47,13 @@ import {
 import { Icon } from "./ui/icons";
 import type { WorkbookHeaderActions } from "./workbook-header";
 import { useWorkbookLayout } from "./workbook-sheet-grid";
+import {
+  readWorkbookSort,
+  useWorkbookSort,
+  type WorkbookOrder,
+  workbookSortAccessLost,
+} from "./workbook-sort";
+import { workbookWindowArea } from "./workbook-viewport";
 
 type Props = {
   realm: TenantRealm;
@@ -88,7 +96,7 @@ export function PrayerFacts({ row, workbook }: { row: PrayerRow; workbook?: bool
 }
 export function PrayersView(props: Props) {
   const workbook = props.workbook;
-  const layout = useWorkbookLayout(prayerColumns, "receivedOn", "desc");
+  const layout = useWorkbookLayout(prayerColumns, "receivedOn", "desc", applySort);
   const initial = new URLSearchParams(location.search),
     [prayerId, setPrayerId] = useState(
       workbook ? (workbook.initial?.id ?? "") : (initial.get("prayerId") ?? ""),
@@ -129,6 +137,10 @@ export function PrayersView(props: Props) {
     cursorOrder = useRef(""),
     prefix = `${props.realm === "owner" ? "owner/" : ""}churches/${props.churchId}/care/prayers`,
     ownPending = props.pending?.path === prefix || !!props.pending?.path.startsWith(`${prefix}/`);
+  const sortRoot = useRef<HTMLDivElement>(null);
+  const sorting = useWorkbookSort<PrayerWorkbookPage>(
+    JSON.stringify([prefix, applied, reload, page?.principalKey, masked, !!workbook]),
+  );
   function purge(discard: boolean) {
     epoch.current++;
     setMasked(true);
@@ -215,7 +227,49 @@ export function PrayersView(props: Props) {
   }, [!!workbook, filters, applied.q]);
   const sort = workbook ? layout.view.sort : "";
   const direction = workbook ? layout.view.direction : "";
+  function applySort(
+    choice: { sort: string; direction?: WorkbookOrder["direction"] },
+    area?: WorkbookWindowArea,
+  ) {
+    if (!workbook || busy || edit || preview || masked) return;
+    const order = choice.direction
+      ? { sort: choice.sort, direction: choice.direction }
+      : sorting.next(layout.view, choice.sort);
+    if (!page?.items.length) {
+      layout.setOrder(order);
+      return;
+    }
+    const scope = page.principalKey;
+    const body = Object.fromEntries(Object.entries(applied).filter(([, value]) => value));
+    const viewport = area ?? workbookWindowArea(sortRoot.current);
+    sorting.start(
+      order,
+      (signal, report) =>
+        readWorkbookSort<PrayerWorkbookPage>(
+          props.realm,
+          `${prefix}/workbook`,
+          page.items.length,
+          viewport,
+          report,
+          { signal, method: "POST", body: { view: "sheet", ...body, ...order } },
+          ({ principalKey }) => {
+            if (!principalKey || scope !== principalKey)
+              throw new ApiError("FORBIDDEN", "Quyền xem lời cầu thay đã thay đổi.");
+          },
+        ),
+      (updated, next) => {
+        setPage(updated);
+        setCursor(null);
+        layout.setOrder(next);
+      },
+      (error) => {
+        if (workbookSortAccessLost(error)) purge(true);
+        fail(error);
+      },
+    );
+  }
   useEffect(() => {
+    if (workbook && !cursor && sorting.consume(layout.view)) return;
     const a = new AbortController(),
       token = epoch.current;
     setLoading(true);
@@ -616,7 +670,8 @@ export function PrayersView(props: Props) {
     </Modal>
   );
   if (workbook) {
-    const locked = busy || !!edit || !!preview;
+    const sortLocked = busy || !!edit || !!preview;
+    const locked = sortLocked || sorting.pending;
     const search = (
       <div className="profile-workbook-search workbook-search">
         <Icon name="search" />
@@ -664,10 +719,16 @@ export function PrayersView(props: Props) {
             <p className="muted">{page.summary.total} lời cầu thay theo bộ lọc</p>
             {page.items.length ? (
               <PrayerWorkbookGrid
-                rows={page.items}
+                rows={sorting.preview?.rows ?? page.items}
                 layout={layout}
                 locked={locked}
                 open={openRecord}
+                viewportRoot={sortRoot}
+                sortLocked={sortLocked}
+                sortPending={sorting.pending}
+                displayOrder={sorting.order}
+                placeholderHeight={sorting.rowHeight}
+                onViewportChange={sorting.showViewport}
               />
             ) : (
               !loading && <EmptyState message="Chưa có lời cầu thay phù hợp." />
@@ -675,6 +736,7 @@ export function PrayersView(props: Props) {
             {page.nextCursor && (
               <PaginationControl
                 loading={locked}
+                disabled={sorting.pending}
                 onMore={() => {
                   cursorOrder.current = `${sort}:${direction}`;
                   setCursor(page.nextCursor);

@@ -17,6 +17,10 @@ export interface TenantIntent extends Intent {
     | { kind: "prayer_request"; visibility: "shared" | "pastoral" };
   upload?: { file: File; format: "csv" | "xlsx"; source: string; profile?: "believer" | "visitor" };
 }
+export interface TenantMutationConfirmation {
+  intent: TenantIntent;
+  checking: boolean;
+}
 export const authErrorCodes = [
   "REAUTH_REQUIRED",
   "SESSION_EXPIRED",
@@ -65,7 +69,7 @@ export function useTenantMutation({
   acceptPath?: (path: string) => boolean;
   intentResource?: TenantIntent["resource"];
   successMessage?: false | ((data: unknown) => string);
-  onSuccess: (data: unknown) => void;
+  onSuccess: (data: unknown, confirmation: TenantMutationConfirmation) => void;
   onAccessLoss?: (error: ApiError) => void;
   onError?: (error: ApiError) => void;
   onRejected?: (error: ApiError, intent: TenantIntent) => boolean;
@@ -130,7 +134,7 @@ export function useTenantMutation({
       if (!mounted.current) return;
       onPending(null);
       setFields({});
-      onSuccess(data);
+      onSuccess(data, { intent, checking });
       if (successMessage !== false) {
         publish("success", successMessage?.(data) ?? "Đã lưu.", intent.key);
       }

@@ -8,7 +8,13 @@ import { Identity } from "../../api/identity/service";
 import { Database, initialize } from "../../api/infrastructure/database";
 import { RateLimit } from "../../api/infrastructure/rate-limit";
 import { businessDay } from "../../api/members/dates";
-import { SyntheticClient, syntheticOwner, syntheticUser } from "../../scripts/p2-fixtures";
+import {
+  SyntheticClient,
+  seedP2,
+  syntheticChurch,
+  syntheticOwner,
+  syntheticUser,
+} from "../../scripts/p2-fixtures";
 import { p43Fixture } from "../../scripts/p43-fixtures";
 
 const conf = {
@@ -39,6 +45,58 @@ afterAll(async () => {
   await rate.client.quit();
   await db.client.close();
 });
+
+test("viewport sort streams the selected range first and anchors the cursor after 500 authorized rows", async () => {
+  const church = await syntheticChurch(owner);
+  await seedP2(db, church.id, actor, 2104);
+  const paths = [
+    `owner/churches/${church.id}/members?type=believer&participation=all&sort=birthDate&direction=desc`,
+    `${root(church)}/families?sort=name&direction=asc`,
+  ];
+  for (const path of paths) {
+    const stream = await owner.call(path, undefined, {
+      headers: { "x-workbook-window": "500,450,480,2,3" },
+    });
+    expect([path, stream.status, stream.payload.error]).toEqual([path, 200, undefined]);
+    expect(stream.headers.get("cache-control")).toBe("private, no-store");
+    expect(stream.payload[0]).toMatchObject({
+      type: "priority",
+      length: 500,
+      batches: [{ start: 0 }, { start: 450 }],
+    });
+    expect(stream.payload[1]).toMatchObject({ type: "rows", start: 480 });
+    expect(stream.payload.at(-1).type).toBe("complete");
+    const batches = [...stream.payload[0].batches, ...stream.payload.slice(1, -1)];
+    const actual = batches
+      .sort((a, b) => a.start - b.start)
+      .flatMap((batch) => batch.items.map((row: { id: string }) => row.id));
+    const expected: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 5; i++) {
+      const page = await owner.call(
+        `${path}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+      );
+      expect(page.status).toBe(200);
+      cursor = page.payload.data.nextCursor;
+      expected.push(...page.payload.data.items.map((row: { id: string }) => row.id));
+    }
+    expect(new Set(actual).size).toBe(500);
+    expect(actual).toEqual(expected);
+    const continuation = await owner.call(
+      `${path}&cursor=${encodeURIComponent(stream.payload.at(-1).page.nextCursor)}`,
+    );
+    expect(continuation.status).toBe(200);
+    expect(continuation.payload.data.items).toHaveLength(25);
+    expect(
+      continuation.payload.data.items.every((row: { id: string }) => !actual.includes(row.id)),
+    ).toBe(true);
+    expect(
+      (await owner.call(path, undefined, { headers: { "x-workbook-window": "2001,0,20,1,0" } }))
+        .status,
+    ).toBe(400);
+    expect((await owner.call(`${path}&limit=501`)).status).toBe(400);
+  }
+}, 30000);
 
 test("workbook cases support sparse member-only targets, multiple cases, time, stable pagination and corrective visits", async () => {
   const c = await fixture(),
@@ -454,6 +512,12 @@ test("Users limits search, sorting, scope labels and export to the selected chur
   expect([a.status, b.status, foreign.status]).toEqual([201, 201, 201]);
   const first = await owner.call(`${path}?sort=email&limit=1`);
   expect(first.status).toBe(200);
+  const priority = await owner.call(`${path}?sort=email`, undefined, {
+    headers: { "x-workbook-window": "2,1,2,1,0" },
+  });
+  expect(priority.status).toBe(200);
+  expect(priority.payload[0].batches[0].items[0].id).toBe(a.payload.data.account.id);
+  expect(priority.payload[1].items[0].id).toBe(b.payload.data.account.id);
   const row = first.payload.data.items[0];
   expect(row).toMatchObject({ displayName: "Bình G3", scope: "assigned_units", units: [unit] });
   const cursor = first.payload.data.nextCursor;

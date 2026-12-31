@@ -28,6 +28,33 @@ const labelOf = (item: SheetRef) =>
     .filter(Boolean)
     .join(" · ");
 
+function valueLabel(column: SheetColumn, value?: SheetValue) {
+  const text =
+    typeof value === "string" && (column.kind === "date" || column.kind === "appointment")
+      ? dateLabel(value)
+      : valueText(value, column);
+  return text.trim() ? text : "—";
+}
+
+function announcementLabels(value: readonly unknown[]) {
+  return value.filter(isAnnouncement).map((item) => ({
+    day: item.date ? dateLabel(item.date) : "—",
+    state: item.state ? announcementStates[item.state as keyof typeof announcementStates] : "—",
+    note: item.note || "—",
+  }));
+}
+
+export function workbookGridValue(column: SheetColumn, value?: SheetValue) {
+  if (column.kind === "announcements" && Array.isArray(value) && value.length) {
+    const summary = announcementLabels(value)
+      .map(({ day, state, note }) => [day, state, note].filter((text) => text !== "—").join(" · "))
+      .filter(Boolean)
+      .join(" | ");
+    return summary || "—";
+  }
+  return valueLabel(column, value);
+}
+
 export function WorkbookValue({
   column,
   value,
@@ -35,21 +62,10 @@ export function WorkbookValue({
 }: {
   column: SheetColumn;
   value?: SheetValue;
-  compact?: "grid" | "record";
+  compact?: "record";
 }) {
   if (column.kind === "announcements" && Array.isArray(value) && value.length) {
-    const items = value.filter(isAnnouncement).map((item) => ({
-      day: item.date ? dateLabel(item.date) : "—",
-      state: item.state ? announcementStates[item.state as keyof typeof announcementStates] : "—",
-      note: item.note || "—",
-    }));
-    if (compact === "grid") {
-      const summary = items
-        .map((item) => [item.day, item.state, item.note].filter((text) => text !== "—").join(" · "))
-        .filter(Boolean)
-        .join(" | ");
-      return <WorkbookCellText value={summary || "—"} />;
-    }
+    const items = announcementLabels(value);
     return (
       <Stack space="compact">
         {items.map((item, index) => (
@@ -72,11 +88,7 @@ export function WorkbookValue({
       </Stack>
     );
   }
-  const text =
-    typeof value === "string" && (column.kind === "date" || column.kind === "appointment")
-      ? dateLabel(value)
-      : valueText(value, column);
-  const display = text.trim() ? text : "—";
+  const display = valueLabel(column, value);
   return compact ? (
     <WorkbookCellText value={display} />
   ) : (

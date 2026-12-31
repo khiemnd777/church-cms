@@ -10,6 +10,7 @@ import {
   scopeForRole,
   scopeLabels,
 } from "../api/workbook/account-columns";
+import type { WorkbookWindowArea } from "../api/workbook/window-contract";
 import type { ChurchRef } from "./access-context";
 import { AccountManagement, type WorkbookAccountTarget } from "./account-management";
 import { AccountCredential, AccountUnitPicker } from "./account-workbook-fields";
@@ -31,8 +32,17 @@ import {
   Stack,
 } from "./ui/components";
 import { WorkbookCellText, WorkbookTextEditor } from "./ui/components/workbook-cell-text";
-import { WorkbookGrid } from "./ui/components/workbook-grid";
+import { type WorkbookCellPosition, WorkbookGrid } from "./ui/components/workbook-grid";
+import { WorkbookRecordWindow } from "./ui/components/workbook-record-window";
 import { WorkbookHeader } from "./workbook-header";
+import {
+  readWorkbookSort,
+  useWorkbookSort,
+  type WorkbookOrder,
+  workbookSortAccessLost,
+  workbookSortQuery,
+} from "./workbook-sort";
+import { useWorkbookEditorFocus, useWorkbookMobile, workbookWindowArea } from "./workbook-viewport";
 
 export interface AccountWorkbookView {
   sort: AccountColumn;
@@ -117,6 +127,9 @@ export function AccountWorkbook({
   } | null>(null);
   const [reconcile, setReconcile] = useState(false);
   const root = useRef<HTMLElement>(null);
+  const selection = useRef<WorkbookCellPosition>(undefined);
+  const mobile = useWorkbookMobile();
+  const rememberEditorFocus = useWorkbookEditorFocus(root, mobile, !!draft);
   const paging = useRef<AbortController>(null);
   const auth = useRef(onAuthError);
   useEffect(() => {
@@ -129,6 +142,9 @@ export function AccountWorkbook({
     ...(filter?.id ? { id: filter.id } : {}),
     ...(filter?.q ? { q: filter.q } : {}),
   }).toString();
+  const sorting = useWorkbookSort<AccountSheetPage, AccountColumn>(
+    JSON.stringify([path, principalKey, filter, revision]),
+  );
   const rows = page?.items ?? [];
   const ordered = view.columns
     .map((id) => accountColumns.find((c) => c.id === id))
@@ -176,10 +192,11 @@ export function AccountWorkbook({
     },
   });
   const sleeping = !!pending || mutation.busy;
-  const locked =
-    sleeping || !!draft || !!target || resuming || !!credential || !!transfer || settings;
+  const sortLocked = sleeping || !!draft || !!target || resuming || !!credential || !!transfer;
+  const locked = sortLocked || settings || sorting.pending;
 
   useEffect(() => {
+    if (sorting.consume({ sort, direction: view.direction })) return;
     const abort = new AbortController();
     paging.current?.abort();
     paging.current = null;
@@ -208,7 +225,7 @@ export function AccountWorkbook({
   }, [!!draft]);
 
   async function loadMore() {
-    if (!page?.nextCursor || paging.current) return;
+    if (sorting.pending || !page?.nextCursor || paging.current) return;
     const abort = new AbortController();
     paging.current = abort;
     setMore(true);
@@ -237,6 +254,38 @@ export function AccountWorkbook({
         setMore(false);
       }
     }
+  }
+  function applySort(order: WorkbookOrder<AccountColumn>, area?: WorkbookWindowArea) {
+    if (sortLocked) return;
+    if (!page?.items.length) {
+      onView({ ...view, ...order });
+      return;
+    }
+    paging.current?.abort();
+    paging.current = null;
+    setMore(false);
+    setLoadError("");
+    const viewport = area ?? workbookWindowArea(root.current);
+    sorting.start(
+      order,
+      (signal, show) =>
+        readWorkbookSort<AccountSheetPage>(
+          "owner",
+          `${path}?${workbookSortQuery(query, order)}`,
+          page.items.length,
+          viewport,
+          show,
+          { signal },
+        ),
+      (updated, next) => {
+        setPage(updated);
+        onView({ ...view, ...next });
+      },
+      (error) => {
+        if (workbookSortAccessLost(error)) setPage(null);
+        setLoadError(report(error));
+      },
+    );
   }
   function begin() {
     if (locked) return;
@@ -314,6 +363,7 @@ export function AccountWorkbook({
         <WorkbookTextEditor
           aria-label="Họ tên"
           data-account-name
+          data-workbook-editor="displayName"
           singleLine
           maxLength={160}
           disabled={sleeping}
@@ -325,6 +375,7 @@ export function AccountWorkbook({
       return (
         <WorkbookTextEditor
           aria-label="Email"
+          data-workbook-editor="email"
           inputMode="email"
           singleLine
           maxLength={254}
@@ -414,6 +465,7 @@ export function AccountWorkbook({
       className="profile-workbook workbook-operational"
       aria-labelledby="profile-workbook-heading"
       ref={root}
+      onFocusCapture={rememberEditorFocus}
     >
       <WorkbookHeader
         workspace={workspace}
@@ -480,61 +532,87 @@ export function AccountWorkbook({
         )}
         {page && (
           <>
-            <div className="profile-workbook-desktop">
-              <WorkbookGrid
-                label="Tài khoản"
-                columns={ordered}
-                rows={displayed.map((row) => ({
-                  id: row?.id ?? "new",
-                  action: actions(row),
-                  editing: !row,
-                  cell: (id) => (
-                    <div className="profile-workbook-cell">{cell(id as AccountColumn, row)}</div>
-                  ),
-                  canEdit: (id) => !!row && !locked && (id === "role" || id === "units"),
-                }))}
-                sort={sort}
-                direction={view.direction}
-                pinRows={view.pins.rows}
-                pinColumns={view.pins.columns}
-                locked={locked}
-                onSort={(id) =>
-                  onView({
-                    ...view,
-                    sort: id as AccountColumn,
-                    direction: sort === id && view.direction === "asc" ? "desc" : "asc",
-                  })
-                }
-                onMove={move}
-                onEdit={(id) => {
-                  const row = rows.find((item) => item.id === id);
-                  if (row) open(row, "permissions");
-                }}
+            {!mobile ? (
+              <div className="profile-workbook-desktop">
+                <WorkbookGrid
+                  label="Tài khoản"
+                  columns={ordered}
+                  selection={selection}
+                  rows={(sorting.preview?.rows ?? displayed).map((row) =>
+                    !row && sorting.preview
+                      ? undefined
+                      : {
+                          id: row?.id ?? "new",
+                          action: () => actions(row),
+                          editing: !row,
+                          cell: (id) =>
+                            row ? (
+                              accountCell(row, id as AccountColumn) || "—"
+                            ) : (
+                              <div className="profile-workbook-cell">
+                                {cell(id as AccountColumn)}
+                              </div>
+                            ),
+                          canEdit: (id) => !!row && !locked && (id === "role" || id === "units"),
+                        },
+                  )}
+                  sort={sorting.order?.sort ?? sort}
+                  direction={sorting.order?.direction ?? view.direction}
+                  pinRows={view.pins.rows}
+                  pinColumns={view.pins.columns}
+                  locked={locked}
+                  sortPending={sorting.pending}
+                  sortLocked={sortLocked || settings}
+                  placeholderHeight={sorting.rowHeight}
+                  onViewportChange={sorting.showViewport}
+                  onSort={(id, area) =>
+                    applySort(
+                      sorting.next({ sort, direction: view.direction }, id as AccountColumn),
+                      area,
+                    )
+                  }
+                  onMove={move}
+                  onEdit={(id) => {
+                    const row = rows.find((item) => item.id === id);
+                    if (row) open(row, "permissions");
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="profile-workbook-mobile">
+                <WorkbookRecordWindow
+                  rows={sorting.preview?.rows ?? displayed}
+                  pending={sorting.pending}
+                  rowHeight={sorting.rowHeight}
+                  onViewportChange={sorting.showViewport}
+                  render={(row) => (
+                    <Card key={row?.id ?? "new"} spacing="compact">
+                      <div className="profile-workbook-mobile-heading">
+                        <strong>
+                          <WorkbookCellText value={row?.displayName ?? "Tài khoản mới"} />
+                        </strong>
+                        {actions(row)}
+                      </div>
+                      <dl className="profile-workbook-mobile-data">
+                        {ordered.map((column) => (
+                          <div className="profile-workbook-mobile-field" key={column.id}>
+                            <dt>{column.label}</dt>
+                            <dd className="profile-workbook-cell">{cell(column.id, row, true)}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </Card>
+                  )}
+                />
+              </div>
+            )}
+            {page.nextCursor && (
+              <PaginationControl
+                disabled={sorting.pending}
+                loading={more}
+                onMore={() => void loadMore()}
               />
-            </div>
-            <div className="profile-workbook-mobile">
-              <Stack space="content">
-                {displayed.map((row) => (
-                  <Card key={row?.id ?? "new"} spacing="compact">
-                    <div className="profile-workbook-mobile-heading">
-                      <strong>
-                        <WorkbookCellText value={row?.displayName ?? "Tài khoản mới"} />
-                      </strong>
-                      {actions(row)}
-                    </div>
-                    <dl className="profile-workbook-mobile-data">
-                      {ordered.map((column) => (
-                        <div className="profile-workbook-mobile-field" key={column.id}>
-                          <dt>{column.label}</dt>
-                          <dd className="profile-workbook-cell">{cell(column.id, row, true)}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </Card>
-                ))}
-              </Stack>
-            </div>
-            {page.nextCursor && <PaginationControl loading={more} onMore={() => void loadMore()} />}
+            )}
           </>
         )}
         {loadError && <Button onClick={reload}>Tải lại bảng</Button>}
@@ -584,7 +662,7 @@ export function AccountWorkbook({
             <Select
               value={sort}
               onChange={(e) =>
-                onView({ ...view, sort: e.target.value as AccountColumn, direction: "asc" })
+                applySort({ sort: e.target.value as AccountColumn, direction: "asc" })
               }
             >
               {ordered.map((column) => (
@@ -598,7 +676,7 @@ export function AccountWorkbook({
             <Select
               value={view.direction}
               onChange={(e) =>
-                onView({ ...view, direction: e.target.value === "desc" ? "desc" : "asc" })
+                applySort({ sort, direction: e.target.value === "desc" ? "desc" : "asc" })
               }
             >
               <option value="asc">Tăng dần</option>

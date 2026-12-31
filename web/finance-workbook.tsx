@@ -38,6 +38,7 @@ import {
 import { Icon } from "./ui/icons";
 import type { WorkbookHeaderActions } from "./workbook-header";
 import { useWorkbookLayout, WorkbookSheetGrid } from "./workbook-sheet-grid";
+import { useWorkbookSort, type WorkbookOrder, workbookSortAccessLost } from "./workbook-sort";
 
 type Payment = Awaited<ReturnType<Payments["list"]>>["items"][number];
 type Month = FinanceSummary["months"][number];
@@ -167,7 +168,12 @@ function FinanceSheetPanel<T extends { id: string }>({
   canSelectFund?: boolean;
   onAuthError: (error: unknown) => void;
 }) {
-  const layout = useWorkbookLayout(fields, fields[0].id, sheet === "funds" ? "asc" : "desc");
+  const layout = useWorkbookLayout(
+    fields,
+    fields[0].id,
+    sheet === "funds" ? "asc" : "desc",
+    applySort,
+  );
   const [lookup, setLookup] = useState("");
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState(() => vnToday().slice(0, 7));
@@ -199,6 +205,10 @@ function FinanceSheetPanel<T extends { id: string }>({
   const requestKey = `${path}:${controls.refresh}`;
   const validPeriod = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(period);
   const enabled = controls.enabled && (!periodRequired || validPeriod);
+  const [sortError, setSortError] = useState("");
+  const sorting = useWorkbookSort<Page<T>>(
+    JSON.stringify([base, sheet, period, fund?.id, scope, match, enabled, controls.refresh]),
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(lookup), 250);
@@ -206,6 +216,7 @@ function FinanceSheetPanel<T extends { id: string }>({
   }, [lookup]);
   useEffect(() => {
     if (!enabled) return;
+    if (!stack.length && sorting.consume(layout.view)) return;
     const abort = new AbortController();
     void churchRequest<Page<T> | FinanceSummary>(path, { signal: abort.signal })
       .then(({ data }) => {
@@ -242,6 +253,43 @@ function FinanceSheetPanel<T extends { id: string }>({
   const current = enabled && view?.key === requestKey ? view : null;
   const page = current?.page;
   const totals = page?.totals;
+  function applySort(choice: { sort: string; direction?: WorkbookOrder["direction"] }) {
+    if (!enabled || controls.readLocked) return;
+    const order = choice.direction
+      ? { sort: choice.sort, direction: choice.direction }
+      : sorting.next(layout.view, choice.sort);
+    if (sheet === "periods" || !page) {
+      layout.setOrder(order);
+      return;
+    }
+    const target = new URLSearchParams(params);
+    target.set("direction", order.direction);
+    target.delete("cursor");
+    const targetPath = `${base}/${sheet}?${target}`;
+    setSortError("");
+    sorting.start(
+      order,
+      async (signal) => {
+        const { data } = await churchRequest<Page<T>>(targetPath, { signal });
+        return {
+          ...data,
+          totals: sheet === "ledger" ? (data as unknown as IncomePage<LedgerRow>) : undefined,
+        };
+      },
+      (updated, next) => {
+        setView({ key: `${targetPath}:${controls.refresh}`, page: updated });
+        setNavigation({ key: `${target}:${controls.refresh}`, stack: [] });
+        layout.setOrder(next);
+      },
+      (error) => {
+        setSortError(error instanceof Error ? error.message : "Không sắp xếp được bảng.");
+        if (workbookSortAccessLost(error)) {
+          setView({ key: requestKey });
+          onAuthError(error);
+        }
+      },
+    );
+  }
   const months = (sheet === "periods" ? (page?.items ?? []) : []).filter((row) => {
     const month = row as unknown as Month;
     return (
@@ -255,7 +303,9 @@ function FinanceSheetPanel<T extends { id: string }>({
         ? months.slice().reverse()
         : months
       : (page?.items ?? []);
-  const { add, locked, readLocked } = controls;
+  const { add } = controls;
+  const locked = controls.locked || sorting.pending;
+  const readLocked = controls.readLocked || sorting.pending;
   const searchInput = (
     <div className="profile-workbook-search workbook-search">
       <Icon name="search" />
@@ -352,7 +402,9 @@ function FinanceSheetPanel<T extends { id: string }>({
           </div>
         </Card>
       )}
-      {current?.error && <Feedback tone="error">{current.error}</Feedback>}
+      {(current?.error || sortError) && (
+        <Feedback tone="error">{current?.error || sortError}</Feedback>
+      )}
       {periodRequired && !validPeriod && (
         <Feedback>
           {sheet === "periods" ? "Nhập năm gồm 4 chữ số." : "Chọn kỳ để xem bảng."}
@@ -365,6 +417,8 @@ function FinanceSheetPanel<T extends { id: string }>({
             label={labels[sheet]}
             layout={layout}
             locked={readLocked}
+            sortLocked={controls.readLocked}
+            sortPending={sorting.pending}
             rows={visible.map((row) => {
               const { title, cells } = describe(row);
               return {

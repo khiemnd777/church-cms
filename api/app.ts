@@ -86,6 +86,7 @@ import { AccountWorkbook } from "./workbook/accounts";
 import { workbookPermission, workbookTables } from "./workbook/columns";
 import { WorkbookRead } from "./workbook/read";
 import { Workbook, type WorkbookGrant } from "./workbook/service";
+import { workbookList } from "./workbook/sort-window";
 import { importKey, WorkbookTransfer } from "./workbook/transfer";
 import {
   importScheduleRow,
@@ -1356,7 +1357,14 @@ export function createApp(
               `attachment; filename="accounts${action === "template" ? "-template" : ""}.${format}"`,
             );
             response = new Response(file.bytes as BodyInit, { headers });
-          } else response = json(await accountWorkbook.list(grant, churchId, url.searchParams));
+          } else {
+            response = await workbookList(
+              req,
+              headers,
+              (size) => accountWorkbook.list(grant, churchId, url.searchParams, size),
+              json,
+            );
+          }
         } else if (/^\/api\/v1\/churches\/[^/]+\/account-workbook(?:\/[^/]+)?$/.test(path)) {
           throw new AppError(404, "NOT_FOUND");
         } else if (
@@ -1552,7 +1560,14 @@ export function createApp(
               requestId,
             );
             response = json(result.data, result.status, { replayed: result.replayed });
-          } else response = json(await workbook.read.page(grant, table, url.searchParams));
+          } else {
+            response = await workbookList(
+              req,
+              headers,
+              (size) => workbook.read.page(grant, table, url.searchParams, size),
+              json,
+            );
+          }
         } else if (
           /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/data-exchange(?:\/[^/]+){1,3}$/.test(path)
         ) {
@@ -1919,7 +1934,14 @@ export function createApp(
               const m = await members.get(grant, tail, url.searchParams);
               headers.set("ETag", `"${m.version}"`);
               response = json(m);
-            } else response = json(await members.list(grant, url.searchParams));
+            } else {
+              response = await workbookList(
+                req,
+                headers,
+                (size) => members.list(grant, url.searchParams, size),
+                json,
+              );
+            }
           } else {
             requireCondition(!url.search, 400, "INVALID_REQUEST");
             requireCondition(req.headers.get("origin") === conf.origin, 403, "CSRF_FAILED");
@@ -2490,8 +2512,14 @@ export function createApp(
             );
             const body = await readJson(req),
               match = req.headers.get("if-match");
-            if (workbook) response = json(await prayers.workbook(grant, body));
-            else if (preview)
+            if (workbook) {
+              response = await workbookList(
+                req,
+                headers,
+                (size) => prayers.workbook(grant, body, size),
+                json,
+              );
+            } else if (preview)
               response = json(await prayers.preview(grant, id ?? null, body, match));
             else {
               const r = await prayers.save(
@@ -2912,7 +2940,14 @@ export function createApp(
               const r = await scheduling.get(grant, id);
               headers.set("ETag", `"${r.version}"`);
               response = json(r);
-            } else response = json(await scheduling.list(grant, url.searchParams));
+            } else {
+              response = await workbookList(
+                req,
+                headers,
+                (size) => scheduling.list(grant, url.searchParams, size),
+                json,
+              );
+            }
           } else {
             requireCondition(!url.search, 400, "INVALID_REQUEST");
             requireCondition(req.headers.get("origin") === conf.origin, 403, "CSRF_FAILED");
