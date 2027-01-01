@@ -37,6 +37,7 @@ export interface Member {
   assignment: Assignment;
   baptism: Baptism;
   visitor: Visitor | null;
+  avatarId?: ObjectId;
   version: number;
   writeFence: number;
   createdAt: Date;
@@ -76,6 +77,7 @@ export function memberSnapshot(m: Member) {
     familyId: m.familyId?.toHexString() ?? null,
     assignment: { unitIds: m.assignment.unitIds.map((id) => id.toHexString()) },
     baptism: m.baptism,
+    ...(m.avatarId ? { avatarId: m.avatarId.toHexString() } : {}),
     visitor: m.visitor
       ? { ...m.visitor, caregiverId: m.visitor.caregiverId?.toHexString() ?? null }
       : null,

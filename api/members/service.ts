@@ -1,4 +1,4 @@
-import { type ClientSession, type Document, MongoServerError, ObjectId } from "mongodb";
+import { Binary, type ClientSession, type Document, MongoServerError, ObjectId } from "mongodb";
 import type { z } from "zod";
 import type { AttendanceReporting, ReportingWindow } from "../attendance/reporting";
 import type { Audit } from "../audit/service";
@@ -12,6 +12,8 @@ import type { Database } from "../infrastructure/database";
 import type { Operations } from "../operations/service";
 import type { Organization } from "../organization/service";
 import { AttendanceMembers } from "./attendance";
+import type { AvatarUploadType } from "./avatar-contract";
+import { type MemberAvatar, prepareAvatarSource, renderAvatar } from "./avatar-image";
 import { CardMembers } from "./cards";
 import { CareMembers } from "./care";
 import { ageOn, businessDay } from "./dates";
@@ -68,6 +70,7 @@ function transitionInput(raw: unknown, conversion: boolean): unknown {
 }
 export class Members {
   private queries: MemberQueries;
+  private avatarUploadsInFlight = 0;
   private reporting?: AttendanceReporting;
   bindAttendanceReports(reports: AttendanceReporting) {
     this.reporting = reports;
@@ -189,6 +192,87 @@ export class Members {
     );
     requireCondition(row, 404, "NOT_FOUND");
     return row;
+  }
+  private get avatars() {
+    return this.db.db.collection<MemberAvatar>("member_avatars");
+  }
+  private async currentAvatar(member: Member, avatarId: string, edit: boolean, tx: ClientSession) {
+    requireCondition(member.avatarId?.equals(objectId(avatarId)), 404, "NOT_FOUND");
+    const avatar = await this.avatars.findOne(
+      {
+        _id: member.avatarId,
+        churchId: member.churchId,
+        memberId: member._id,
+        expiresAt: { $exists: false },
+      },
+      { session: tx, projection: edit ? { edit: 1 } : { bytes: 1, type: 1 } },
+    );
+    requireCondition(avatar, 404, "NOT_FOUND");
+    return avatar;
+  }
+  async stageAvatar(
+    g: TenantGrant,
+    id: string,
+    change:
+      | { zoom: number; type: AvatarUploadType; read: () => Promise<Uint8Array> }
+      | { zoom: number; sourceAvatarId: string },
+  ) {
+    requireCondition(g.canWrite, 403, "FORBIDDEN");
+    requireCondition(this.avatarUploadsInFlight < 2, 503, "DEPENDENCY_UNAVAILABLE");
+    this.avatarUploadsInFlight++;
+    try {
+      const previous = await this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
+        await g.fence(tx);
+        const member = await this.raw(g, id, tx);
+        if ("sourceAvatarId" in change) {
+          const avatar = await this.currentAvatar(member, change.sourceAvatarId, true, tx);
+          requireCondition(avatar.edit, 422, "AVATAR_RESELECT");
+          return avatar.edit;
+        }
+      });
+      const source =
+        "read" in change ? await prepareAvatarSource(await change.read(), change.type) : undefined;
+      const bytes = source ? new Binary(source.bytes) : previous?.bytes;
+      const hash = source?.hash ?? previous?.hash;
+      requireCondition(bytes && hash, 422, "AVATAR_RESELECT");
+      const image = await renderAvatar(bytes.value(), change.zoom);
+      const upload = new ObjectId();
+      await this.db.transaction(async (tx) => {
+        await g.fence(tx);
+        const member = await this.raw(g, id, tx);
+        if ("sourceAvatarId" in change)
+          requireCondition(
+            member.avatarId?.equals(objectId(change.sourceAvatarId)),
+            412,
+            "VERSION_CONFLICT",
+          );
+        await this.avatars.insertOne(
+          {
+            _id: upload,
+            churchId: g.churchId,
+            memberId: member._id,
+            actorId: g.actorId,
+            bytes: new Binary(image.bytes),
+            type: "image/webp",
+            hash: image.hash,
+            edit: { bytes, hash, zoom: change.zoom },
+            expiresAt: new Date(this.now().getTime() + 15 * 60_000),
+          },
+          { session: tx },
+        );
+      });
+      return { id: upload.toHexString() };
+    } finally {
+      this.avatarUploadsInFlight--;
+    }
+  }
+  async getAvatar(g: TenantGrant, id: string, avatarId: string, edit: boolean) {
+    if (edit) requireCondition(g.canWrite, 403, "FORBIDDEN");
+    return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
+      await g.fence(tx);
+      const member = await this.raw(g, id, tx);
+      return this.currentAvatar(member, avatarId, edit, tx);
+    });
   }
   private async enrich(g: TenantGrant, rows: Member[], tx?: ClientSession, w?: ReportingWindow) {
     // The read window can exceed the per-call limits of the existing lookup ports.
@@ -764,6 +848,24 @@ export class Members {
           reason: string | null = null;
         if (action === "profile") {
           const p = body as z.infer<typeof updateMember>;
+          if (p.avatarUploadId) {
+            const _id = objectId(p.avatarUploadId);
+            const scoped = { churchId: g.churchId, memberId: m._id };
+            const staged = await this.avatars.updateOne(
+              {
+                ...scoped,
+                _id,
+                actorId: g.actorId,
+                expiresAt: { $gt: this.now() },
+              },
+              { $unset: { expiresAt: "" } },
+              { session: tx },
+            );
+            requireCondition(staged.matchedCount, 422, "AVATAR_UNAVAILABLE");
+            m.avatarId = _id;
+            if (old.avatarId)
+              await this.avatars.deleteOne({ ...scoped, _id: old.avatarId }, { session: tx });
+          }
           for (const field of [
             "fullName",
             "gender",

@@ -7,6 +7,7 @@ import { Finance } from "../../api/finance/service";
 import { Identity } from "../../api/identity/service";
 import { Database, initialize } from "../../api/infrastructure/database";
 import { RateLimit } from "../../api/infrastructure/rate-limit";
+import { businessDay, monthPeriod } from "../../api/members/dates";
 import {
   localOnly,
   SyntheticClient,
@@ -23,6 +24,7 @@ const conf = {
 };
 localOnly(conf);
 let offset = 0;
+const now = () => new Date(Date.now() + offset);
 const db = new Database(conf),
   rate = new RateLimit(conf.redisUrl, conf.csrfKey),
   logs: object[] = [];
@@ -95,7 +97,7 @@ beforeAll(async () => {
   await db.client.connect();
   await initialize(db.db);
   await rate.connect();
-  const identity = new Identity(db, rate, conf, () => new Date(Date.now() + offset));
+  const identity = new Identity(db, rate, conf, now);
   await identity.initialize();
   app = createApp(identity, conf, { log: (r) => logs.push(r) });
   owner = client("owner");
@@ -139,14 +141,7 @@ afterAll(async () => {
 async function receipt(amount: string, fund = fundId, day?: string) {
   const b = {
     submissionId: crypto.randomUUID(),
-    businessDate:
-      day ??
-      new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Ho_Chi_Minh",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(new Date(Date.now() + offset)),
+    businessDate: day ?? businessDay(now()),
     fundId: fund,
     sourceReference: `P55-${crypto.randomUUID()}`,
     purpose: "Thu synthetic",
@@ -185,19 +180,7 @@ async function newFund() {
   return r.payload.data.fundId as string;
 }
 const paymentRoot = () => `${financeRoot(c)}/payments`;
-const month = (n = 0) => {
-  const d = new Date();
-  d.setUTCDate(1);
-  d.setUTCMonth(d.getUTCMonth() + n);
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  })
-    .format(d)
-    .slice(0, 7);
-};
+const month = (n = 0) => monthPeriod(businessDay(now()), n);
 const periods = () => `${financeRoot(c)}/periods`,
   voidReason = "Private cancellation synthetic";
 async function voidPreview(id: string, who = t, reason = voidReason) {
@@ -748,22 +731,24 @@ describe("P55 close cutline and full payment reversal", () => {
   });
   test("close preview actor and expiry are bound; two closers have one KS", async () => {
     const b = await smallBook("two-close"),
-      a = await closing(b.root, b.treasurer),
-      other = await closing(b.root, b.treasurer2);
-    expect(
-      (await b.treasurer2.call(`${b.root}/periods/${month()}/close`, a.body)).payload.error.code,
-    ).toBe("PERIOD_PREVIEW_STALE");
+      target = month(),
+      closePath = `${b.root}/periods/${target}/close`,
+      a = await closing(b.root, b.treasurer, target),
+      other = await closing(b.root, b.treasurer2, target);
+    expect((await b.treasurer2.call(closePath, a.body)).payload.error.code).toBe(
+      "PERIOD_PREVIEW_STALE",
+    );
     offset += 301000;
     try {
-      expect(
-        (await b.treasurer.call(`${b.root}/periods/${month()}/close`, a.body)).payload.error.code,
-      ).toBe("PERIOD_PREVIEW_STALE");
+      expect((await b.treasurer.call(closePath, a.body)).payload.error.code).toBe(
+        "PERIOD_PREVIEW_STALE",
+      );
     } finally {
       offset -= 301000;
     }
     const rs = await Promise.all([
-      b.treasurer.call(`${b.root}/periods/${month()}/close`, a.body, { key: a.key }),
-      b.treasurer2.call(`${b.root}/periods/${month()}/close`, other.body, { key: other.key }),
+      b.treasurer.call(closePath, a.body, { key: a.key }),
+      b.treasurer2.call(closePath, other.body, { key: other.key }),
     ]);
     expect(rs.filter((r) => r.status === 201)).toHaveLength(1);
     expect(

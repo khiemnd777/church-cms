@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { MongoError, ObjectId } from "mongodb";
 import { createApp } from "../../api/app";
 import { Audit } from "../../api/audit/service";
@@ -29,7 +29,9 @@ const conf = {
 localOnly(conf);
 const db = new Database(conf),
   rate = new RateLimit(conf.redisUrl, conf.csrfKey);
-let app: ReturnType<typeof createApp>, owner: SyntheticClient, actor: { id: string };
+let app: ReturnType<typeof createApp>,
+  owner: SyntheticClient,
+  actor: Awaited<ReturnType<typeof syntheticOwner>>;
 const logs: object[] = [];
 const client = (realm: "owner" | "church" = "owner") =>
   new SyntheticClient(realm, conf.origin, (req) => app(req, { ip: crypto.randomUUID() }));
@@ -321,23 +323,35 @@ describe("P3.6 real reporting/reference/filter source contracts", () => {
     const c = await fixture(4, 0),
       m = c.rows.find((r) => r.type === "believer");
     if (!m) throw Error();
-    const result = await p36Workflow(owner, c, m._id.toHexString());
-    expect(result.checks.length).toBeGreaterThan(15);
-    const d = await overview(c);
-    expect(d.attendance.value).toBe(1);
-    expect(d.rites.value).toBe(1);
-    expect(d.classes.courses).toBe(1);
-    const old = (await owner.call(`${base(c)}/attendance/sessions/${result.classSessionId}`))
-      .payload.data;
-    expect(
-      (
-        await owner.call(
-          `${base(c)}/attendance/sessions/${result.classSessionId}`,
-          { reportingKind: "sunday_reference", referenceConfirmed: true, reason: "Không hợp lệ" },
-          { method: "PATCH", version: old.version },
-        )
-      ).status,
-    ).toBe(422);
+    const now = new Date();
+    const startsYear = businessDay(now).endsWith("-01-01");
+    const workflowOwner = startsYear ? client() : owner;
+    try {
+      if (startsYear) {
+        // The certificate workflow uses yesterday's rite. Keep it in the report year.
+        setSystemTime(now.getTime() + 24 * 60 * 60 * 1000);
+        expect((await workflowOwner.login(actor.email, actor.password)).status).toBe(200);
+      }
+      const result = await p36Workflow(workflowOwner, c, m._id.toHexString());
+      expect(result.checks.length).toBeGreaterThan(15);
+      const d = await overview(c, workflowOwner);
+      expect(d.attendance.value).toBe(1);
+      expect(d.rites.value).toBe(1);
+      expect(d.classes.courses).toBe(1);
+      const path = `${base(c, workflowOwner)}/attendance/sessions/${result.classSessionId}`;
+      const old = (await workflowOwner.call(path)).payload.data;
+      expect(
+        (
+          await workflowOwner.call(
+            path,
+            { reportingKind: "sunday_reference", referenceConfirmed: true, reason: "Không hợp lệ" },
+            { method: "PATCH", version: old.version },
+          )
+        ).status,
+      ).toBe(422);
+    } finally {
+      if (startsYear) setSystemTime();
+    }
   });
   test("annual rites count four recorded kinds, marriage once, unknown dates separately and Communion only as a recorded marker", async () => {
     const c = await fixture(4, 0),
@@ -352,15 +366,22 @@ describe("P3.6 real reporting/reference/filter source contracts", () => {
         expect(made.status).toBe(201);
         return made.payload.data.riteId as string;
       };
-    for (const kind of ["baptism", "dedication", "marriage"] as const)
-      await save(riteFixture(kind, id));
+    const day = businessDay();
+    for (const kind of ["baptism", "dedication", "marriage"] as const) {
+      const body = riteFixture(kind, id);
+      await save({
+        ...body,
+        record: { ...body.record, date: day },
+        baptismAfter: body.baptismAfter && { ...body.baptismAfter, date: day },
+      });
+    }
     await save({
       state: "recorded",
       reason: null,
       baptismAfter: null,
       preview: null,
       record: {
-        date: businessDay(),
+        date: day,
         note: null,
         payload: {
           kind: "funeral",
@@ -377,7 +398,7 @@ describe("P3.6 real reporting/reference/filter source contracts", () => {
       ...dedication,
       record: {
         ...dedication.record,
-        date: `${Number(businessDay().slice(0, 4)) - 1}-01-01`,
+        date: `${Number(day.slice(0, 4)) - 1}-01-01`,
       },
     });
     const communion: RiteCommand = {

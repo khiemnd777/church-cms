@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "event_id": "MEMBER-AVATAR/workbook-profiles-avatar-upload-start/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "MEMBER-AVATAR",
+  "scope_id": "workbook-profiles-avatar-upload-start",
+  "recorded_at": "2026-12-31T16:59:50+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "delivery": "one_time",
+    "complexity": "Giới hạn theo tuyến tại điểm khởi động HTTP và kiểm đường tải ảnh thật trên hai sheet.",
+    "ui": false
+  },
+  "authority": {
+    "approval": "Khiêm duyệt sửa giới hạn upload avatar qua bun start và cập nhật PR #15.",
+    "scope": "Kiểm Thuộc viên và Thân hữu trên local, theo dõi CI. Chưa merge, chưa deploy."
+  },
+  "skills": [
+    {
+      "skill_id": "incremental-implementation",
+      "contribution_summary": "Nối giới hạn upload vào bun start, giữ giới hạn theo tuyến và kiểm Firefox cùng MongoDB.",
+      "contribution_percent_estimate": 70,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/incremental-implementation/SKILL.md",
+        "version": null,
+        "sha256": "4663b276ac0d2f38be6f14a23d792783a255efe714710726af21c0f52c873359",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc và áp dụng."
+      }
+    },
+    {
+      "skill_id": "git-workflow",
+      "contribution_summary": "Xác minh nhánh đầu PR #15 và chuẩn bị commit đã kiểm để cập nhật PR hiện có.",
+      "contribution_percent_estimate": 30,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "host_skill",
+        "path": "skills/git-workflow/SKILL.md",
+        "version": null,
+        "sha256": "fae3c6e8c1994066b751a2405c0278e979e0589048d4ced3ae43b324fe9c4f87",
+        "fingerprint_basis": "SHA-256 của tệp skill đã đọc và áp dụng."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_BUN_START_FIREFOX_MONGODB",
+    "human_acceptance": "NOT_APPLICABLE",
+    "limitations": [
+      "Kiểm Firefox với MongoDB tổng hợp. Safari và thiết bị thật chưa kiểm.",
+      "Kết quả CI theo SHA trên PR #15 được xác minh qua GitHub."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo độc lập cho pha này."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md#tải-jpegpng-đến-5-mib-qua-bun-start",
+    "output/member-avatar-start/browser-results.json",
+    "output/member-avatar-start/integration.log",
+    "output/member-avatar-start/checks.log"
+  ]
+}

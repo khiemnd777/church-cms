@@ -1,8 +1,21 @@
 import { createApp } from "./app";
 import { config } from "./config";
+import { AppError } from "./errors";
+import { defaultRequestBodyLimit, limitRequestBody } from "./http";
 import { Identity } from "./identity/service";
 import { Database } from "./infrastructure/database";
 import { RateLimit } from "./infrastructure/rate-limit";
+import { avatarUploadLimit, isAvatarUploadType } from "./members/avatar-contract";
+
+function isAvatarImageUpload(req: Request) {
+  return (
+    req.method === "POST" &&
+    isAvatarUploadType(req.headers.get("content-type")) &&
+    /^\/api\/v1\/(?:owner\/)?churches\/[a-fA-F0-9]{24}\/members\/[a-fA-F0-9]{24}\/avatar$/.test(
+      new URL(req.url).pathname,
+    )
+  );
+}
 
 const conf = config(),
   db = new Database(conf),
@@ -23,9 +36,21 @@ const server = Bun.serve({
   hostname: "127.0.0.1",
   port: conf.port,
   tls: { cert: Bun.file(conf.cert), key: Bun.file(conf.key) },
-  maxRequestBodySize: 16384,
+  maxRequestBodySize: avatarUploadLimit,
   idleTimeout: 15,
-  fetch: (req, server) => app(req, { ip: server.requestIP(req)?.address ?? "unknown" }),
+  async fetch(req, server) {
+    const ip = server.requestIP(req)?.address ?? "unknown";
+    if (!isAvatarImageUpload(req)) {
+      try {
+        req = await limitRequestBody(req, defaultRequestBodyLimit);
+      } catch (error) {
+        if (error instanceof AppError && error.status === 413)
+          return new Response(null, { status: 413 });
+        throw error;
+      }
+    }
+    return app(req, { ip });
+  },
 });
 console.info(`Church CMS listening at ${conf.origin}`);
 async function stop() {

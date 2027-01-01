@@ -1,5 +1,45 @@
 # Bảng tính Church CMS
 
+## Ảnh đại diện Thuộc viên và Thân hữu
+
+Khiêm chốt MongoDB và duyệt triển khai local cho hồ sơ có sẵn ở hai sheet. Phạm vi kiểm thử sử dụng dữ liệu tổng hợp. [Kế hoạch đã duyệt](../project-plan.md#ảnh-đại-diện-thuộc-viên-và-thân-hữu).
+
+- `member_avatars` lưu ảnh WebP dạng BSON Binary cùng với Hội Thánh, hồ sơ, người tải và checksum. Trong Docker local, MongoDB ghi vào volume `mongo_data` tại `/data/db`. Schema `members` chấp nhận `avatarId` tùy chọn nên hồ sơ cũ dùng ảnh dự phòng mà không cần backfill.
+- Trường ảnh dùng chế độ lưu tường minh. **Lưu ảnh** tải JPEG/PNG lên `POST .../members/{id}/avatar` rồi gửi `avatarUploadId` qua PATCH hồ sơ. API dùng quyền Members, CSRF, `If-Match` và sổ thao tác chống ghi lặp hiện có. `GET .../members/{id}/avatar?v={avatarId}` kiểm quyền, Hội Thánh và tham chiếu ảnh hiện hành trước khi trả dữ liệu ảnh.
+
+### Sao lưu và phục hồi ảnh
+
+1. Dừng nhận yêu cầu ghi và chờ các giao dịch đang chạy xong. Dùng `mongodump --db <nguồn> --archive --gzip` lấy cùng lúc `members`, `member_avatars`, lịch sử và dữ liệu thao tác. Với production, archive cần lưu ngoài máy chủ cơ sở dữ liệu, mã hóa và giới hạn quyền đọc. Lịch và thời hạn giữ áp dụng theo chính sách vận hành production sau khi được chốt.
+2. Dùng `mongorestore --archive --gzip` với ánh xạ namespace vào database đích trống, cách ly. Đối chiếu tham chiếu ảnh, Hội Thánh, hồ sơ, checksum nội dung, schema và index TTL. Sau đối chiếu, dọn ảnh tạm và thu hồi phiên mang sang từ bản sao trước khi mở ứng dụng.
+3. Đăng nhập mới để kiểm ảnh Thuộc viên và Thân hữu. Ảnh từng được thay vẫn có thể tồn tại trong bản backup cũ đến hết thời hạn giữ. Kịch bản local chỉ thực hiện trên database UUID tổng hợp do lượt chạy tạo ra.
+
+Chạy `bash scripts/browser-check.sh browser-member-avatars.ts` để kiểm tải ảnh, giao diện, cuộn 500 hàng và restore qua Firefox. Chạy `CHURCH_AVATAR_MONGO_TOOLS_CONTAINER=church-cms-local-mongo-1 bun test ./tests/integration/members.test.ts ./tests/integration/workbook.test.ts` để đối chiếu dữ liệu phục hồi và hồi quy hợp đồng.
+
+### Chỉnh mức zoom ảnh đại diện
+
+Khiêm duyệt **50–200%**, mặc định **100%** cho Thuộc viên và Thân hữu. Hai sheet dùng chung `AvatarField` với thanh trượt và nút **Thu nhỏ** / **Phóng to**. Đổi tệp đặt lại mức zoom. Khi bấm **Lưu ảnh**, `X-Avatar-Zoom` đi cùng tệp gốc. Máy chủ kiểm giới hạn, xử lý hướng EXIF và dùng cùng phép căn khung với canvas xem trước. Client cũ gửi ảnh không kèm header nhận cách cắt giữa ở 100%.
+
+Firefox local kiểm **23 ca**. Ảnh Thuộc viên 200% có cùng mép ảnh và sai khác kênh màu 0/255 tại 7 điểm. Ảnh Thân hữu 50% có cùng vùng đệm và sai khác tối đa 3/255 tại 7 điểm sau tải lại, với JPEG có EXIF xoay 90°. Đã kiểm chiều cao hàng khi chỉnh, chế độ sáng và tối, và hiển thị cả hai ảnh sau restore. Tích hợp Members/Workbook đạt **30/30** với 637 assertion, gồm từ chối giá trị zoom sai. [Kết quả Firefox](../../output/member-avatar-zoom/browser-results.json) · [Log tích hợp](../../output/member-avatar-zoom/integration.log) · [Ảnh mobile 50%](../../output/member-avatar-zoom/mobile-dark.png).
+
+Phiên nghiệm thu tại `https://localhost:3488` dùng database tổng hợp riêng, đăng nhập đúng luồng và kiểm HTTP 201 khi tải ảnh ở 50%. Chưa kiểm Safari hoặc thiết bị thật. Phiên local này dùng bộ khởi động kiểm thử riêng.
+
+**Kết quả local.** Tích hợp Members/Workbook đạt 30/30 bài với 627 assertion. Đã kiểm từ chối sai loại, quá dung lượng, quá số điểm ảnh, ảnh hết hạn, sai người tải, sai hồ sơ, sai Hội Thánh, xung đột phiên bản và thử lại khóa chống ghi lặp. Bản restore khớp checksum và giữ validator cùng TTL index. Firefox đạt 15 kiểm tra, gồm đọc ảnh ở cả hai sheet sau restore và tự lưu ô Điện thoại. Ở 500 hàng, phép thử ghi nhận 28 URL ảnh khác nhau và giữ vị trí cuộn 23.887 px. Theo `RETRO-WORKBOOK-001`, mở khung, chọn ảnh và rời focus giữ nguyên chiều cao hàng. Theo `RETRO-WORKBOOK-002`, nhãn hiển thị là **Ảnh đại diện** trên desktop/mobile sáng và tối. [Log tích hợp](../../output/member-avatar/integration.log) · [Kết quả Firefox](../../output/member-avatar/browser-results.json) · [Ảnh desktop](../../output/member-avatar/desktop-light.png) · [Ảnh mobile sau restore](../../output/member-avatar/restored-mobile.png).
+
+### Mở lại và chỉnh mức zoom đã lưu
+
+Khiêm đã nghiệm thu luồng mở lại và chỉnh mức zoom đã lưu trên hai sheet ở bản local **3490** với dữ liệu tổng hợp. Phạm vi nghiệm thu là local. Chưa deploy. [Biên bản nghiệm thu](../engineering/skill-usage/records/MEMBER-AVATAR/reedit-human-review-1.json).
+
+- `member_avatars.edit` lưu bản WebP chưa cắt dưới dạng BSON Binary, checksum và mức zoom đã lưu. Máy chủ chỉnh hướng ảnh, bỏ metadata, giới hạn cạnh dài **1.024 px** và dung lượng **256 KiB**. Tệp tải lên được dùng để chuẩn hóa trong yêu cầu hiện hành. MongoDB lưu bản đã chuẩn hóa cùng ảnh hiển thị **192 × 192 px**.
+- `GET .../avatar?v={avatarId}&edit=1` trả bản dùng để chỉnh cùng `X-Avatar-Zoom` khi người dùng có quyền sửa hồ sơ hiện tại trong Hội Thánh. Luồng xem ảnh thông thường chỉ tải ảnh hiển thị. Nếu ảnh cũ thiếu bản dùng để chỉnh, API trả `204` và khung hiện **Chọn lại ảnh để chỉnh zoom**. Không cần backfill.
+- Khi đổi zoom trên ảnh đang có, client gửi `{sourceAvatarId, zoom}` qua `POST .../avatar`. Máy chủ kiểm ảnh nguồn còn hiện hành, tạo ảnh hiển thị mới từ cùng bản WebP chưa cắt và nối vào luồng gắn ảnh bằng PATCH có `If-Match`. Hủy bỏ phần chỉnh đang xem và giữ ảnh đã lưu.
+- Firefox đạt **34/34** kiểm tra. Cả hai sheet mở đúng **150%** sau tải lại và sau khi hủy, rồi lưu tiếp ở **100%**. Sau phục hồi, phiên mới vẫn mở ảnh ở **100%**. Tích hợp đạt **31/31** với 684 assertion, gồm từ chối truy cập sai quyền và đối chiếu checksum ảnh hiển thị, bản dùng để chỉnh cùng mức zoom sau restore. Bản nghiệm thu `https://localhost:3489` dùng database tổng hợp riêng. Safari và thiết bị thật `NOT_RUN`. [Kết quả Firefox](../../output/member-avatar-reedit/browser-results.json) · [Log tích hợp](../../output/member-avatar-reedit/integration.log) · [Ảnh mobile ở 150%](../../output/member-avatar-reedit/reopen-mobile-150.png).
+
+### Tải JPEG/PNG đến 5 MiB qua `bun start`
+
+`Bun.serve` nhận request tối đa **5 MiB**. Chỉ `POST .../members/{id}/avatar` gửi JPEG hoặc PNG mới được dùng hạn mức này, trên cả tuyến Owner và tài khoản Hội Thánh. Điểm khởi động giữ mức **16 KiB** cho JSON chỉnh zoom và các tuyến còn lại, kể cả khi thân request truyền theo từng phần. API ảnh tiếp tục kiểm quyền, CSRF, dung lượng, loại ảnh và số điểm ảnh.
+
+Lượt Firefox chạy `bun start` trên Bun **1.3.1** với MongoDB tổng hợp. Đạt **40/40** kiểm tra, gồm HTTP 201 cho PNG **5.242.880 byte** ở Thuộc viên và JPEG **5.242.880 byte** ở Thân hữu. HTTP 413 được xác nhận ở **5.242.881 byte**, JSON vượt **16 KiB** và ảnh lớn gửi vào tuyến tạo hồ sơ. Lượt kiểm cũng đi qua lưu, mở lại zoom và phục hồi MongoDB. [Kết quả Firefox](../../output/member-avatar-start/browser-results.json) · [Log tích hợp](../../output/member-avatar-start/integration.log) · [PR #15](https://github.com/khiemnd777/church-cms/pull/15).
+
 ## Gói 1 · Bảng tính và hai sheet hồ sơ
 
 Khiêm duyệt roadmap và bản phác UI qua chat, mở gói 1 và yêu cầu hoàn thiện mã trước khi test UI. Phạm vi kiểm chứng local với dữ liệu tổng hợp. [Roadmap](../project-plan.md#roadmap-bảng-tính-church-cms).

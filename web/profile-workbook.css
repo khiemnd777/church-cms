@@ -167,3 +167,10 @@
 .workbook-operational .profile-workbook-mobile-data {
   align-items: start;
 }
+.profile-workbook .workbook-grid th[data-column="avatar"] {
+  inline-size: 7rem;
+}
+
+.profile-workbook .workbook-grid td[data-column="avatar"] {
+  text-align: center;
+}

@@ -47,7 +47,9 @@ const columns: Record<MemberSheetSort, Column> = {
   referrer: { id: "referrer", label: "Người giới thiệu", type: "text", maxLength: 200 },
   caregiver: { id: "caregiver", label: "Người chăm sóc" },
 };
-const profileColumns = (sheet: ProfileSheet): MemberSheetSort[] => [
+export type ProfileColumnId = "avatar" | MemberSheetSort;
+const profileColumns = (sheet: ProfileSheet): ProfileColumnId[] => [
+  "avatar",
   "fullName",
   "gender",
   "birthDate",
@@ -65,7 +67,7 @@ const profileColumns = (sheet: ProfileSheet): MemberSheetSort[] => [
   "referrer",
   "caregiver",
 ];
-export type ColumnOrder = Record<ProfileSheet, MemberSheetSort[]>;
+export type ColumnOrder = Record<ProfileSheet, ProfileColumnId[]>;
 export const initialColumnOrder: ColumnOrder = {
   believer: profileColumns("believer"),
   visitor: profileColumns("visitor"),

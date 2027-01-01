@@ -1,0 +1,62 @@
+.avatar-thumbnail {
+  display: inline-grid;
+  inline-size: 28px;
+  block-size: 28px;
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.avatar-thumbnail img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.avatar-field-selection,
+.avatar-field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.avatar-field-actions {
+  justify-content: flex-end;
+}
+
+.avatar-field-preview,
+.avatar-field-preview .avatar-thumbnail {
+  inline-size: 72px;
+  block-size: 72px;
+}
+
+.avatar-field-preview canvas {
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: 50%;
+  background: var(--primary-soft);
+}
+
+.avatar-zoom-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.avatar-zoom-label output {
+  font-variant-numeric: tabular-nums;
+}
+
+.avatar-zoom-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.avatar-zoom-controls input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  accent-color: var(--primary);
+}

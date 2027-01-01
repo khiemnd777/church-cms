@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "event_id": "MEMBER-AVATAR/workbook-profiles-avatar-reedit/human-review/1",
+  "event_type": "evaluation",
+  "task_id": "MEMBER-AVATAR",
+  "scope_id": "workbook-profiles-avatar-reedit",
+  "recorded_at": "2026-12-31T16:17:05+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "MEMBER-AVATAR/workbook-profiles-avatar-reedit/implementation/1",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "findings": [],
+  "evidence_refs": [
+    "docs/tasks/CHURCH-WORKBOOK.md#mở-lại-và-chỉnh-mức-zoom-đã-lưu",
+    "output/member-avatar-reedit/browser-results.json",
+    "output/member-avatar-reedit/integration.log"
+  ]
+}

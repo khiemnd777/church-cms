@@ -5,6 +5,9 @@ const oid = { bsonType: "objectId" },
   nullableText = { bsonType: ["string", "null"] };
 const day = { bsonType: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
   nullableDay = { ...day, bsonType: ["string", "null"] };
+
+import { avatarZoom } from "./avatar-contract";
+
 const actor = { enum: ["owner", "church_user"] };
 export const memberSchemas = {
   members: {
@@ -78,6 +81,7 @@ export const memberSchemas = {
           caregiverId: nullableId,
         },
       },
+      avatarId: oid,
       version: { ...integer, minimum: 1 },
       writeFence: integer,
       createdAt: date,
@@ -98,6 +102,31 @@ export const memberSchemas = {
         },
       },
     ],
+  },
+  member_avatars: {
+    bsonType: "object",
+    additionalProperties: false,
+    required: ["_id", "churchId", "memberId", "actorId", "bytes", "type", "hash"],
+    properties: {
+      _id: oid,
+      churchId: oid,
+      memberId: oid,
+      actorId: oid,
+      bytes: { bsonType: "binData" },
+      type: { enum: ["image/webp"] },
+      hash: { bsonType: "string", pattern: "^[a-f0-9]{64}$" },
+      edit: {
+        bsonType: "object",
+        additionalProperties: false,
+        required: ["bytes", "hash", "zoom"],
+        properties: {
+          bytes: { bsonType: "binData" },
+          hash: { bsonType: "string", pattern: "^[a-f0-9]{64}$" },
+          zoom: { ...integer, minimum: avatarZoom.min, maximum: avatarZoom.max },
+        },
+      },
+      expiresAt: date,
+    },
   },
   member_history: {
     required: [
@@ -141,6 +170,7 @@ export const memberIndexes: Record<
     key: Record<string, 1 | -1>;
     name: string;
     unique?: boolean;
+    expireAfterSeconds?: number;
     partialFilterExpression?: Record<string, unknown>;
   }[]
 > = {
@@ -161,6 +191,7 @@ export const memberIndexes: Record<
     { key: { churchId: 1, "assignment.unitIds": 1, nameKey: 1, _id: 1 }, name: "member_units" },
     { key: { churchId: 1, birthDate: 1 }, name: "member_birthdate" },
   ],
+  member_avatars: [{ key: { expiresAt: 1 }, name: "member_avatar_expiry", expireAfterSeconds: 0 }],
   member_history: [
     { key: { churchId: 1, memberId: 1, occurredAt: -1, _id: -1 }, name: "member_history_time" },
     { key: { churchId: 1, memberId: 1, version: 1 }, name: "member_history_version", unique: true },

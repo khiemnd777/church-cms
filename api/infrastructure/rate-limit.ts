@@ -60,6 +60,9 @@ export class RateLimit {
   async expenseAttachment(churchId: string, actorId: string) {
     return this.consumeMinute("expense-attachment", `${churchId}:${actorId}`, 12);
   }
+  async memberAvatar(churchId: string, actorId: string) {
+    return this.consumeMinute("member-avatar", `${churchId}:${actorId}`, 12);
+  }
   private async consumeMinute(name: string, scope: string, limit: number) {
     const bucket = `qlht:${name}:${sign(this.key, scope)}`;
     try {

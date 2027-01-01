@@ -1,10 +1,15 @@
 import { z } from "zod";
+import { avatarZoom } from "./avatar-contract";
 import { validDay } from "./dates";
 import { memberships, normalized } from "./models";
 
 const text = (max: number) => z.string().transform(normalized).pipe(z.string().min(1).max(max));
 export const idSchema = z.string().regex(/^[a-f0-9]{24}$/i);
 export const daySchema = z.string().refine(validDay, "Ngày không hợp lệ.");
+export const avatarReframe = z.strictObject({
+  sourceAvatarId: idSchema,
+  zoom: z.number().int().min(avatarZoom.min).max(avatarZoom.max),
+});
 const optionalText = (max: number) => text(max).nullable();
 export const baptismSchema = z.strictObject({
   status: z.enum(["unknown", "not_baptized", "baptized"]),
@@ -59,6 +64,7 @@ export const updateMember = z
   .strictObject(profile)
   .partial()
   .extend({
+    avatarUploadId: idSchema.optional(),
     visitor: z
       .strictObject({
         firstVisit: daySchema.nullable().optional(),
@@ -68,7 +74,9 @@ export const updateMember = z
       })
       .optional(),
   })
-  .refine((value) => Object.keys(value).length > 0);
+  .refine((value) =>
+    value.avatarUploadId ? Object.keys(value).length === 1 : Object.keys(value).length > 0,
+  );
 export const convertMember = z.strictObject({
   believedOn: daySchema.nullable().default(null),
 });

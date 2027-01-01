@@ -40,16 +40,23 @@ import { FinanceReporting } from "./finance/reporting";
 import { Finance } from "./finance/service";
 import { FinanceTransactions } from "./finance/transactions";
 import { readFileBody, readJson } from "./http";
-import { objectId } from "./http-validation";
+import { objectId, parse } from "./http-validation";
 import { AccountSubjects } from "./identity/account-subjects";
 import { Accounts } from "./identity/accounts";
 import { type ChurchAuthContext, ChurchIdentity } from "./identity/church-service";
 import type { Realm } from "./identity/models";
 import { cookie, cookieName, type Identity, type SessionResult } from "./identity/service";
+import {
+  avatarUploadLimit,
+  avatarZoomHeader,
+  isAvatarUploadType,
+  parseAvatarZoom,
+} from "./members/avatar-contract";
 import { ChurchReportMembers } from "./members/church-report";
 import { FinanceMembers } from "./members/finance";
 import { PortalMembers } from "./members/portal";
 import { Members } from "./members/service";
+import { avatarReframe } from "./members/validation";
 import { Operations } from "./operations/service";
 import type { OrganizationGrant } from "./organization/grant";
 import { ProgramOrganization } from "./organization/programs";
@@ -259,6 +266,13 @@ const messages: Record<string, string> = {
   FILE_LIMIT:
     "File vượt giới hạn dòng, cột, dung lượng hoặc tài nguyên xử lý. Thu hẹp dữ liệu rồi thử lại.",
   EXPENSE_IMAGE_INVALID: "Ảnh phải là JPEG hoặc PNG hợp lệ. Vui lòng chọn lại.",
+  AVATAR_INVALID: "Chọn một ảnh JPEG hoặc PNG hợp lệ, tối đa 20 triệu điểm ảnh.",
+  AVATAR_LIMIT: "Ảnh vượt giới hạn 5 MiB. Vui lòng chọn ảnh nhỏ hơn.",
+  AVATAR_UNAVAILABLE: "Ảnh tạm không còn khả dụng. Vui lòng lưu ảnh lại.",
+  AVATAR_ZOOM_INVALID: "Mức zoom ảnh phải từ 50% đến 200%.",
+  AVATAR_RESELECT: "Chọn lại ảnh để chỉnh zoom.",
+  AVATAR_SOURCE_LIMIT:
+    "Không thể tạo bản ảnh chỉnh sửa trong giới hạn 256 KiB. Vui lòng chọn ảnh khác.",
   EXPENSE_IMAGE_LIMIT: "Ảnh chứng từ vượt 5 MiB. Vui lòng chọn ảnh nhỏ hơn.",
   EXPENSE_IMAGE_UNAVAILABLE: "Ảnh tạm đã hết hạn hoặc không còn khả dụng. Vui lòng chọn lại ảnh.",
   FILE_INVALID: "File không đúng định dạng CSV UTF-8 hoặc Excel .xlsx theo mẫu.",
@@ -1854,7 +1868,7 @@ export function createApp(
             }
           }
         } else if (
-          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/(?:members(?:\/(?:summary|options|operations\/[^/]+|[^/]+(?:\/(?:history|conversion|participation))?))?)$/.test(
+          /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/(?:members(?:\/(?:summary|options|operations\/[^/]+|[^/]+(?:\/(?:history|conversion|participation|avatar))?))?)$/.test(
             path,
           )
         ) {
@@ -1869,16 +1883,19 @@ export function createApp(
           targetChurchId = churchId;
           const reserved = tail === "summary" || tail === "options" || tail === "operations";
           const methods =
-            section === "families" || reserved || action === "history"
-              ? ["GET"]
-              : action
-                ? [action === "conversion" ? "POST" : "PATCH"]
-                : tail
-                  ? ["GET", "PATCH"]
-                  : ["GET", "POST"];
+            action === "avatar" && !reserved
+              ? ["GET", "POST"]
+              : section === "families" || reserved || action === "history"
+                ? ["GET"]
+                : action
+                  ? [action === "conversion" ? "POST" : "PATCH"]
+                  : tail
+                    ? ["GET", "PATCH"]
+                    : ["GET", "POST"];
           requireCondition(methods.includes(req.method), 405, "METHOD_NOT_ALLOWED");
           route = `P22.${requestRealm}.${section}.${tail && reserved ? tail : tail ? (action ?? "detail") : "root"}.${req.method}`;
-          const manage = req.method !== "GET" || tail === "operations";
+          const avatarEdit = action === "avatar" && url.searchParams.get("edit") === "1";
+          const manage = req.method !== "GET" || tail === "operations" || avatarEdit;
           let grant: TenantGrant;
           if (isOwner) {
             const ctx = await identity.authorize(ownerToken, "owner", false, true);
@@ -1930,7 +1947,31 @@ export function createApp(
               response = json(await operations.getTenant(grant, action as string, "members"));
             } else if (action === "history")
               response = json(await members.history(grant, tail as string, url.searchParams));
-            else if (tail) {
+            else if (action === "avatar") {
+              const avatarId = url.searchParams.get("v");
+              requireCondition(
+                url.searchParams.size === (avatarEdit ? 2 : 1) && avatarId,
+                400,
+                "INVALID_REQUEST",
+              );
+              const avatar = await members.getAvatar(grant, tail as string, avatarId, avatarEdit);
+              if (avatarEdit) {
+                const edit = avatar.edit;
+                response = edit
+                  ? new Response(new Uint8Array(edit.bytes.value()), {
+                      headers: {
+                        ...security,
+                        "Content-Type": "image/webp",
+                        [avatarZoomHeader]: String(edit.zoom),
+                      },
+                    })
+                  : new Response(null, { status: 204, headers });
+              } else {
+                response = new Response(new Uint8Array(avatar.bytes.value()), {
+                  headers: { ...security, "Content-Type": avatar.type },
+                });
+              }
+            } else if (tail) {
               const m = await members.get(grant, tail, url.searchParams);
               headers.set("ETag", `"${m.version}"`);
               response = json(m);
@@ -1950,21 +1991,51 @@ export function createApp(
               requestRealm,
               req.headers.get("x-csrf-token"),
             );
-            const body = await readJson(req),
-              key = req.headers.get("idempotency-key");
-            const result = tail
-              ? await members.mutate(
-                  grant,
-                  tail,
-                  (action ?? "profile") as "profile" | "conversion" | "participation",
-                  body,
-                  key,
-                  req.headers.get("if-match"),
-                  requestId,
-                )
-              : await members.create(grant, body, key, requestId);
-            headers.set("ETag", `"${(result.data.member as { version: number }).version}"`);
-            response = json(result.data, result.status, { replayed: result.replayed });
+            if (action === "avatar") {
+              const type = req.headers.get("content-type") ?? "";
+              requireCondition(grant.canWrite, 403, "FORBIDDEN");
+              await identity.rate.memberAvatar(churchId.toHexString(), grant.actorId.toHexString());
+              if (type.split(";", 1)[0] === "application/json") {
+                const change = parse(avatarReframe, await readJson(req));
+                response = json(await members.stageAvatar(grant, tail as string, change), 201);
+              } else {
+                requireCondition(isAvatarUploadType(type), 415, "AVATAR_INVALID");
+                const zoom = parseAvatarZoom(req.headers.get(avatarZoomHeader));
+                requireCondition(zoom !== undefined, 422, "AVATAR_ZOOM_INVALID");
+                const upload = await members.stageAvatar(grant, tail as string, {
+                  type,
+                  zoom,
+                  read: async () => {
+                    try {
+                      return await readFileBody(req, avatarUploadLimit);
+                    } catch (error) {
+                      if (error instanceof AppError && error.code === "FILE_LIMIT")
+                        throw new AppError(413, "AVATAR_LIMIT");
+                      if (error instanceof AppError && error.code === "FILE_INVALID")
+                        throw new AppError(422, "AVATAR_INVALID");
+                      throw error;
+                    }
+                  },
+                });
+                response = json(upload, 201);
+              }
+            } else {
+              const body = await readJson(req),
+                key = req.headers.get("idempotency-key");
+              const result = tail
+                ? await members.mutate(
+                    grant,
+                    tail,
+                    (action ?? "profile") as "profile" | "conversion" | "participation",
+                    body,
+                    key,
+                    req.headers.get("if-match"),
+                    requestId,
+                  )
+                : await members.create(grant, body, key, requestId);
+              headers.set("ETag", `"${(result.data.member as { version: number }).version}"`);
+              response = json(result.data, result.status, { replayed: result.replayed });
+            }
           }
         } else if (
           /^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/reports\/(?:list|starter|preview|issue|operations\/[^/]+|templates(?:\/[^/]+(?:\/(?:activate|retire))?)?|editions\/[^/]+(?:\/(?:xlsx|pdf))?)$/.test(
