@@ -1,0 +1,101 @@
+.entitlement-package-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-3);
+}
+
+.entitlement-matrix-actions,
+.entitlement-renderer-options {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.entitlement-matrix-view {
+  max-block-size: min(55vh, 34rem);
+  overflow: auto;
+}
+
+.entitlement-matrix-table {
+  table-layout: fixed;
+  min-inline-size: 640px;
+}
+
+.entitlement-matrix-wide th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.entitlement-matrix-view .entitlement-matrix-table th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.entitlement-matrix-table th:first-child {
+  inline-size: 24%;
+}
+
+.entitlement-matrix-table th:nth-child(2) {
+  inline-size: 40%;
+}
+
+.entitlement-matrix-table.entitlement-matrix-wide th:first-child {
+  inline-size: 160px;
+}
+
+.entitlement-matrix-table.entitlement-matrix-wide th:nth-child(2) {
+  inline-size: 300px;
+}
+
+.entitlement-matrix-wide th:nth-child(n + 3) {
+  inline-size: 138px;
+}
+
+.entitlement-matrix-name {
+  overflow-wrap: anywhere;
+}
+
+.entitlement-matrix-choice {
+  text-align: center;
+}
+
+.entitlement-matrix-choice > label {
+  justify-content: center;
+}
+
+.entitlement-matrix-paint {
+  position: sticky;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 5;
+  inline-size: 0;
+  block-size: 0;
+  pointer-events: none;
+}
+
+.entitlement-matrix-paint canvas {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+}
+
+.entitlement-matrix-table[data-matrix-renderer="canvas"] {
+  opacity: 0;
+}
+
+@media (max-width: 900px) {
+  .entitlement-package-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.entitlement-matrix-save {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 6;
+  padding-block: var(--space-2);
+}

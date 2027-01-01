@@ -363,11 +363,19 @@ export function Stats({ children }: { children: ReactNode }) {
 export function Toolbar({ children }: { children: ReactNode }) {
   return <div className="toolbar">{children}</div>;
 }
-export function TableFrame({ children, label }: { children: ReactNode; label: string }) {
+export function TableFrame({
+  children,
+  label,
+  className,
+}: {
+  children: ReactNode;
+  label: string;
+  className?: string;
+}) {
   return (
     // Keyboard users need to scroll this bounded table independently of the page.
     // biome-ignore lint/a11y/noNoninteractiveTabindex: named scroll region must be keyboard reachable
-    <section className="tbl-wrap" aria-label={label} tabIndex={0}>
+    <section className={cx("tbl-wrap", className)} aria-label={label} tabIndex={0}>
       {children}
     </section>
   );

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { Document } from "mongodb";
 import { type ClientSession, type Filter, MongoServerError, ObjectId } from "mongodb";
 import type { Audit } from "../audit/service";
 import type { OwnerGrant } from "../authorization/owner-grant";
@@ -107,7 +108,11 @@ export class Tenancy {
       } as Counters,
     }));
   }
-  async list(grant: OwnerGrant, params: URLSearchParams): Promise<ChurchPage> {
+  async list(
+    grant: OwnerGrant,
+    params: URLSearchParams,
+    restriction?: { key: string; stages: Document[] },
+  ): Promise<ChurchPage> {
     for (const key of params.keys())
       requireCondition(
         ["q", "status", "limit", "cursor"].includes(key) && params.getAll(key).length === 1,
@@ -126,7 +131,10 @@ export class Tenancy {
       "INVALID_REQUEST",
     );
     const limit = Number(limitText);
-    const filterHash = this.cursors.filters(q, status),
+    const filterHash = this.cursors.filters(
+        q,
+        restriction ? `${status ?? ""}/package/${restriction.key}` : status,
+      ),
       encoded = params.get("cursor");
     const after = encoded
       ? this.cursors.decode(encoded, grant.actorId.toHexString(), filterHash)
@@ -138,13 +146,16 @@ export class Tenancy {
         { "contact.email": { $regex: `^${escaped(q)}$`, $options: "i" } },
       ],
     };
-    const mode =
-      after?.mode ??
-      (!q
-        ? "all"
-        : (await this.churches.findOne({ $and: [statusFilter, exact] }, { projection: { _id: 1 } }))
-          ? "exact"
-          : "prefix");
+    const foundExact = () =>
+      restriction
+        ? this.churches
+            .aggregate(
+              [{ $match: { $and: [statusFilter, exact] } }, ...restriction.stages, { $limit: 1 }],
+              { maxTimeMS: 3000 },
+            )
+            .next()
+        : this.churches.findOne({ $and: [statusFilter, exact] }, { projection: { _id: 1 } });
+    const mode = after?.mode ?? (!q ? "all" : (await foundExact()) ? "exact" : "prefix");
     const search: Filter<Church> =
       mode === "all"
         ? {}
@@ -166,12 +177,25 @@ export class Tenancy {
           ],
         }
       : {};
-    const rows = await this.churches
-      .find({ $and: [statusFilter, search, keyset] })
-      .sort({ nameKey: 1, _id: 1 })
-      .limit(limit + 1)
-      .maxTimeMS(3000)
-      .toArray();
+    const filter = { $and: [statusFilter, search, keyset] };
+    const rows = restriction
+      ? await this.churches
+          .aggregate<Church>(
+            [
+              { $match: filter },
+              { $sort: { nameKey: 1, _id: 1 } },
+              ...restriction.stages,
+              { $limit: limit + 1 },
+            ],
+            { maxTimeMS: 3000 },
+          )
+          .toArray()
+      : await this.churches
+          .find(filter)
+          .sort({ nameKey: 1, _id: 1 })
+          .limit(limit + 1)
+          .maxTimeMS(3000)
+          .toArray();
     const page = rows.slice(0, limit),
       last = page.at(-1);
     return {

@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError } from "./api";
+import { ChurchEntitlementDialog, ChurchPackageBadge } from "./church-entitlement";
 import type { ChurchPage } from "./tenancy-api";
 import {
   type ChurchDto,
@@ -37,6 +38,7 @@ import {
   useActionFeedback,
   useClearActionFeedback,
 } from "./ui/components";
+import { useWorkbookMobile } from "./workbook-viewport";
 
 type Draft = {
   name: string;
@@ -120,6 +122,15 @@ export function ChurchManagement({
   onFamilies: () => void;
 }) {
   const publish = useActionFeedback();
+  const mobile = useWorkbookMobile();
+  const [packageFilter, setPackageFilter] = useState("");
+  const [packageOptions, setPackageOptions] = useState<NonNullable<ChurchPage["packageOptions"]>>(
+    [],
+  );
+  const [entitlementDialog, setEntitlementDialog] = useState<{
+    church: ChurchSummary;
+    kind: "assign" | "preview";
+  }>();
   const clearFeedback = useClearActionFeedback();
   const initialId = /^\/owner\/churches\/([a-f0-9]{24})$/i.exec(location.pathname)?.[1] ?? null;
   const [selected, setSelected] = useState<string | null>(initialId),
@@ -206,9 +217,12 @@ export function ChurchManagement({
     setLoadingMore(false);
     setPage(null);
     setError("");
-    void churches(search, status, undefined, controller.signal)
+    void churches(search, status, undefined, controller.signal, 25, packageFilter)
       .then((r) => {
-        if (generation === listGeneration.current) setPage(r.data);
+        if (generation === listGeneration.current) {
+          setPage(r.data);
+          setPackageOptions(r.data.packageOptions ?? []);
+        }
       })
       .catch((e) => {
         if (!controller.signal.aborted) showError(e);
@@ -220,7 +234,7 @@ export function ChurchManagement({
       controller.abort();
       listGeneration.current++;
     };
-  }, [selected, search, status, refresh]);
+  }, [selected, search, status, refresh, packageFilter]);
   useEffect(() => {
     if (!selected) return;
     let current = true;
@@ -291,7 +305,7 @@ export function ChurchManagement({
     setLoadingMore(true);
     setError("");
     try {
-      const result = await churches(search, status, page.nextCursor);
+      const result = await churches(search, status, page.nextCursor, undefined, 25, packageFilter);
       if (generation === listGeneration.current)
         setPage((prev) =>
           prev
@@ -468,8 +482,37 @@ export function ChurchManagement({
       </Field>
     );
   }
+  function packageActions(church: ChurchSummary) {
+    return (
+      <div className="church-package-actions">
+        <Button
+          aria-label={`Chọn gói cho ${church.name}`}
+          onClick={() => setEntitlementDialog({ kind: "assign", church })}
+        >
+          Chọn gói
+        </Button>
+        <Button
+          aria-label={`Xem theo vai trò tại ${church.name}`}
+          onClick={() => setEntitlementDialog({ kind: "preview", church })}
+        >
+          Xem theo vai trò
+        </Button>
+      </div>
+    );
+  }
   return (
     <>
+      {entitlementDialog && (
+        <ChurchEntitlementDialog
+          {...entitlementDialog}
+          onClose={() => setEntitlementDialog(undefined)}
+          onSaved={() => {
+            setEntitlementDialog(undefined);
+            setRefresh((value) => value + 1);
+          }}
+          onAuthError={onAuthError}
+        />
+      )}
       {error && <Feedback tone="error">{error}</Feedback>}
       {selected ? (
         <>
@@ -526,6 +569,20 @@ export function ChurchManagement({
                     />
                   ))}
                 </Stats>
+              </Card>
+              <Card spacing="content">
+                <SectionHeader title="Gói của Hội Thánh">
+                  <ChurchPackageBadge status={detail.entitlement} />
+                </SectionHeader>
+                <KeyValueList
+                  items={[
+                    {
+                      label: "Tính năng trong gói",
+                      value: detail.entitlement?.package ? detail.entitlement.featureCount : "—",
+                    },
+                  ]}
+                />
+                {packageActions(detail)}
               </Card>
               <div className="church-future-actions">
                 <Button onClick={onOverview} disabled={detail.status !== "active"}>
@@ -586,6 +643,20 @@ export function ChurchManagement({
                 <option value="suspended">Tạm ngưng</option>
               </Select>
             </label>
+            <Select
+              aria-label="Gói hiện tại"
+              value={packageFilter}
+              onChange={(event) => setPackageFilter(event.target.value)}
+            >
+              <option value="">Tất cả gói</option>
+              <option value="legacy">Chưa cấu hình</option>
+              <option value="unassigned">Chưa gán gói</option>
+              {packageOptions.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
             <IconButton
               label="Thêm Hội Thánh"
               icon="plus"
@@ -597,59 +668,109 @@ export function ChurchManagement({
           {page?.items.length === 0 && (
             <EmptyState
               message={
-                search || status
+                search || status || packageFilter
                   ? "Không tìm thấy Hội Thánh phù hợp."
                   : "Chưa có dữ liệu Hội Thánh để hiển thị."
               }
             />
           )}
-          {!!page?.items.length && (
-            <TableFrame label="Danh sách Hội Thánh">
-              <table className="church-table">
-                <thead>
-                  <tr>
-                    <th className="church-code">Mã</th>
-                    <th>Hội Thánh</th>
-                    <th>Địa bàn</th>
-                    <th>Trạng thái</th>
-                    <th>
-                      <span className="sr-only">Mở chi tiết</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {page.items.map((c) => (
-                    <tr key={c.id}>
-                      <td className="church-code num muted">{c.code}</td>
-                      <td>
-                        <Button variant="link" className="church-name" onClick={() => select(c.id)}>
-                          {c.name}
-                        </Button>
-                        <div className="small muted">
-                          {counter(c.counters.members.value)} thuộc viên ·{" "}
-                          {counter(c.counters.accounts.value)} tài khoản
-                        </div>
-                      </td>
-                      <td>
-                        {c.province}
-                        {c.district && <div className="small muted">{c.district}</div>}
-                      </td>
-                      <td>
-                        <State status={c.status} />
-                      </td>
-                      <td>
-                        <IconButton
-                          label={`Mở ${c.name}`}
-                          icon="arrow"
-                          onClick={() => select(c.id)}
-                        />
-                      </td>
+          {!!page?.items.length &&
+            (mobile ? (
+              <Stack space="content">
+                {page.items.map((church) => (
+                  <Card key={church.id} spacing="content">
+                    <SectionHeader title={church.name}>
+                      <State status={church.status} />
+                    </SectionHeader>
+                    <KeyValueList
+                      items={[
+                        { label: "Địa bàn", value: church.province },
+                        {
+                          label: "Gói đang dùng",
+                          value: <ChurchPackageBadge status={church.entitlement} />,
+                        },
+                        ...(church.entitlement?.package
+                          ? [
+                              {
+                                label: "Tính năng trong gói",
+                                value: church.entitlement.featureCount,
+                              },
+                            ]
+                          : []),
+                      ]}
+                    />
+                    <Button variant="link" onClick={() => select(church.id)}>
+                      Mở chi tiết
+                    </Button>
+                    {packageActions(church)}
+                  </Card>
+                ))}
+              </Stack>
+            ) : (
+              <TableFrame label="Danh sách Hội Thánh">
+                <table className="church-table">
+                  <thead>
+                    <tr>
+                      <th className="church-code">Mã</th>
+                      <th>Hội Thánh</th>
+                      <th>Địa bàn</th>
+                      <th>Trạng thái</th>
+                      <th>Gói đang dùng</th>
+                      <th>
+                        <span className="sr-only">Mở chi tiết</span>
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableFrame>
-          )}
+                  </thead>
+                  <tbody>
+                    {page.items.map((c) => (
+                      <tr key={c.id}>
+                        <td className="church-code num muted">{c.code}</td>
+                        <td>
+                          <Button
+                            variant="link"
+                            className="church-name"
+                            onClick={() => select(c.id)}
+                          >
+                            {c.name}
+                          </Button>
+                          <div className="small muted">
+                            {counter(c.counters.members.value)} thuộc viên ·{" "}
+                            {counter(c.counters.accounts.value)} tài khoản
+                          </div>
+                        </td>
+                        <td>
+                          {c.province}
+                          {c.district && <div className="small muted">{c.district}</div>}
+                        </td>
+                        <td>
+                          <State status={c.status} />
+                        </td>
+                        <td>
+                          <Stack space="compact">
+                            <span>
+                              <ChurchPackageBadge status={c.entitlement} />
+                            </span>
+                            {c.entitlement?.package && (
+                              <span className="small muted">
+                                {c.entitlement.featureCount} tính năng
+                              </span>
+                            )}
+                            {packageActions(c)}
+                          </Stack>
+                        </td>
+                        <td>
+                          <IconButton
+                            label={`Mở ${c.name}`}
+                            icon="arrow"
+                            onClick={() => select(c.id)}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableFrame>
+            ))}
           {page?.nextCursor && <PaginationControl loading={loadingMore} onMore={more} />}
           {error && <Button onClick={() => setRefresh((x) => x + 1)}>Tải lại</Button>}
         </>

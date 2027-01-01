@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-ENTITLEMENT/A/human-review/1",
+  "event_type": "evaluation",
+  "task_id": "CHURCH-ENTITLEMENT",
+  "scope_id": "A",
+  "recorded_at": "2027-01-01T07:53:26.442434+00:00",
+  "reported_by": "delivery_owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "CHURCH-ENTITLEMENT/A/implementation/1",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "findings": [],
+  "evidence_refs": [
+    "docs/tasks/CHURCH-ENTITLEMENT.md"
+  ]
+}

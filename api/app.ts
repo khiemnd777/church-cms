@@ -5,7 +5,13 @@ import type { AttendanceGrant } from "./attendance/models";
 import { AttendanceReporting } from "./attendance/reporting";
 import { Attendance } from "./attendance/service";
 import { AuditReader } from "./audit/reader";
-import { capabilityAllowed, policyMatrix, policyVersion } from "./authorization/church-policy";
+import {
+  capabilitiesFor,
+  capabilityAllowed,
+  policyMatrix,
+  policyVersion,
+  roleSchema,
+} from "./authorization/church-policy";
 import { ownerCapabilities } from "./authorization/owner-policy";
 import type { TenantGrant } from "./authorization/tenant-grant";
 import type { CardGrant } from "./cards/models";
@@ -26,6 +32,27 @@ import { CertificateSources } from "./certificates/source";
 import type { Config } from "./config";
 import { limits } from "./data-exchange/contracts";
 import { DataExchange } from "./data-exchange/service";
+import {
+  availableCapabilities,
+  churchBusinessRequirement,
+  entitlementView,
+  hasFeature,
+  requireFeatures,
+  requireRoute,
+  riteFeature,
+} from "./entitlements/access-policy";
+import { EntitlementAssignments, type PackageAccess } from "./entitlements/assignments";
+import {
+  entitlementAssignmentCapability,
+  entitlementPackagesCapability,
+  entitlementPackagesPath,
+  entitlementPath,
+  featureCatalogCapability,
+  featureCatalogPath,
+} from "./entitlements/contracts";
+import { profileFeature } from "./entitlements/feature-bindings";
+import { EntitlementPackages } from "./entitlements/packages";
+import { EntitlementCatalog } from "./entitlements/service";
 import { AppError, requireCondition } from "./errors";
 import { FamilyApplication } from "./families/application";
 import { Families } from "./families/service";
@@ -110,6 +137,10 @@ export interface RequestInfo {
   ip: string;
 }
 const messages: Record<string, string> = {
+  FEATURE_NAME_EXISTS: "Tên hiển thị này đã được dùng. Chọn tên khác để dễ nhận biết.",
+  PACKAGE_NAME_EXISTS: "Tên gói này đã được dùng.",
+  PACKAGE_FEATURE_INVALID: "Có tính năng trùng hoặc không thể đưa vào gói. Kiểm tra lại ma trận.",
+  PACKAGE_MATRIX_INVALID: "Cấu hình gói không hợp lệ. Tải lại danh sách để đối soát.",
   EXPENSE_SELF_DECISION: "Không được tự duyệt hoặc từ chối đề xuất của chính account này.",
   EXPENSE_ALREADY_DECIDED: "Đề xuất đã có quyết định. Tải lại để đối soát.",
   EXPENSE_FUND_UNAVAILABLE:
@@ -341,6 +372,9 @@ const messages: Record<string, string> = {
   DEPENDENCY_UNAVAILABLE: "Dịch vụ tạm thời không khả dụng. Vui lòng thử lại.",
   CSRF_FAILED: "Phiên xác thực không hợp lệ. Vui lòng tải lại trang.",
   FORBIDDEN: "Bạn không có quyền thực hiện thao tác này.",
+  FEATURE_NOT_INCLUDED: "Tính năng này chưa có trong gói của Hội Thánh.",
+  PACKAGE_NOT_ASSIGNABLE: "Chỉ có thể gán gói đã sẵn sàng.",
+
   NOT_FOUND: "Không tìm thấy.",
   PRECONDITION_REQUIRED: "Vui lòng tải lại phiên bản hiện tại trước khi lưu.",
   VERSION_CONFLICT: "Dữ liệu đã thay đổi. Tải lại và kiểm tra trước khi lưu.",
@@ -379,6 +413,15 @@ export function createApp(
   options: { log?: (row: object) => void; dist?: string } = {},
 ) {
   const operations = new Operations(identity.db, identity.now);
+  const entitlementCatalog = new EntitlementCatalog(identity.db, operations, identity.audit);
+  const entitlementPackages = new EntitlementPackages(
+    identity.db,
+    operations,
+    identity.audit,
+    identity.now,
+  );
+  const featureCatalogApi = `/api/v1/${featureCatalogPath}`;
+  const entitlementPackagesApi = `/api/v1/${entitlementPackagesPath}`;
   const auditReader = new AuditReader(identity.db, conf.csrfKey, identity.now);
   const tenancy = new Tenancy(
     identity.db,
@@ -391,6 +434,14 @@ export function createApp(
   );
   const access = tenancy.access();
   const churchIdentity = new ChurchIdentity(identity, access);
+  const assignments = new EntitlementAssignments(
+    identity.db,
+    access,
+    entitlementPackages,
+    operations,
+    identity.audit,
+    identity.now,
+  );
   const organization = new Organization(
     identity.db,
     operations,
@@ -411,8 +462,7 @@ export function createApp(
   const periods = new FinancePeriods(identity.db, operations, finance, conf.csrfKey, identity.now);
   const payments = new Payments(identity.db, operations, finance, conf.csrfKey, identity.now);
   const expenses = new Expenses(identity.db, operations, finance, conf.csrfKey, identity.now);
-  const expenseGrant = (ctx: ChurchAuthContext): ExpenseGrant => {
-    const auth = churchIdentity.grant(ctx);
+  const expenseGrant = (ctx: ChurchAuthContext, auth = churchIdentity.grant(ctx)): ExpenseGrant => {
     return {
       actorKind: "church_user",
       actorId: ctx.account._id,
@@ -681,6 +731,70 @@ export function createApp(
         const jar = cookies(req),
           ownerToken = jar.get(cookieName("owner")),
           churchToken = jar.get(cookieName("church"));
+        const businessPath = path.split("/").slice(5);
+        const requirement = churchBusinessRequirement(businessPath, url.searchParams, req.method);
+        let packageAccess: PackageAccess | undefined;
+        let inputFeature: string | null = null;
+
+        async function verifyBusiness(
+          entitlements: PackageAccess,
+          churchId: ObjectId,
+          session?: Parameters<typeof assignments.resolve>[1],
+        ) {
+          if (entitlements.mode === "legacy") return;
+          requireCondition(requirement, 403, "FEATURE_NOT_INCLUDED");
+          requireRoute(entitlements, requirement);
+
+          if (!session) return;
+          const [section, resource, action] = businessPath;
+          if (
+            section === "members" &&
+            resource &&
+            /^[a-f0-9]{24}$/i.test(resource) &&
+            (!action || ["history", "avatar", "participation", "conversion"].includes(action))
+          ) {
+            const feature = profileFeature(
+              await members.entitlementType(churchId, resource, session),
+            );
+            requireCondition(feature, 403, "FEATURE_NOT_INCLUDED");
+            requireFeatures(entitlements, [feature]);
+          }
+          if (section === "rites" && resource === "records" && action && action !== "preview") {
+            const feature = riteFeature(await rites.entitlementKind(churchId, action, session));
+            requireCondition(feature, 403, "FEATURE_NOT_INCLUDED");
+            requireFeatures(entitlements, [feature]);
+          }
+          if (inputFeature) requireFeatures(entitlements, [inputFeature]);
+        }
+
+        async function authorizeBusiness() {
+          const ctx = await churchIdentity.authorize(churchToken, false, false);
+          actorId = ctx.account._id;
+          actorChurchId = ctx.account.churchId;
+          if (targetChurchId?.equals(actorChurchId)) {
+            packageAccess = await assignments.resolve(actorChurchId);
+            await verifyBusiness(packageAccess, actorChurchId);
+          }
+          return ctx;
+        }
+
+        function businessGrant(ctx: ChurchAuthContext) {
+          const grant = churchIdentity.grant(ctx);
+          return {
+            ...grant,
+            fence: async (tx: Parameters<typeof grant.fence>[0]) => {
+              await grant.fence(tx);
+              const current = await assignments.resolve(grant.churchId, tx);
+              await verifyBusiness(current, grant.churchId, tx);
+            },
+          };
+        }
+
+        function requireInputFeature(feature: string | null) {
+          inputFeature = feature;
+          if (feature && packageAccess) requireFeatures(packageAccess, [feature]);
+        }
+
         if (path === "/api/v1/auth/csrf" && req.method === "GET") {
           route = "F01";
           const realm = url.searchParams.get("realm");
@@ -695,6 +809,135 @@ export function createApp(
             csrfToken: result.csrfToken,
             expiresAt: result.session.absoluteExpiresAt,
           });
+        } else if (path === featureCatalogApi || path.startsWith(`${featureCatalogApi}/`)) {
+          const featureId =
+            path === featureCatalogApi ? null : path.slice(featureCatalogApi.length + 1);
+          route = featureId === null ? "entitlement.catalog" : "entitlement.rename-feature";
+          requireCondition(
+            featureId === null || /^[a-z][a-z0-9-]{0,79}$/.test(featureId),
+            404,
+            "NOT_FOUND",
+          );
+          requireCondition(
+            req.method === (featureId === null ? "GET" : "PATCH"),
+            405,
+            "METHOD_NOT_ALLOWED",
+          );
+          requireCondition(!url.search, 400, "INVALID_REQUEST");
+
+          const owner = await identity.authorize(ownerToken, "owner", false, true);
+          actorId = owner.owner._id;
+          const grant = identity.ownerGrant(owner, featureCatalogCapability);
+          if (featureId === null) {
+            const catalogue = await entitlementCatalog.list();
+            headers.set("ETag", `"${catalogue.version}"`);
+            response = json(catalogue);
+          } else {
+            requireCondition(req.headers.get("origin") === conf.origin, 403, "CSRF_FAILED");
+            await identity.csrfSession(ownerToken, "owner", req.headers.get("x-csrf-token"));
+            const result = await entitlementCatalog.rename(
+              grant,
+              featureId,
+              await readJson(req),
+              req.headers.get("idempotency-key"),
+              req.headers.get("if-match"),
+              requestId,
+            );
+            headers.set("ETag", `"${result.data.version}"`);
+            response = json(result.data, result.status, { replayed: result.replayed });
+          }
+        } else if (/^\/api\/v1\/owner\/churches\/[^/]+\/entitlement(?:\/preview)?$/.test(path)) {
+          const preview = path.endsWith("/preview");
+          const saving = req.method === "PATCH" && !preview;
+          route = preview
+            ? "entitlement.preview-role"
+            : saving
+              ? "entitlement.assign"
+              : "entitlement.assignment";
+          requireCondition(saving || req.method === "GET", 405, "METHOD_NOT_ALLOWED");
+          const ctx = await identity.authorize(ownerToken, "owner", false, true);
+          actorId = ctx.owner._id;
+          const grant = identity.ownerGrant(ctx, entitlementAssignmentCapability);
+          const churchId = objectId(path.split("/")[5] as string);
+          targetChurchId = churchId;
+          headers.set("Cache-Control", "no-store");
+
+          if (saving) {
+            requireCondition(!url.search, 400, "INVALID_REQUEST");
+            requireCondition(req.headers.get("origin") === conf.origin, 403, "CSRF_FAILED");
+            await identity.csrfSession(ownerToken, "owner", req.headers.get("x-csrf-token"));
+            const result = await assignments.save(
+              grant,
+              churchId,
+              await readJson(req),
+              req.headers.get("idempotency-key"),
+              req.headers.get("if-match"),
+              requestId,
+            );
+            headers.set("ETag", `"${result.data.version}"`);
+            response = json(result.data, result.status, { replayed: result.replayed });
+          } else if (preview) {
+            requireCondition(
+              url.searchParams.size === 1 && url.searchParams.has("role"),
+              400,
+              "INVALID_REQUEST",
+            );
+            const role = parse(roleSchema, url.searchParams.get("role"));
+            const church = await access.byId(churchId);
+            requireCondition(church, 404, "NOT_FOUND");
+            const [entitlements, catalogue] = await Promise.all([
+              assignments.resolve(churchId),
+              entitlementCatalog.list(),
+            ]);
+            const roleCapabilities = [...capabilitiesFor(role)];
+            if (
+              church.status === "active" &&
+              hasFeature(entitlements, "expenses") &&
+              (await expenses.roleCanRead(churchId, role, grant.fence))
+            )
+              roleCapabilities.push("expense:read");
+            response = json({
+              role,
+              churchName: church.name,
+              entitlement: entitlementView(
+                entitlements,
+                catalogue,
+                role,
+                church.status === "active" ? roleCapabilities : [],
+              ),
+            });
+          } else {
+            requireCondition(!url.search, 400, "INVALID_REQUEST");
+            const current = await assignments.get(churchId);
+            headers.set("ETag", `"${current.assignment.version}"`);
+            response = json(current);
+          }
+        } else if (path === entitlementPackagesApi) {
+          const saving = req.method === "PATCH";
+          route = saving ? "entitlement.save-packages" : "entitlement.packages";
+          requireCondition(saving || req.method === "GET", 405, "METHOD_NOT_ALLOWED");
+          requireCondition(!url.search, 400, "INVALID_REQUEST");
+
+          const owner = await identity.authorize(ownerToken, "owner", false, true);
+          actorId = owner.owner._id;
+          const grant = identity.ownerGrant(owner, entitlementPackagesCapability);
+          if (saving) {
+            requireCondition(req.headers.get("origin") === conf.origin, 403, "CSRF_FAILED");
+            await identity.csrfSession(ownerToken, "owner", req.headers.get("x-csrf-token"));
+            const result = await entitlementPackages.save(
+              grant,
+              await readJson(req),
+              req.headers.get("idempotency-key"),
+              req.headers.get("if-match"),
+              requestId,
+            );
+            headers.set("ETag", `"${result.data.version}"`);
+            response = json(result.data, result.status, { replayed: result.replayed });
+          } else {
+            const matrix = await entitlementPackages.list();
+            headers.set("ETag", `"${matrix.version}"`);
+            response = json(matrix);
+          }
         } else if (/^\/api\/v1\/(?:owner\/)?churches\/[^/]+\/finance\/summary$/.test(path)) {
           const parts = path.split("/"),
             isOwner = parts[3] === "owner",
@@ -706,7 +949,7 @@ export function createApp(
             await identity.authorize(ownerToken, "owner", false, true);
             throw new AppError(403, "FORBIDDEN");
           }
-          const ctx = await churchIdentity.authorize(churchToken, false, false);
+          const ctx = await authorizeBusiness();
           actorId = ctx.account._id;
           actorChurchId = ctx.account.churchId;
           requireCondition(churchId.equals(actorChurchId), 403, "FORBIDDEN");
@@ -715,7 +958,7 @@ export function createApp(
             403,
             "FORBIDDEN",
           );
-          const auth = churchIdentity.grant(ctx);
+          const auth = businessGrant(ctx);
           auth.require("finance:summary:read");
           requireCondition(req.method === "GET", 405, "METHOD_NOT_ALLOWED");
           response = json(
@@ -752,7 +995,7 @@ export function createApp(
             await identity.authorize(ownerToken, "owner", false, true);
             throw new AppError(403, "FORBIDDEN");
           }
-          const ctx = await churchIdentity.authorize(churchToken, false, false);
+          const ctx = await authorizeBusiness();
           actorId = ctx.account._id;
           actorChurchId = ctx.account.churchId;
           requireCondition(churchId.equals(actorChurchId), 403, "FORBIDDEN");
@@ -761,7 +1004,7 @@ export function createApp(
             403,
             "FORBIDDEN",
           );
-          const auth = churchIdentity.grant(ctx),
+          const auth = businessGrant(ctx),
             write = action === "close-preview" || action === "close";
           auth.require(write ? "finance:periods:close" : "finance:periods:read");
           const grant: FinanceGrant = {
@@ -825,7 +1068,7 @@ export function createApp(
             await identity.authorize(ownerToken, "owner", false, true);
             throw new AppError(403, "FORBIDDEN");
           }
-          const ctx = await churchIdentity.authorize(churchToken, false, false);
+          const ctx = await authorizeBusiness();
           actorId = ctx.account._id;
           actorChurchId = ctx.account.churchId;
           requireCondition(churchId.equals(actorChurchId), 403, "FORBIDDEN");
@@ -834,7 +1077,7 @@ export function createApp(
             403,
             "FORBIDDEN",
           );
-          const auth = churchIdentity.grant(ctx),
+          const auth = businessGrant(ctx),
             write =
               section === "expense-proposals" || action === "void-preview" || action === "void";
           auth.require(
@@ -910,12 +1153,12 @@ export function createApp(
             await identity.authorize(ownerToken, "owner", false, true);
             throw new AppError(403, "FORBIDDEN");
           }
-          const ctx = await churchIdentity.authorize(churchToken, false, false);
+          const ctx = await authorizeBusiness();
           actorId = ctx.account._id;
           actorChurchId = ctx.account.churchId;
           requireCondition(churchId.equals(actorChurchId), 403, "FORBIDDEN");
           requireCondition(ctx.account.role !== "member", 403, "FORBIDDEN");
-          const g = expenseGrant(ctx),
+          const g = expenseGrant(ctx, businessGrant(ctx)),
             write = req.method !== "GET",
             rootOnly = !id,
             creatingPreview = id === "preview",
@@ -1030,7 +1273,7 @@ export function createApp(
             await identity.authorize(ownerToken, "owner", false, true);
             throw new AppError(403, "FORBIDDEN");
           }
-          const ctx = await churchIdentity.authorize(churchToken, false, false);
+          const ctx = await authorizeBusiness();
           actorId = ctx.account._id;
           actorChurchId = ctx.account.churchId;
           requireCondition(churchId.equals(actorChurchId), 403, "FORBIDDEN");
@@ -1039,7 +1282,7 @@ export function createApp(
             403,
             "FORBIDDEN",
           );
-          const auth = churchIdentity.grant(ctx),
+          const auth = businessGrant(ctx),
             write = req.method !== "GET";
           auth.require(
             write
@@ -1142,7 +1385,7 @@ export function createApp(
             await identity.authorize(ownerToken, "owner", false, true);
             throw new AppError(403, "FORBIDDEN");
           }
-          const ctx = await churchIdentity.authorize(churchToken, false, false);
+          const ctx = await authorizeBusiness();
           actorId = ctx.account._id;
           actorChurchId = ctx.account.churchId;
           requireCondition(churchId.equals(ctx.account.churchId), 403, "FORBIDDEN");
@@ -1151,7 +1394,7 @@ export function createApp(
             403,
             "FORBIDDEN",
           );
-          const auth = churchIdentity.grant(ctx),
+          const auth = businessGrant(ctx),
             write = req.method !== "GET";
           auth.require(
             write
@@ -1267,11 +1510,11 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(actorChurchId), 403, "FORBIDDEN");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require("overview:read");
             grant = {
               actorKind: "church_user",
@@ -1281,9 +1524,9 @@ export function createApp(
               canReadCare: true,
               canManageCare: false,
               prayerAudience: ctx.account.role === "pastor" ? "all" : "shared",
-              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
-                ctx.account.role,
-              ),
+              canReadAttendance:
+                (!packageAccess || hasFeature(packageAccess, "attendance")) &&
+                ["pastor", "secretary", "ministry_lead"].includes(ctx.account.role),
               policyContext: `${policyVersion}:${ctx.account.version}`,
               fence: (tx) => auth.fence(tx),
             };
@@ -1453,11 +1696,11 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(actorChurchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(capability);
             if (transferCapability) auth.require(transferCapability);
             if (caseCapability) auth.require(caseCapability);
@@ -1469,9 +1712,9 @@ export function createApp(
               canReadCare: true,
               canManageCare: manage,
               canManageRites: manage,
-              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
-                ctx.account.role,
-              ),
+              canReadAttendance:
+                (!packageAccess || hasFeature(packageAccess, "attendance")) &&
+                ["pastor", "secretary", "ministry_lead"].includes(ctx.account.role),
               policyContext: `${policyVersion}:${ctx.account.version}`,
               fence: (tx) => auth.fence(tx),
             };
@@ -1614,20 +1857,20 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(actorChurchId), 403, "FORBIDDEN");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(capability);
             grant = {
               actorKind: "church_user",
               actorId,
               churchId,
               canWrite: true,
-              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
-                ctx.account.role,
-              ),
+              canReadAttendance:
+                (!packageAccess || hasFeature(packageAccess, "attendance")) &&
+                ["pastor", "secretary", "ministry_lead"].includes(ctx.account.role),
               policyContext: `${policyVersion}:${ctx.account.version}`,
               fence: (tx) => auth.fence(tx),
             };
@@ -1681,7 +1924,26 @@ export function createApp(
             response = binary(file.bytes, format, "church-members-template");
           } else if (req.method === "GET" && section === "operations" && id && !action) {
             requireCondition(!url.search, 400, "INVALID_REQUEST");
-            response = json(await operations.getTenant(grant, id, "exchange"));
+            response = json(
+              await operations.getTenant(
+                grant,
+                id,
+                "exchange",
+                isOwner
+                  ? undefined
+                  : async (tx, receipt) => {
+                      const current = await assignments.resolve(churchId, tx);
+                      if (current.mode === "legacy") return;
+                      const transfer = receipt.resourceRefs[0]?.type;
+                      requireCondition(
+                        transfer === "import" || transfer === "export",
+                        403,
+                        "FEATURE_NOT_INCLUDED",
+                      );
+                      requireFeatures(current, [transfer]);
+                    },
+              ),
+            );
           } else if (section === "imports") {
             if (req.method === "POST" && !id) {
               const format = req.headers.get("x-file-format");
@@ -1790,20 +2052,20 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(ctx.account.churchId), 403, "FORBIDDEN");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(capability);
             grant = {
               actorKind: "church_user",
               actorId,
               churchId,
               canWrite: ["pastor", "secretary"].includes(ctx.account.role),
-              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
-                ctx.account.role,
-              ),
+              canReadAttendance:
+                (!packageAccess || hasFeature(packageAccess, "attendance")) &&
+                ["pastor", "secretary", "ministry_lead"].includes(ctx.account.role),
               policyContext: `${policyVersion}:${ctx.account.version}`,
               fence: (tx) => auth.fence(tx),
             };
@@ -1914,20 +2176,20 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(ctx.account.churchId), 403, "FORBIDDEN");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(manage ? "members:manage" : "members:read");
             grant = {
               actorKind: "church_user",
               actorId,
               churchId,
               canWrite: ["pastor", "secretary"].includes(ctx.account.role),
-              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
-                ctx.account.role,
-              ),
+              canReadAttendance:
+                (!packageAccess || hasFeature(packageAccess, "attendance")) &&
+                ["pastor", "secretary", "ministry_lead"].includes(ctx.account.role),
               policyContext: `${policyVersion}:${ctx.account.version}`,
               fence: (tx) => auth.fence(tx),
             };
@@ -1944,7 +2206,33 @@ export function createApp(
               response = json(await members.summary(grant, url.searchParams));
             else if (tail === "operations") {
               requireCondition(!url.search, 400, "INVALID_REQUEST");
-              response = json(await operations.getTenant(grant, action as string, "members"));
+              response = json(
+                await operations.getTenant(
+                  grant,
+                  action as string,
+                  "members",
+                  isOwner
+                    ? undefined
+                    : async (tx, receipt) => {
+                        const current = await assignments.resolve(churchId, tx);
+                        if (current.mode === "legacy") return;
+                        const member = receipt.resourceRefs.find(
+                          (resource) => resource.type === "member",
+                        );
+                        requireCondition(member, 403, "FEATURE_NOT_INCLUDED");
+                        const feature = profileFeature(
+                          await members.entitlementType(churchId, member.id, tx),
+                        );
+                        requireCondition(feature, 403, "FEATURE_NOT_INCLUDED");
+                        requireFeatures(
+                          current,
+                          receipt.routeKey.endsWith("/conversion")
+                            ? ["believers", "visitors"]
+                            : [feature],
+                        );
+                      },
+                ),
+              );
             } else if (action === "history")
               response = json(await members.history(grant, tail as string, url.searchParams));
             else if (action === "avatar") {
@@ -2022,6 +2310,8 @@ export function createApp(
             } else {
               const body = await readJson(req),
                 key = req.headers.get("idempotency-key");
+              if (!tail && !isOwner)
+                requireInputFeature(profileFeature((body as { type?: unknown } | null)?.type));
               const result = tail
                 ? await members.mutate(
                     grant,
@@ -2078,11 +2368,11 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(actorChurchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require("reports:use");
             grant = {
               actorKind: "church_user",
@@ -2218,20 +2508,20 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(ctx.account.churchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(capability);
             grant = {
               actorKind: "church_user",
               actorId,
               churchId,
               canWrite: true,
-              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
-                ctx.account.role,
-              ),
+              canReadAttendance:
+                (!packageAccess || hasFeature(packageAccess, "attendance")) &&
+                ["pastor", "secretary", "ministry_lead"].includes(ctx.account.role),
               canReadVisitCertificates: capabilityAllowed("visitation:read", ctx.account.role),
               canManageCertificates:
                 ctx.account.role === "pastor" || ctx.account.role === "secretary",
@@ -2417,11 +2707,11 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(actorChurchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(writing || operation ? "care:manage" : "care:read");
             grant = {
               actorKind: "church_user",
@@ -2542,11 +2832,11 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(actorChurchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(
               (writing && !workbook) || tail === "operations" ? "prayers:manage" : "prayers:read",
             );
@@ -2651,11 +2941,11 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(actorChurchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(
               writing || section === "operations" ? "visitation:manage" : "visitation:read",
             );
@@ -2764,11 +3054,11 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(actorChurchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(
               writing || importing || section === "people" || section === "operations"
                 ? "programs:manage"
@@ -2968,11 +3258,11 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(actorChurchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(managing ? "schedule:manage" : "schedule:read");
             if (importing || exporting) auth.require(importing ? "data:import" : "data:export");
             grant = {
@@ -3112,20 +3402,20 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(ctx.account.churchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(capability);
             grant = {
               actorKind: "church_user",
               actorId,
               churchId,
               canWrite: true,
-              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
-                ctx.account.role,
-              ),
+              canReadAttendance:
+                (!packageAccess || hasFeature(packageAccess, "attendance")) &&
+                ["pastor", "secretary", "ministry_lead"].includes(ctx.account.role),
               canManageRites: ctx.account.role === "pastor" || ctx.account.role === "secretary",
               policyContext: `${policyVersion}:${ctx.account.version}`,
               fence: (tx) => auth.fence(tx),
@@ -3142,7 +3432,20 @@ export function createApp(
               );
             else if (section === "operations") {
               requireCondition(!url.search, 400, "INVALID_REQUEST");
-              response = json(await rites.operation(grant, parts[7 + offset] as string));
+              response = json(
+                await rites.operation(
+                  grant,
+                  parts[7 + offset] as string,
+                  isOwner
+                    ? undefined
+                    : async (tx, kind) => {
+                        const current = await assignments.resolve(churchId, tx);
+                        const feature = riteFeature(kind);
+                        requireCondition(feature, 403, "FEATURE_NOT_INCLUDED");
+                        requireFeatures(current, [feature]);
+                      },
+                ),
+              );
             } else if (history)
               response = json(await rites.historyPage(grant, recordId as string, url.searchParams));
             else if (recordId) {
@@ -3161,6 +3464,13 @@ export function createApp(
             );
             const body = await readJson(req, 131072),
               match = req.headers.get("if-match");
+            if (!isOwner)
+              requireInputFeature(
+                riteFeature(
+                  (body as { record?: { payload?: { kind?: unknown } } } | null)?.record?.payload
+                    ?.kind,
+                ),
+              );
             if (preview) response = json(await rites.preview(grant, recordId ?? null, body, match));
             else {
               const r = await rites.save(
@@ -3233,20 +3543,20 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(ctx.account.churchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(capability);
             grant = {
               actorKind: "church_user",
               actorId,
               churchId,
               canWrite: true,
-              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
-                ctx.account.role,
-              ),
+              canReadAttendance:
+                (!packageAccess || hasFeature(packageAccess, "attendance")) &&
+                ["pastor", "secretary", "ministry_lead"].includes(ctx.account.role),
               canManageClasses: ctx.account.role === "pastor" || ctx.account.role === "secretary",
               canInterview: ctx.account.role === "pastor",
               policyContext: `${policyVersion}:${ctx.account.version}`,
@@ -3369,20 +3679,20 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(ctx.account.churchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(writing ? "cards:manage" : "cards:read");
             grant = {
               actorKind: "church_user",
               actorId,
               churchId,
               canWrite: true,
-              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
-                ctx.account.role,
-              ),
+              canReadAttendance:
+                (!packageAccess || hasFeature(packageAccess, "attendance")) &&
+                ["pastor", "secretary", "ministry_lead"].includes(ctx.account.role),
               canManageCards: ctx.account.role === "pastor" || ctx.account.role === "secretary",
               policyContext: `${policyVersion}:${ctx.account.version}`,
               fence: (tx) => auth.fence(tx),
@@ -3524,20 +3834,20 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(ctx.account.churchId), 404, "NOT_FOUND");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(capability);
             grant = {
               actorKind: "church_user",
               actorId,
               churchId,
               canWrite: true,
-              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
-                ctx.account.role,
-              ),
+              canReadAttendance:
+                (!packageAccess || hasFeature(packageAccess, "attendance")) &&
+                ["pastor", "secretary", "ministry_lead"].includes(ctx.account.role),
               canManageAttendance:
                 ctx.account.role === "pastor" || ctx.account.role === "secretary",
               canReadClasses: ctx.account.role === "pastor" || ctx.account.role === "secretary",
@@ -3679,11 +3989,11 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(ctx.account.churchId), 403, "FORBIDDEN");
-            const auth = churchIdentity.grant(ctx);
+            const auth = businessGrant(ctx);
             auth.require(
               matrix
                 ? "policy:read"
@@ -3700,9 +4010,9 @@ export function createApp(
               actorId,
               churchId,
               canWrite: ctx.account.role === "pastor",
-              canReadAttendance: ["pastor", "secretary", "ministry_lead"].includes(
-                ctx.account.role,
-              ),
+              canReadAttendance:
+                (!packageAccess || hasFeature(packageAccess, "attendance")) &&
+                ["pastor", "secretary", "ministry_lead"].includes(ctx.account.role),
               canManageMemberships:
                 ctx.account.role === "pastor" || ctx.account.role === "secretary",
               ...(ctx.account.scope.kind === "assigned_units"
@@ -3719,14 +4029,20 @@ export function createApp(
             requireCondition(!url.search, 400, "INVALID_REQUEST");
             let result = policyMatrix();
             if (!isOwner) {
-              const ctx = await churchIdentity.authorize(churchToken, false, false);
-              if (ctx.account.role === "pastor" || ctx.account.role === "treasurer")
+              const ctx = await authorizeBusiness();
+              if (
+                (!packageAccess || hasFeature(packageAccess, "funds")) &&
+                (ctx.account.role === "pastor" || ctx.account.role === "treasurer")
+              )
                 result = await finance.matrix(
                   { ...grant, financeRole: ctx.account.role, actorName: ctx.account.displayName },
                   result,
                 );
-              if (ctx.account.role !== "member")
-                result = await expenses.matrix(expenseGrant(ctx), result);
+              if (
+                ctx.account.role !== "member" &&
+                (!packageAccess || hasFeature(packageAccess, "expenses"))
+              )
+                result = await expenses.matrix(expenseGrant(ctx, businessGrant(ctx)), result);
             }
             response = json(result);
           } else if (req.method === "GET") {
@@ -3840,11 +4156,11 @@ export function createApp(
               },
             };
           } else {
-            const ctx = await churchIdentity.authorize(churchToken, false, false);
+            const ctx = await authorizeBusiness();
             actorId = ctx.account._id;
             actorChurchId = ctx.account.churchId;
             requireCondition(churchId.equals(ctx.account.churchId), 403, "FORBIDDEN");
-            const userGrant = churchIdentity.grant(ctx);
+            const userGrant = businessGrant(ctx);
             userGrant.require(
               section === "operations"
                 ? "members:manage"
@@ -3925,13 +4241,13 @@ export function createApp(
           );
           requestRealm = "church";
           const churchId = objectId(parts[4] as string);
-          const ctx = await churchIdentity.authorize(churchToken, false, false);
+          targetChurchId = churchId;
+          const ctx = await authorizeBusiness();
           actorId = ctx.account._id;
           actorChurchId = ctx.account.churchId;
-          targetChurchId = churchId;
           requireCondition(churchId.equals(ctx.account.churchId), 404, "NOT_FOUND");
           const grant = {
-            ...churchIdentity.grant(ctx),
+            ...businessGrant(ctx),
             subjectMemberId: ctx.account.subjectMemberId,
             subjectMemberVersion: ctx.account.subjectMemberVersion,
           };
@@ -4130,21 +4446,43 @@ export function createApp(
           actorChurchId = ctx.account.churchId;
           const id = objectId(path.split("/")[4] as string).toHexString();
           const context = churchIdentity.context(ctx, id);
-          if (ctx.account.role !== "member") {
-            const expense = await expenses.context(expenseGrant(ctx));
-            response = json({
-              ...context,
-              capabilities: [...context.capabilities, ...expense.capabilities],
-              expense,
-              availability: {
-                ...context.availability,
-                expense:
-                  expense.canReadAll || expense.canReadOwn || expense.canDecide
-                    ? "available"
-                    : "not_available",
-              },
-            });
-          } else response = json(context);
+          const entitlements = await assignments.resolve(ctx.account.churchId);
+          const expense =
+            ctx.account.role !== "member" && hasFeature(entitlements, "expenses")
+              ? await expenses.context(expenseGrant(ctx))
+              : undefined;
+          const capabilities = availableCapabilities(entitlements, [
+            ...context.capabilities,
+            ...(expense?.capabilities ?? []),
+          ]);
+          const featureCatalogue = entitlements.plan
+            ? await entitlementCatalog.list()
+            : { items: [], version: 1 };
+          headers.set("Cache-Control", "no-store");
+          response = json({
+            ...context,
+            capabilities,
+            entitlement: entitlementView(
+              entitlements,
+              featureCatalogue,
+              ctx.account.role,
+              capabilities,
+              context.subjectLinked,
+            ),
+            expense,
+            availability: {
+              ...context.availability,
+              attendance: capabilities.includes("attendance:read") ? "available" : "not_available",
+              organization: capabilities.includes("organization:roster")
+                ? "available"
+                : "not_available",
+              families: capabilities.includes("families:read") ? "available" : "not_available",
+              members: capabilities.includes("members:read") ? "available" : "not_available",
+              ...(ctx.account.role !== "member"
+                ? { expense: capabilities.includes("expense:read") ? "available" : "not_available" }
+                : {}),
+            },
+          });
         } else if (path.startsWith("/api/v1/auth/")) {
           requestRealm = "church";
           const endpoint = path.slice("/api/v1/auth/".length);
@@ -4244,8 +4582,24 @@ export function createApp(
             if (churchId) {
               const detail = await tenancy.get(grant, churchId);
               headers.set("ETag", `"${detail.version}"`);
-              response = json(detail);
-            } else response = json(await tenancy.list(grant, url.searchParams));
+              const statuses = await assignments.statuses([objectId(detail.id)]);
+              response = json({ ...detail, entitlement: statuses.get(detail.id) });
+            } else {
+              const params = new URLSearchParams(url.searchParams);
+              requireCondition(params.getAll("package").length <= 1, 400, "INVALID_REQUEST");
+              const restriction = await assignments.listFilter(params.get("package"));
+              params.delete("package");
+              const page = await tenancy.list(grant, params, restriction);
+              const { packages } = await entitlementPackages.list();
+              const statuses = await assignments.statuses(page.items.map(({ id }) => objectId(id)));
+              response = json({
+                ...page,
+                packageOptions: packages
+                  .filter((plan) => plan.state === "ready")
+                  .map(({ id, name }) => ({ id, name })),
+                items: page.items.map((item) => ({ ...item, entitlement: statuses.get(item.id) })),
+              });
+            }
           } else {
             const key = req.headers.get("idempotency-key"),
               match = req.headers.get("if-match");
@@ -4349,6 +4703,7 @@ export function createApp(
               "/owner/login",
               "/owner/change-password",
               "/owner/support",
+              entitlementPath,
             ].includes(path) ||
               /^\/owner\/churches\/[a-f0-9]{24}(?:\/(?:accounts|manage|config|members|families|bans|roles|overview|attendance|rites|forms|worship|care|workbook))?$/i.test(
                 path,

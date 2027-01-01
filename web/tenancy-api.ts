@@ -17,9 +17,11 @@ export const churches = (
   cursor?: string,
   signal?: AbortSignal,
   limit = 25,
+  packageFilter = "",
 ) => {
   const params = new URLSearchParams({ q, limit: String(limit) });
   if (status) params.set("status", status);
+  if (packageFilter) params.set("package", packageFilter);
   if (cursor) params.set("cursor", cursor);
   return ownerRequest<ChurchPage>(`owner/churches?${params}`, { signal });
 };

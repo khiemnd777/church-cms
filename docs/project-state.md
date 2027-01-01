@@ -1,5 +1,13 @@
 # Hiện trạng Church CMS
 
+## Entitlement
+
+**Gói A đã được Khiêm nghiệm thu local với dữ liệu tổng hợp.** Owner mở **Entitlement → Danh mục tính năng**, xem 37 mục, tìm, lọc rồi lưu tên qua API và MongoDB. 60 bài tích hợp Owner, Tài khoản và Nhật ký đạt. Firefox đạt 23 kiểm tra trên bản thường và 23 trên bản Excel-like. [Hợp đồng, ảnh và bằng chứng](tasks/CHURCH-ENTITLEMENT.md).
+
+**Gói B đã được Khiêm nghiệm thu local.** Owner mở **Entitlement → Gói tính năng** để thêm gói, sửa giá và lưu ma trận Canvas 2D/HTML. 61 bài tích hợp và 52 kiểm tra Firefox trên mỗi bản thường và Excel-like đạt. [Kiểm chứng gói B](tasks/CHURCH-ENTITLEMENT.md#kiểm-chứng-gói-b).
+
+**Gói C đã được Khiêm nghiệm thu local với dữ liệu tổng hợp.** Owner gán hoặc bỏ gói và xem theo vai trò. Bảng tính, Cổng tín hữu và API áp dụng quyền vai trò cùng cấu hình gói. Firefox đạt 65 phép kiểm trên mỗi bản thường và Excel-like. [Biên bản nghiệm thu](engineering/skill-usage/records/CHURCH-ENTITLEMENT/human-review-c-1.json) · [Hợp đồng và kiểm chứng gói C](tasks/CHURCH-ENTITLEMENT.md#gói-c--gán-gói-và-kiểm-quyền).
+
 ## Ảnh đại diện Thuộc viên và Thân hữu
 
 **Tải ảnh qua `bun start`** đã kiểm chứng Firefox với PNG **5 MiB** ở Thuộc viên và JPEG **5 MiB** ở Thân hữu. Cả hai lưu thành công và mở lại đúng mức zoom trên `Bun 1.3.1`. Ảnh quá giới hạn bị từ chối. JSON và tuyến khác giữ mức **16 KiB** tại điểm khởi động. Chưa deploy. [Kiểm thử Firefox](../output/member-avatar-start/browser-results.json) · [PR #15](https://github.com/khiemnd777/church-cms/pull/15).

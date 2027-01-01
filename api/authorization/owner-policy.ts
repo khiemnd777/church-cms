@@ -1,6 +1,14 @@
+import {
+  entitlementAssignmentCapability,
+  entitlementPackagesCapability,
+  featureCatalogCapability,
+} from "../entitlements/contracts";
 import { AppError } from "../errors";
 import type { Session } from "../identity/models";
 export const ownerCapabilities = [
+  featureCatalogCapability,
+  entitlementPackagesCapability,
+  entitlementAssignmentCapability,
   "churches:manage",
   "accounts:manage",
   "audit:read",

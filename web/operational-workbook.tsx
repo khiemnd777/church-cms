@@ -1,4 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import type { ChurchEntitlementView } from "../api/entitlements/contracts";
+import { workbookFeatures } from "../api/entitlements/feature-bindings";
 import {
   careTables,
   isRef,
@@ -15,6 +17,7 @@ import {
 } from "../api/workbook/columns";
 import type { WorkbookWindowArea } from "../api/workbook/window-contract";
 import { ApiError } from "./api";
+import { canUseFeature } from "./entitlement-access";
 import {
   authErrorCodes,
   type TenantIntent,
@@ -105,6 +108,7 @@ export function OperationalWorkbook({
   churchId,
   base,
   capabilities,
+  entitlement,
   principalKey,
   filter,
   setFilter,
@@ -129,6 +133,7 @@ export function OperationalWorkbook({
   churchId: string;
   base: string;
   capabilities: string[];
+  entitlement?: ChurchEntitlementView;
   principalKey: string;
   filter: Filter | null;
   setFilter: (filter: Filter | null) => void;
@@ -730,7 +735,11 @@ export function OperationalWorkbook({
           <Tabs
             id="workbook-care"
             items={careTables
-              .filter((item) => capabilities.includes(`${workbookPermission(item)}:read`))
+              .filter(
+                (item) =>
+                  capabilities.includes(`${workbookPermission(item)}:read`) &&
+                  canUseFeature(entitlement, workbookFeatures[item]),
+              )
               .map((item) => ({
                 id: item,
                 label: workbookLabels[item],

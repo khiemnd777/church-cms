@@ -5,6 +5,7 @@ import { ledgerLabels } from "../api/finance/workbook-query";
 import type { SheetColumn } from "../api/workbook/columns";
 import { ApiError, churchRequest } from "./api";
 import type { SettingsContext } from "./church-settings";
+import { canUseFeature } from "./entitlement-access";
 import { ExpensesView } from "./expenses";
 import { type ExpenseContext, type ExpensePage, expenseStates } from "./expenses-api";
 import { FinanceConfiguration } from "./finance";
@@ -78,15 +79,15 @@ const permissions = {
   funds: "finance:funds:read",
   receipts: "finance:receipts:read",
   payments: "finance:payments:read",
-  ledger: "finance:receipts:read",
-  periods: "finance:summary:read",
+  ledger: "finance:summary:read",
+  periods: "finance:periods:read",
 } as const;
 
 function sheets(context: AccountContext): FinanceSheet[] {
   return (Object.keys(labels) as FinanceSheet[]).filter((id) =>
     id === "expense-proposals"
       ? context.expense?.canReadAll || context.expense?.canReadOwn || context.expense?.canDecide
-      : context.capabilities.includes(permissions[id]),
+      : canUseFeature(context.entitlement, id) && context.capabilities.includes(permissions[id]),
   );
 }
 export function canReadFinance(context: AccountContext) {

@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-ENTITLEMENT/git-delivery/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-ENTITLEMENT",
+  "scope_id": "git-delivery",
+  "recorded_at": "2027-01-01T08:37:41.668Z",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "size": "bounded_git_delivery",
+    "complexity": "one_pr_for_accepted_roadmap",
+    "ui": false,
+    "delivery_type": "one_time"
+  },
+  "authority": {
+    "source": "Khiêm nghiệm thu toàn bộ A–C và yêu cầu commit, push, tạo PR.",
+    "scope": "Chuẩn bị mã nguồn đã nghiệm thu để bàn giao qua một PR từ feat/church-entitlement vào main.",
+    "limits": "Quyền hiện tại bao gồm commit, push nhánh và mở PR. Merge và phát hành cần quyền riêng."
+  },
+  "skills": [
+    {
+      "skill_id": "git-workflow",
+      "contribution_summary": "Xác minh nhánh đích và phạm vi diff, chọn nhánh tính năng, chuẩn bị commit, push và PR.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "host_skill",
+        "path": "git-workflow/SKILL.md",
+        "version": null,
+        "sha256": "fae3c6e8c1994066b751a2405c0278e979e0589048d4ced3ae43b324fe9c4f87",
+        "fingerprint_basis": "SHA-256 của SKILL.md đã đọc trong phiên."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_GIT_PREPARATION",
+    "human_acceptance": "ACCEPTED",
+    "limitations": [
+      "Bản ghi chốt khâu chuẩn bị Git. Trạng thái PR và CI được xác nhận trên GitHub sau khi push."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-ENTITLEMENT.md",
+    "docs/project-state.md#entitlement",
+    "output/entitlement-pr-build.log",
+    "output/entitlement-pr-lint.log"
+  ]
+}

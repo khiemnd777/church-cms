@@ -312,8 +312,8 @@ export class Operations {
         namespace === "certificates"
       ) {
         requireCondition(authorizeResource, 403, "FORBIDDEN");
-        await authorizeResource(tx, op);
       }
+      await authorizeResource?.(tx, op);
       return {
         operationId: op._id.toHexString(),
         status: op.status,

@@ -36,6 +36,15 @@ export class Rites {
   ) {
     this.query = new TenantQueries(key, now, "rites");
   }
+  async entitlementKind(churchId: ObjectId, id: string, session?: ClientSession) {
+    const row = await this.rows.findOne(
+      { churchId, _id: objectId(id) },
+      { session, projection: { kind: 1 } },
+    );
+    requireCondition(row, 404, "NOT_FOUND");
+    return row.kind;
+  }
+
   private get rows() {
     return this.db.db.collection<RiteRecord>("rite_records");
   }
@@ -531,12 +540,17 @@ export class Rites {
       };
     });
   }
-  async operation(g: RiteGrant, id: string) {
+  async operation(
+    g: RiteGrant,
+    id: string,
+    checkKind?: (session: ClientSession, kind: RiteRecord["kind"]) => Promise<void>,
+  ) {
     this.staff(g, true);
     return this.ops.getTenant(g, id, "rites", async (tx, op) => {
       const ref = op.resourceRefs.find((r) => r.type === "rite");
       requireCondition(ref, 404, "NOT_FOUND");
-      await this.raw(g, ref.id, tx);
+      const record = await this.raw(g, ref.id, tx);
+      await checkKind?.(tx, record.kind);
     });
   }
 }

@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { profileFeature, workbookFeatures } from "../api/entitlements/feature-bindings";
 import {
   avatarSourceLimit,
   avatarZoom,
@@ -20,8 +21,10 @@ import type { WorkbookWindowArea } from "../api/workbook/window-contract";
 import { type AccountFilter, AccountWorkbook, accountWorkbookDefault } from "./account-workbook";
 import type { ResumeReset } from "./accounts-api";
 import { ApiError, requestWorkbookStream } from "./api";
+import { ChurchEntitlementSummary } from "./church-entitlement";
 import type { SettingsContext } from "./church-settings";
 import { DataExchangePanel } from "./data-exchange";
+import { canUseFeature } from "./entitlement-access";
 import type { ExpenseContext } from "./expenses-api";
 import { canReadFinance, FinanceWorkbook } from "./finance-workbook";
 import type { FamilyPage, MemberMutation, MemberPage } from "./members-api";
@@ -100,6 +103,20 @@ const linkedSheets = ["schedule", "programs", "prayers", "finance"] as const;
 interface Context extends SettingsContext {
   expense?: ExpenseContext;
 }
+function canReadProfile(context: Context, sheet: ProfileSheet) {
+  return (
+    context.capabilities.includes("members:read") &&
+    canUseFeature(context.entitlement, profileFeature(sheet) ?? "")
+  );
+}
+
+function canReadTable(context: Context, table: WorkbookTable) {
+  return (
+    context.capabilities.includes(`${workbookPermission(table)}:read`) &&
+    canUseFeature(context.entitlement, workbookFeatures[table])
+  );
+}
+
 function canReadLinked(context: Context, sheet: LinkedSheet) {
   return sheet === "finance"
     ? canReadFinance(context)
@@ -236,6 +253,11 @@ export function ProfileWorkbook({
     path = `${base}/members`;
   const publish = useActionFeedback();
   const [ctx, setCtx] = useState<Context | null>(null);
+  const [showEntitlement, setShowEntitlement] = useState(initialSheet === "entitlement");
+  const [contextRefresh, setContextRefresh] = useState(0);
+  const role = ctx?.principal.role;
+  const managedEntitlement =
+    ctx?.entitlement && ctx.entitlement.mode !== "legacy" ? ctx.entitlement : undefined;
   const [contextError, setContextError] = useState("");
   const [page, setPage] = useState<MemberPage | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -292,7 +314,7 @@ export function ProfileWorkbook({
   const [lookup, setLookup] = useState("");
   const [results, setResults] = useState<null | {
     term: string;
-    pages?: Record<ProfileSheet, MemberPage>;
+    pages?: Partial<Record<ProfileSheet, MemberPage>>;
     operational: Partial<Record<WorkbookTable, SheetPage>>;
     accounts?: AccountSheetPage;
     schedule?: SchedulePage;
@@ -333,8 +355,8 @@ export function ProfileWorkbook({
   const selection = useRef<WorkbookCellPosition>(undefined);
   const mobile = useWorkbookMobile();
   const rememberEditorFocus = useWorkbookEditorFocus(editorRoot, mobile, !!draft, inlineField);
-  const canRead = !!ctx?.capabilities.includes("members:read"),
-    canWrite = !!ctx?.capabilities.includes("members:manage"),
+  const canRead = !!ctx && canReadProfile(ctx, sheet),
+    canWrite = canRead && !!ctx?.capabilities.includes("members:manage"),
     principalKey = ctx
       ? `${ctx.principal.principalKind}:${ctx.principal.employeeId ?? ctx.principal.accountId}`
       : "";
@@ -513,8 +535,12 @@ export function ProfileWorkbook({
   const locked =
     !!pending || mutation.busy || avatarUploading || cellIssues.restoring || confirmation.waiting;
   const navigationLocked = locked || !!draft || !!avatarEdit || sorting.pending;
-  const canImport = !!ctx?.capabilities.includes("data:import");
-  const canExport = !!ctx?.capabilities.includes("data:export");
+  const fullProfileExchange =
+    !managedEntitlement ||
+    (canUseFeature(managedEntitlement, "believers") &&
+      canUseFeature(managedEntitlement, "visitors"));
+  const canImport = fullProfileExchange && !!ctx?.capabilities.includes("data:import");
+  const canExport = fullProfileExchange && !!ctx?.capabilities.includes("data:export");
   const columnIds = order[sheet];
   const profileColumns = useMemo(() => columnIds.filter((id) => id !== "avatar"), [columnIds]);
   const visibleColumns = useMemo(
@@ -541,6 +567,13 @@ export function ProfileWorkbook({
   }
 
   useEffect(() => {
+    if (realm !== "church") return;
+    const refreshContext = () => setContextRefresh((value) => value + 1);
+    window.addEventListener("focus", refreshContext);
+    return () => window.removeEventListener("focus", refreshContext);
+  }, [realm]);
+
+  useEffect(() => {
     const abort = new AbortController();
     setContextError("");
     void tenantRequest<Context>(realm, `${base}/context`, { signal: abort.signal })
@@ -553,10 +586,11 @@ export function ProfileWorkbook({
       .then((r) => {
         if (abort.signal.aborted) return;
         setCtx(r.data);
-        const hasMembers = r.data.capabilities.includes("members:read");
-        const first = workbookTables.find((table) =>
-          r.data.capabilities.includes(`${workbookPermission(table)}:read`),
-        );
+        const firstProfile = sheetTypes.find((type) => canReadProfile(r.data, type));
+        const hasMembers = !!firstProfile;
+        if (firstProfile)
+          setSheet((selected) => (canReadProfile(r.data, selected) ? selected : firstProfile));
+        const first = workbookTables.find((table) => canReadTable(r.data, table));
         const hasAccounts = realm === "owner" && r.data.capabilities.includes("accounts:manage");
         const firstLinkedSheet = linkedSheets.find((item) => canReadLinked(r.data, item));
         setLinkedSheet((selected) =>
@@ -567,24 +601,27 @@ export function ProfileWorkbook({
               : null,
         );
         setOperational((selected) =>
-          selected && r.data.capabilities.includes(`${workbookPermission(selected)}:read`)
+          selected && canReadTable(r.data, selected)
             ? selected
             : hasMembers
               ? null
               : (first ?? null),
         );
         if (!hasMembers && !first && hasAccounts) setUsers(true);
-        if (!hasMembers && !first && !hasAccounts && !firstLinkedSheet)
-          setContextError("Bạn không có quyền xem các bảng Hội Thánh.");
+        if (!hasMembers && !first && !hasAccounts && !firstLinkedSheet) {
+          if (r.data.entitlement?.mode === "legacy" || !r.data.entitlement)
+            setContextError("Bạn không có quyền xem các bảng Hội Thánh.");
+          else setShowEntitlement(true);
+        }
       })
       .catch((error) => {
         if (!abort.signal.aborted) setContextError(readError(error));
       });
     return () => abort.abort();
-  }, [realm, base, accountPath]);
+  }, [realm, base, accountPath, contextRefresh]);
 
   useEffect(() => {
-    if (!canRead || !principalKey || operational || users) return;
+    if (!canRead || !principalKey || operational || users || showEntitlement) return;
     if (sorting.consume({ sort, direction })) return;
     const abort = new AbortController();
     paging.current?.abort();
@@ -603,7 +640,7 @@ export function ProfileWorkbook({
       abort.abort();
       paging.current?.abort();
     };
-  }, [canRead, principalKey, realm, path, query, refresh, operational, users]);
+  }, [canRead, principalKey, realm, path, query, refresh, operational, users, showEntitlement]);
 
   const prayerSheetOpen = linkedSheet === "prayers";
   const financeSheetOpen = linkedSheet === "finance";
@@ -614,10 +651,13 @@ export function ProfileWorkbook({
     const abort = new AbortController();
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({ q: searchTerm, limit: "8" });
-      const profiles = canRead
-        ? Promise.all(
-            sheetTypes.map(
-              async (type) =>
+      const profiles = Promise.all(
+        sheetTypes
+          .filter((type) => canReadProfile(ctx, type))
+          .map(
+            async (type) =>
+              [
+                type,
                 (
                   await tenantRequest<MemberPage>(
                     realm,
@@ -625,12 +665,12 @@ export function ProfileWorkbook({
                     { signal: abort.signal },
                   )
                 ).data,
-            ),
-          )
-        : Promise.resolve([]);
+              ] as const,
+          ),
+      );
       const sheets = Promise.all(
         workbookTables
-          .filter((table) => ctx.capabilities.includes(`${workbookPermission(table)}:read`))
+          .filter((table) => canReadTable(ctx, table))
           .map(
             async (table) =>
               [
@@ -666,11 +706,11 @@ export function ProfileWorkbook({
           }).then((r) => r.data)
         : Promise.resolve(undefined);
       void Promise.all([profiles, sheets, accounts, schedule, programs, prayers])
-        .then(([[believer, visitor], pages, accounts, schedule, programs, prayers]) => {
+        .then(([profiles, pages, accounts, schedule, programs, prayers]) => {
           if (!abort.signal.aborted)
             setResults({
               term: searchTerm,
-              pages: believer && visitor ? { believer, visitor } : undefined,
+              pages: Object.fromEntries(profiles),
               operational: Object.fromEntries(pages),
               accounts,
               schedule,
@@ -1304,32 +1344,33 @@ export function ProfileWorkbook({
   );
 
   const activeTab =
-    linkedSheet ??
-    (users && canReadAccounts
-      ? "users"
-      : operational
-        ? careTables.includes(operational)
-          ? "care"
+    showEntitlement && managedEntitlement
+      ? "entitlement"
+      : (linkedSheet ??
+        (users && canReadAccounts
+          ? "users"
           : operational
-        : sheet);
+            ? careTables.includes(operational)
+              ? "care"
+              : operational
+            : sheet));
   const capabilities = ctx?.capabilities ?? [];
-  const firstCare = careTables.find((type) =>
-    capabilities.includes(`${workbookPermission(type)}:read`),
-  );
+  const firstCare = careTables.find((type) => ctx && canReadTable(ctx, type));
   const workspaceHeader = workspace && ((locked: boolean) => workspace(ctx?.church.name, locked));
   const tabItems = [
     ...sheetTypes
-      .filter(() => canRead || !ctx)
+      .filter((type) => !ctx || canReadProfile(ctx, type))
       .map((type) => ({ id: type, label: profileSheetTabs[type] })),
     ...(firstCare ? [{ id: "care", label: "Chăm sóc" }] : []),
     ...(["rites", "marriage", "funeral"] as const)
-      .filter((table) => capabilities.includes(`${workbookPermission(table)}:read`))
+      .filter((table) => ctx && canReadTable(ctx, table))
       .map((table) => ({ id: table, label: workbookLabels[table] })),
     ...(canReadAccounts ? [{ id: "users", label: "Users" }] : []),
     ...(capabilities.includes("families:read") ? [{ id: "families", label: "Gia đình" }] : []),
     ...linkedSheets
       .filter((item) => ctx && canReadLinked(ctx, item))
       .map((item) => ({ id: item, label: linkedLabels[item] })),
+    ...(managedEntitlement ? [{ id: "entitlement", label: "Gói tính năng" }] : []),
   ];
   function chooseUsers(filter: AccountFilter | null = null) {
     setUsers(true);
@@ -1379,6 +1420,8 @@ export function ProfileWorkbook({
         items={tabItems.map((item) => ({ ...item, disabled }))}
         value={activeTab}
         onChange={(id) => {
+          setShowEntitlement(id === "entitlement");
+          if (id === "entitlement") return;
           if (id === "believer" || id === "visitor") chooseSheet(id);
           else if (id === "users") chooseUsers();
           else if (id === "schedule" || id === "programs" || id === "prayers" || id === "finance")
@@ -1548,6 +1591,22 @@ export function ProfileWorkbook({
           !hits.prayers?.items.length && <EmptyState message="Không tìm thấy kết quả." />}
       </div>
     ));
+  if (showEntitlement && managedEntitlement && role) {
+    return (
+      <main className="excel-like-entry profile-workbook">
+        {workspaceHeader?.(locked)}
+        <Stack
+          className="profile-workbook-body"
+          role="tabpanel"
+          id={`${tabsId}-panel-entitlement`}
+          aria-labelledby={`${tabsId}-tab-entitlement`}
+        >
+          <ChurchEntitlementSummary entitlement={managedEntitlement} role={role} />
+        </Stack>
+        {footer(navigationLocked)}
+      </main>
+    );
+  }
   if (linkedSheet && ctx && canReadLinked(ctx, linkedSheet)) {
     const label = linkedLabels[linkedSheet];
     const render = (
@@ -1664,7 +1723,7 @@ export function ProfileWorkbook({
         tabsId={tabsId}
       />
     );
-  if (operational && ctx)
+  if (operational && ctx && canReadTable(ctx, operational))
     return (
       <OperationalWorkbook
         workspace={workspaceHeader}
@@ -1674,6 +1733,7 @@ export function ProfileWorkbook({
         churchId={churchId}
         base={base}
         capabilities={ctx.capabilities}
+        entitlement={ctx.entitlement}
         principalKey={principalKey}
         filter={operationFilter}
         setFilter={setOperationFilter}
