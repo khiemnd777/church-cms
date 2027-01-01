@@ -16,6 +16,11 @@ Honor human stops and their resumption boundary. For running workers, distinguis
 
 Preserve domain rules, stack, contracts, existing data and others' work. Complete the requested change through its actual callers. Keep authorization, resource/tenant ownership, validation, transactions and concurrency checks appropriate to the affected risk. Never weaken assertions, hide failures, manufacture PASS or turn examples into business rules.
 
+### Dòng trống và tên biến cục bộ
+
+- Chừa một dòng trống giữa các khối xử lý có mục đích khác nhau. Ví dụ, tách bước kiểm tra dữ liệu đầu vào và bước lưu dữ liệu bằng một dòng trống.
+- Đặt tên biến cục bộ mô tả giá trị hoặc vai trò của biến trong đoạn mã. Ví dụ, `selectedPackage` chỉ gói đã được chọn.
+
 ### Rà phạm vi và chọn chỗ dùng chung trước khi sửa
 
 1. **Tìm theo hành vi trên toàn codebase.** Lần từ ca báo lỗi đến nơi sở hữu logic. Tìm điểm gọi trực tiếp, gián tiếp và các luồng thực hiện cùng việc bằng mã khác. Đối chiếu đầu vào, đầu ra, trạng thái, dữ liệu, quyền và tác dụng phụ để xác định luồng nào có cùng hợp đồng.
