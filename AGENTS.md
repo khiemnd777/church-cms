@@ -41,6 +41,10 @@ Git publication, deployment, production/real-data operations, paid,
 destructive and external actions retain their explicit permission
 boundaries. Honor human stops and preserve others' work.
 
+## Chuẩn viết mã
+
+Khi viết hoặc sửa mã, áp dụng [quy tắc về dòng trống và tên biến cục bộ](docs/team-policy.md#dòng-trống-và-tên-biến-cục-bộ).
+
 ## Rà phạm vi trước khi sửa lỗi
 
 Trước khi đề xuất hoặc viết bản sửa, rà toàn codebase theo hành vi và thành phần bị tác động. Tìm điểm gọi trực tiếp, gián tiếp và luồng tương tự được viết riêng. Dùng kết quả để giải thích trong kế hoạch nơi sở hữu giải pháp, các điểm áp dụng và lý do của từng ngoại lệ hoặc phần hoãn.
