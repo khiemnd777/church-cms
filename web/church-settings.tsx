@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import type { ChurchEntitlementView } from "../api/entitlements/contracts";
 import type { ChurchRef } from "./access-context";
+import type { Role } from "./accounts-api";
 import { ApiError } from "./api";
 import { FinanceConfiguration } from "./finance";
 import { OrganizationManagement } from "./organization-management";
@@ -14,11 +16,13 @@ export interface SettingsContext {
   church: ChurchRef;
   capabilities: string[];
   policyVersion: number;
+  entitlement?: ChurchEntitlementView;
   principal: {
     principalKind: "owner" | "church_user";
     accountId?: string;
     employeeId?: string;
     version?: number;
+    role?: Role;
   };
 }
 export function ChurchSettingsView(props: {

@@ -5,6 +5,18 @@ import { careIndexes, careSchemas } from "../care/schema";
 import { certificateIndexes, certificateSchemas } from "../certificates/schema";
 import type { Config } from "../config";
 import { exchangeIndexes, exchangeSchemas } from "../data-exchange/schema";
+import {
+  churchEntitlementCollection,
+  churchEntitlementHistoryCollection,
+  churchEntitlementHistorySchema,
+  churchEntitlementSchema,
+  entitlementCatalogSchema,
+  entitlementPackageHistorySchema,
+  entitlementPackageMatrixSchema,
+  featureCatalogCollection,
+  packageHistoryCollection,
+  packageMatrixCollection,
+} from "../entitlements/schema";
 import { AppError } from "../errors";
 import { familyHistorySchema, familyIndexes, familySchema } from "../families/schema";
 import { expenseIndexes, expenseSchemas } from "../finance/expenses-schema";
@@ -164,6 +176,11 @@ const common = {
   updatedAt: date,
 };
 const definitions = {
+  [churchEntitlementCollection]: churchEntitlementSchema,
+  [churchEntitlementHistoryCollection]: churchEntitlementHistorySchema,
+  [featureCatalogCollection]: entitlementCatalogSchema,
+  [packageMatrixCollection]: entitlementPackageMatrixSchema,
+  [packageHistoryCollection]: entitlementPackageHistorySchema,
   ...financeSchemas,
   ...expenseSchemas,
   ...paymentSchemas,
@@ -526,6 +543,13 @@ const indexes: Record<
     partialFilterExpression?: Record<string, unknown>;
   }[]
 > = {
+  [churchEntitlementCollection]: [],
+  [churchEntitlementHistoryCollection]: [
+    { key: { churchId: 1, version: -1 }, unique: true, name: "church_entitlement_history_version" },
+  ],
+  [featureCatalogCollection]: [],
+  [packageMatrixCollection]: [],
+  [packageHistoryCollection]: [],
   ...financeIndexes,
   ...expenseIndexes,
   ...paymentIndexes,

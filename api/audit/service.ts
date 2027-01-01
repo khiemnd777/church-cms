@@ -108,8 +108,15 @@ export class Audit {
     session?: ClientSession,
     outcome: "success" | "denied" | "failure" = "success",
     targetId?: ObjectId,
-    details?: { changedFields: string[]; safeSummary: string },
+    details?: {
+      changedFields: string[];
+      safeSummary: string;
+      targetType?: string;
+      operationId?: ObjectId;
+    },
   ) {
+    const subjectId = targetId ?? (details?.targetType ? undefined : actorId);
+
     await this.db.audits.insertOne(
       {
         _id: new ObjectId(),
@@ -119,8 +126,9 @@ export class Audit {
         actorChurchId: null,
         targetChurchId: null,
         eventType,
-        targetType: "owner",
-        ...((targetId ?? actorId) ? { targetId: targetId ?? actorId } : {}),
+        targetType: details?.targetType ?? "owner",
+        ...(subjectId ? { targetId: subjectId } : {}),
+        ...(details?.operationId ? { operationId: details.operationId } : {}),
         outcome,
         changedFields:
           details?.changedFields ??

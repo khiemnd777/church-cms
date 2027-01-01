@@ -1,4 +1,5 @@
 import type { ObjectId } from "mongodb";
+import type { ChurchPackageStatus } from "../entitlements/contracts";
 export interface Contact {
   name?: string;
   phone?: string;
@@ -43,8 +44,10 @@ export interface Counters {
 }
 export interface ChurchSummary extends ChurchDto {
   counters: Counters;
+  entitlement?: ChurchPackageStatus;
 }
 export interface ChurchPage {
+  packageOptions?: { id: string; name: string }[];
   items: ChurchSummary[];
   nextCursor: string | null;
 }

@@ -1,5 +1,17 @@
 # Kế hoạch Church CMS
 
+## Roadmap Entitlement
+
+Khiêm đã nghiệm thu local cả ba gói A–C theo prototype. [Phạm vi, hợp đồng và kiểm chứng](tasks/CHURCH-ENTITLEMENT.md).
+
+| Gói | Kết quả nghiệm thu | Điều kiện mở |
+|---|---|---|
+| A · Danh mục và đặt tên | Owner xem 37 tính năng đã ánh xạ, tìm, lọc và lưu tên hiển thị theo định danh ổn định | Đã nghiệm thu local |
+| B · Quản lý và cấu hình gói | Thêm gói, đổi giá, lưu lựa chọn tính năng và đối chiếu cách vẽ Canvas 2D với HTML | Đã nghiệm thu local |
+| C · Gán gói và kiểm quyền | Gán gói cho Hội Thánh, xem theo vai trò và thực thi quyền tính năng trên UI và API | Đã nghiệm thu local |
+
+Giá khởi tạo dự kiến cho B là Starter 795.000 đ, Go 1.150.000 đ và Pro 1.790.000 đ. Chọn tính năng Starter từ danh mục đã nghiệm thu. Go và Pro khởi tạo trống, đang phát triển. Trạng thái hiện hành ở [project-state](project-state.md#entitlement).
+
 **P7 đã chốt local/synthetic.** P7.1–P7.3 đã nghiệm thu. P7.4–P7.5 giữ hoãn. [Biên bản chốt P7](tasks/CHURCH-P7.md#chốt-p7).
 
 P7.4 OCR sổ Báp-têm được hoãn theo quyết định của Khiêm. 74-01 chờ khi có nhu cầu mở lại. P7.5 nhắc thăm viếng và chúc sinh nhật cũng được hoãn vì cần chuẩn bị ngân sách và hạ tầng gửi ngoài. Nhắc lại hai mục khi rà soát roadmap P7/P8. [Note P7.4](tasks/CHURCH-P7.4.md#quyết-định-hoãn-p74) · [Note P7.5](tasks/CHURCH-P7.md#p75--nhắc-ngoài-và-lời-chúc-sinh-nhật).

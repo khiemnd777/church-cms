@@ -117,8 +117,15 @@ export class Expenses {
   private base(g: ExpenseGrant) {
     requireCondition(g.actorKind === "church_user" && g.role !== "member", 403, "FORBIDDEN");
   }
-  private async permissions(g: ExpenseGrant, tx: ClientSession) {
-    this.base(g);
+  private async permissions(
+    g: Pick<ExpenseGrant, "churchId" | "role"> & Partial<Pick<ExpenseGrant, "actorKind">>,
+    tx: ClientSession,
+  ) {
+    requireCondition(
+      g.role !== "member" && (!g.actorKind || g.actorKind === "church_user"),
+      403,
+      "FORBIDDEN",
+    );
     const settings = await this.settings.findOne({ _id: g.churchId }, { session: tx });
     const legacyDecider = settings?.approverRole === g.role;
     const canSubmit =
@@ -140,7 +147,11 @@ export class Expenses {
       ? { role: rule.belowRole, band: "below" as const }
       : { role: rule.atOrAboveRole, band: "at_or_above" as const };
   }
-  private async canReview(p: ExpensePermissions, g: ExpenseGrant, tx: ClientSession) {
+  private async canReview(
+    p: ExpensePermissions,
+    g: Pick<ExpenseGrant, "churchId" | "role">,
+    tx: ClientSession,
+  ) {
     const rule = p.settings?.approvalThreshold;
     if (p.legacyDecider || rule?.belowRole === g.role || rule?.atOrAboveRole === g.role)
       return true;
@@ -176,6 +187,22 @@ export class Expenses {
     requireCondition(this.reviews(p, g, row), 403, "FORBIDDEN");
     requireCondition(!row.createdBy.equals(g.actorId), 403, "EXPENSE_SELF_DECISION");
   }
+  async roleCanRead(
+    churchId: ObjectId,
+    role: ExpenseGrant["role"],
+    fence: (session: ClientSession) => Promise<void>,
+  ) {
+    if (role === "member") return false;
+    return this.db.readSnapshot(churchId.toHexString(), async (session) => {
+      await fence(session);
+      const subject = { churchId, role };
+      const access = await this.permissions(subject, session);
+      return (
+        access.canReadAll || access.canReadOwn || (await this.canReview(access, subject, session))
+      );
+    });
+  }
+
   async context(g: ExpenseGrant) {
     this.base(g);
     return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {

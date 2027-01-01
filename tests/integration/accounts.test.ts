@@ -2,6 +2,21 @@ import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "
 import { type Document, type Filter, MongoError, ObjectId } from "mongodb";
 import { createApp } from "../../api/app";
 import { config } from "../../api/config";
+import { featureCatalog } from "../../api/entitlements/catalog";
+import {
+  churchEntitlementPath,
+  type EntitlementPackage,
+  type EntitlementPackageView,
+  entitlementPackagesPath,
+  featureCatalogCapability,
+  featureCatalogPath,
+  packageLimit,
+} from "../../api/entitlements/contracts";
+import {
+  churchEntitlementHistoryCollection,
+  packageHistoryCollection,
+  packageMatrixCollection,
+} from "../../api/entitlements/schema";
 import { AppError } from "../../api/errors";
 import { ChurchIdentity } from "../../api/identity/church-service";
 import { digest, verifyPassword } from "../../api/identity/crypto";
@@ -11,6 +26,7 @@ import { Database, initialize } from "../../api/infrastructure/database";
 import { RateLimit } from "../../api/infrastructure/rate-limit";
 import { Operations } from "../../api/operations/service";
 import { Tenancy } from "../../api/tenancy/service";
+import { seedP2 } from "../../scripts/p2-fixtures";
 import { writeEvidence } from "../evidence";
 
 const conf = {
@@ -193,6 +209,449 @@ afterAll(async () => {
   if (rate.client.isOpen) rate.client.destroy();
 });
 describe("P1.3 Accounts and church realm — real Mongo/Redis", () => {
+  test("Owner saves a complete package matrix once, with a version and atomic history", async () => {
+    const initial = await owner.call(entitlementPackagesPath);
+    const baseline = initial.json.data as EntitlementPackageView;
+    expect(initial.res.headers.get("etag")).toBe('"1"');
+    expect(
+      baseline.packages.map(({ name, priceVnd, state, featureIds }) => [
+        name,
+        priceVnd,
+        state,
+        featureIds,
+      ]),
+    ).toEqual([
+      ["Starter", 795_000, "ready", []],
+      ["Go", 1_150_000, "draft", []],
+      ["Pro", 1_790_000, "draft", []],
+    ]);
+    const save = (
+      client: Client,
+      packages: EntitlementPackage[],
+      revision: number,
+      key = crypto.randomUUID(),
+      extra: Record<string, string> = {},
+    ) =>
+      client.call(
+        entitlementPackagesPath,
+        { packages },
+        {
+          "if-match": `"${revision}"`,
+          "idempotency-key": key,
+          ...extra,
+        },
+        "PATCH",
+      );
+    const id = `package-${crypto.randomUUID()}`;
+    const draft: EntitlementPackage[] = [
+      ...baseline.packages.map((item) =>
+        item.id === "starter" ? { ...item, priceVnd: 805_000 } : item,
+      ),
+      {
+        id,
+        name: " Sinh hoạt   Plus ",
+        priceVnd: 1_250_000,
+        state: "draft",
+        featureIds: ["families", "believers"],
+      },
+    ];
+    const { c: churchUser } = await userSession();
+    expect((await churchUser.call(entitlementPackagesPath)).res.status).toBe(401);
+    expect((await save(churchUser, draft, 1)).res.status).toBe(401);
+    expect(
+      (await save(owner, draft, 1, crypto.randomUUID(), { "x-csrf-token": "" })).json.error.code,
+    ).toBe("CSRF_FAILED");
+    expect(
+      (
+        await save(
+          owner,
+          draft.map((item) => (item.id === id ? { ...item, priceVnd: 0 } : item)),
+          1,
+        )
+      ).res.status,
+    ).toBe(422);
+    expect(
+      (
+        await save(
+          owner,
+          draft.map((item) => (item.id === id ? { ...item, name: " starter " } : item)),
+          1,
+        )
+      ).json.error.code,
+    ).toBe("PACKAGE_NAME_EXISTS");
+    expect(
+      (
+        await save(
+          owner,
+          draft.map((item) => (item.id === id ? { ...item, featureIds: ["church-admin"] } : item)),
+          1,
+        )
+      ).json.error.code,
+    ).toBe("PACKAGE_FEATURE_INVALID");
+    expect(
+      (
+        await save(
+          owner,
+          draft.map((item) =>
+            item.id === id ? { ...item, featureIds: ["unknown-feature"] } : item,
+          ),
+          1,
+        )
+      ).json.error.code,
+    ).toBe("PACKAGE_FEATURE_INVALID");
+    expect(
+      (
+        await save(
+          owner,
+          draft.map((item) =>
+            item.id === id ? { ...item, featureIds: ["believers", "believers"] } : item,
+          ),
+          1,
+        )
+      ).json.error.code,
+    ).toBe("PACKAGE_FEATURE_INVALID");
+    expect(
+      (
+        await save(
+          owner,
+          draft.map((item) => (item.id === "go" ? { ...item, state: "ready" } : item)),
+          1,
+        )
+      ).json.error.code,
+    ).toBe("PACKAGE_MATRIX_INVALID");
+
+    const history = db.db.collection<{ _id: number }>(packageHistoryCollection);
+    const auditBefore = await db.audits.countDocuments({
+      eventType: "entitlement.packages_changed",
+    });
+    const forcedAuditFailure = spyOn(identity.audit, "record").mockRejectedValueOnce(
+      new Error("test audit write failure"),
+    );
+    try {
+      expect((await save(owner, draft, 1)).res.status).toBe(503);
+    } finally {
+      forcedAuditFailure.mockRestore();
+    }
+    expect(await db.db.collection(packageMatrixCollection).countDocuments()).toBe(0);
+    expect(await history.countDocuments()).toBe(0);
+
+    const key = crypto.randomUUID();
+    const competingKey = crypto.randomUUID();
+    const competingDraft = draft.map((item) =>
+      item.id === "starter" ? { ...item, priceVnd: 815_000 } : item,
+    );
+    const [first, competing] = await Promise.all([
+      save(owner, draft, 1, key),
+      save(other, competingDraft, 1, competingKey),
+    ]);
+    expect([first.res.status, competing.res.status].sort()).toEqual([200, 412]);
+    const winner = first.res.ok ? owner : other;
+    const winnerKey = first.res.ok ? key : competingKey;
+    const current = await other.call(entitlementPackagesPath);
+    const saved = current.json.data as EntitlementPackageView;
+    expect(saved.version).toBe(2);
+    expect(saved.packages.find((item) => item.id === id)).toMatchObject({
+      name: "Sinh hoạt Plus",
+      featureIds: ["believers", "families"],
+    });
+    expect(await history.countDocuments()).toBe(1);
+    expect(await history.findOne({ _id: 2 })).toMatchObject({
+      changes: expect.arrayContaining([
+        { before: baseline.packages[0], after: saved.packages[0] },
+        { after: saved.packages.find((item) => item.id === id) },
+      ]),
+    });
+    expect(await db.audits.countDocuments({ eventType: "entitlement.packages_changed" })).toBe(
+      auditBefore + 1,
+    );
+    const replay = await save(winner, first.res.ok ? draft : competingDraft, 1, winnerKey);
+    expect(replay.json.meta.replayed).toBe(true);
+    expect(replay.json.data.operationId).toBe(
+      (first.res.ok ? first : competing).json.data.operationId,
+    );
+    const noChange = await save(owner, saved.packages, 2);
+    expect(noChange.json.data.version).toBe(2);
+    expect((await save(owner, baseline.packages, 2)).json.error.code).toBe(
+      "PACKAGE_MATRIX_INVALID",
+    );
+
+    const enabled = featureCatalog.filter((item) => item.scope === "church").map(({ id }) => id);
+    const full = [
+      ...saved.packages,
+      ...Array.from(
+        { length: packageLimit - saved.packages.length },
+        (_, index): EntitlementPackage => ({
+          id: `package-${crypto.randomUUID()}`,
+          name: `${"ệ".repeat(45)}${index}`,
+          state: "ready",
+          priceVnd: 1,
+          featureIds: enabled,
+        }),
+      ),
+    ].map((item) => ({ ...item, featureIds: enabled }));
+    expect(Buffer.byteLength(JSON.stringify({ packages: full }))).toBeLessThan(16 * 1024);
+    expect((await save(owner, full, 2)).res.status).toBe(200);
+    expect((await owner.call(entitlementPackagesPath)).json.data.packages).toHaveLength(
+      packageLimit,
+    );
+  });
+
+  test("Church entitlement intersects the live matrix with roles on each realm", async () => {
+    const secretary = await userSession();
+    const treasurer = await userSession(churchA, { ...input(), role: "treasurer" });
+    const member = await userSession(churchA, {
+      ...input(),
+      role: "member",
+      scope: { kind: "self" },
+    });
+    const outsider = await userSession(churchB);
+    const ownerIdentity = (await owner.call("owner/auth/me")).json.data;
+    const { members: profiles } = await seedP2(db, churchA.id, ownerIdentity.employeeId, 2);
+    const visitorId = profiles.find((profile) => profile.type === "visitor")?._id.toHexString();
+    const believerId = profiles.find((profile) => profile.type === "believer")?._id.toHexString();
+    expect(visitorId).toBeDefined();
+    expect(believerId).toBeDefined();
+    const assignment = churchEntitlementPath(churchA.id);
+    const business = `churches/${churchA.id}`;
+    const initial = await owner.call(assignment);
+    expect(initial.res.headers.get("etag")).toBe('"1"');
+    expect(initial.json.data.managed).toBe(false);
+
+    const legacy = await secretary.c.call(`${business}/context`);
+    expect(legacy.json.data.entitlement.mode).toBe("legacy");
+    expect(legacy.json.data.capabilities).toContain("members:read");
+
+    const matrix = (await owner.call(entitlementPackagesPath)).json.data as EntitlementPackageView;
+    const saveMatrix = (version: number, featureIds: string[]) =>
+      owner.call(
+        entitlementPackagesPath,
+        {
+          packages: matrix.packages.map((plan) =>
+            plan.id === "starter" ? { ...plan, featureIds } : plan,
+          ),
+        },
+        { "if-match": `"${version}"`, "idempotency-key": crypto.randomUUID() },
+        "PATCH",
+      );
+    expect(
+      (await saveMatrix(matrix.version, ["believers", "marriage", "my-profile"])).res.status,
+    ).toBe(200);
+
+    const saveAssignment = (
+      client: Client,
+      packageId: string | null,
+      version: number,
+      key = crypto.randomUUID(),
+      extra: Record<string, string> = {},
+    ) =>
+      client.call(
+        assignment,
+        { packageId },
+        { "if-match": `"${version}"`, "idempotency-key": key, ...extra },
+        "PATCH",
+      );
+
+    expect((await saveAssignment(secretary.c, "starter", 1)).res.status).toBe(401);
+    expect((await saveAssignment(owner, "go", 1)).json.error.code).toBe("PACKAGE_NOT_ASSIGNABLE");
+    expect(
+      (
+        await saveAssignment(owner, "starter", 1, crypto.randomUUID(), {
+          origin: "https://example.test",
+        })
+      ).json.error.code,
+    ).toBe("CSRF_FAILED");
+
+    const firstKey = crypto.randomUUID();
+    const assigned = await saveAssignment(owner, "starter", 1, firstKey);
+    expect(assigned.res.status).toBe(200);
+    expect(assigned.res.headers.get("etag")).toBe('"2"');
+    const repeated = await saveAssignment(owner, "starter", 1, firstKey);
+    expect(repeated.json.meta.replayed).toBe(true);
+    expect(repeated.json.data.operationId).toBe(assigned.json.data.operationId);
+    expect((await saveAssignment(other, null, 1)).json.error.code).toBe("VERSION_CONFLICT");
+
+    const listed = (await owner.call("owner/churches?package=starter")).json.data.items;
+    expect(listed.map(({ id }: { id: string }) => id)).toEqual([churchA.id]);
+    expect(listed[0].entitlement).toMatchObject({ mode: "assigned", featureCount: 3 });
+    const context = (await secretary.c.call(`${business}/context`)).json.data;
+    expect(context.entitlement.features).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "believers", available: true }),
+        expect.objectContaining({ id: "marriage", available: true }),
+        expect.objectContaining({ id: "my-profile", available: false }),
+      ]),
+    );
+    expect(context.capabilities).not.toContain("families:read");
+    const preview = (await owner.call(`${assignment}/preview?role=treasurer`)).json.data;
+    expect(
+      preview.entitlement.features.every(({ available }: { available: boolean }) => !available),
+    ).toBe(true);
+    expect((await secretary.c.call(`${business}/members?type=believer`)).res.status).toBe(200);
+    expect((await treasurer.c.call(`${business}/members?type=believer`)).json.error.code).toBe(
+      "FORBIDDEN",
+    );
+    expect((await outsider.c.call(`${business}/members?type=believer`)).res.status).toBe(403);
+    expect((await secretary.c.call(`${business}/members?type=visitor`)).json.error.code).toBe(
+      "FEATURE_NOT_INCLUDED",
+    );
+    expect((await secretary.c.call(`${business}/families`, {}, {}, "POST")).json.error.code).toBe(
+      "FEATURE_NOT_INCLUDED",
+    );
+    expect((await secretary.c.call(`${business}/workbook/marriage`)).res.status).toBe(200);
+    expect((await secretary.c.call(`${business}/workbook/rites`)).json.error.code).toBe(
+      "FEATURE_NOT_INCLUDED",
+    );
+    expect((await secretary.c.call(`${business}/rites/records?kind=marriage`)).res.status).toBe(
+      200,
+    );
+    expect((await secretary.c.call(`${business}/rites/records?kind=funeral`)).json.error.code).toBe(
+      "FEATURE_NOT_INCLUDED",
+    );
+    expect((await member.c.call(`${business}/portal/giving`)).json.error.code).toBe(
+      "FEATURE_NOT_INCLUDED",
+    );
+    expect((await member.c.call(`${business}/portal/profile`)).json.error?.code).not.toBe(
+      "FEATURE_NOT_INCLUDED",
+    );
+    expect((await secretary.c.call(`${business}/members/${believerId}`)).res.status).toBe(200);
+    expect((await secretary.c.call(`${business}/members/${visitorId}`)).json.error.code).toBe(
+      "FEATURE_NOT_INCLUDED",
+    );
+    expect(
+      (await secretary.c.call(`${business}/members/${visitorId}/history`)).json.error.code,
+    ).toBe("FEATURE_NOT_INCLUDED");
+    expect((await owner.call(`owner/${business}/workbook/rites`)).res.status).toBe(200);
+
+    expect((await saveMatrix(matrix.version + 1, ["marriage"])).res.status).toBe(200);
+    expect((await secretary.c.call(`${business}/members?type=believer`)).json.error.code).toBe(
+      "FEATURE_NOT_INCLUDED",
+    );
+    const unset = await saveAssignment(owner, null, 2);
+    expect(unset.res.status).toBe(200);
+    expect((await secretary.c.call(`${business}/workbook/marriage`)).json.error.code).toBe(
+      "FEATURE_NOT_INCLUDED",
+    );
+    expect((await secretary.c.call(`${business}/context`)).json.data.entitlement.mode).toBe(
+      "unassigned",
+    );
+    expect(
+      (await outsider.c.call(`churches/${churchB.id}/context`)).json.data.entitlement.mode,
+    ).toBe("legacy");
+    const churchId = new ObjectId(churchA.id);
+    expect(
+      await db.db.collection(churchEntitlementHistoryCollection).countDocuments({ churchId }),
+    ).toBe(2);
+    expect(
+      await db.audits.countDocuments({
+        eventType: "entitlement.assignment_changed",
+        targetChurchId: churchId,
+      }),
+    ).toBe(2);
+  });
+
+  test("Owner feature catalogue, name validation, concurrent changes and durable replay", async () => {
+    const initial = await owner.call(featureCatalogPath);
+    expect(initial.res.status).toBe(200);
+    expect(initial.res.headers.get("etag")).toBe('"1"');
+    expect(initial.json.data.items).toHaveLength(37);
+    expect(
+      initial.json.data.items.filter((item: { scope: string }) => item.scope === "platform"),
+    ).toHaveLength(5);
+    expect(new Set(featureCatalog.map((item) => item.id)).size).toBe(37);
+    expect(featureCatalog.every((item) => item.bindings.length > 0)).toBe(true);
+    expect((await owner.call("owner/auth/me")).json.data.platformCapabilities).toContain(
+      featureCatalogCapability,
+    );
+
+    const rename = (
+      client: Client,
+      id: string,
+      displayName: string,
+      revision = 1,
+      key = crypto.randomUUID(),
+      headers: Record<string, string> = {},
+    ) =>
+      client.call(
+        `${featureCatalogPath}/${id}`,
+        { displayName },
+        {
+          "if-match": `"${revision}"`,
+          "idempotency-key": key,
+          ...headers,
+        },
+        "PATCH",
+      );
+
+    const { c: churchUser } = await userSession();
+    expect((await new Client().call(featureCatalogPath)).res.status).toBe(401);
+    expect((await churchUser.call(featureCatalogPath)).res.status).toBe(401);
+    expect((await rename(churchUser, "believers", "Tên từ Hội Thánh")).res.status).toBe(401);
+    expect(
+      (
+        await rename(owner, "believers", "Tên thiếu CSRF", 1, crypto.randomUUID(), {
+          "x-csrf-token": "",
+        })
+      ).json.error.code,
+    ).toBe("CSRF_FAILED");
+    expect((await rename(owner, "missing-feature", "Không tồn tại")).res.status).toBe(404);
+    expect((await rename(owner, "believers", "  ")).res.status).toBe(422);
+    expect((await rename(owner, "believers", "X".repeat(101))).res.status).toBe(422);
+    const duplicate = await rename(owner, "believers", " quản lý   gia đình ");
+    expect(duplicate.res.status).toBe(409);
+    expect(duplicate.json.error.code).toBe("FEATURE_NAME_EXISTS");
+
+    const newName = "Hồ sơ thành viên Hội Thánh";
+    const key = crypto.randomUUID();
+    const [first, second] = await Promise.all([
+      rename(owner, "believers", `  ${newName}  `, 1, key),
+      rename(other, "visitors", "Hồ sơ người mới"),
+    ]);
+    const statuses = [first.res.status, second.res.status].sort();
+    expect(statuses).toEqual([200, 412]);
+
+    const updated = await other.call(featureCatalogPath);
+    expect(updated.res.headers.get("etag")).toBe('"2"');
+    expect(updated.json.data.items.map((item: { id: string }) => item.id)).toEqual(
+      initial.json.data.items.map((item: { id: string }) => item.id),
+    );
+    expect(await db.audits.countDocuments({ eventType: "entitlement.feature_name_changed" })).toBe(
+      1,
+    );
+
+    const expectedVersion = first.res.ok ? 1 : 2;
+    const renamed = first.res.ok
+      ? first
+      : await rename(owner, "believers", newName, expectedVersion, key);
+    expect(renamed.res.status).toBe(200);
+    const replay = await rename(owner, "believers", newName, expectedVersion, key);
+    expect(replay.json.meta.replayed).toBe(true);
+    expect(replay.json.data.operationId).toBe(renamed.json.data.operationId);
+    expect(
+      (await rename(owner, "believers", "Tên khác", expectedVersion, key)).json.error.code,
+    ).toBe("IDEMPOTENCY_CONFLICT");
+
+    const after = await other.call(featureCatalogPath);
+    expect(
+      after.json.data.items.find((item: { id: string }) => item.id === "believers"),
+    ).toMatchObject({ displayName: newName, surface: "Excel-like" });
+    const sameName = await rename(other, "believers", newName, after.json.data.version);
+    expect(sameName.json.data.version).toBe(after.json.data.version);
+    const audit = await db.audits
+      .find({
+        eventType: "entitlement.feature_name_changed",
+        safeSummary: "entitlement.feature_name_changed:believers",
+      })
+      .toArray();
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      actorKind: "owner",
+      targetChurchId: null,
+      targetType: "entitlement_feature",
+      operationId: new ObjectId(renamed.json.data.operationId),
+      changedFields: ["displayName"],
+    });
+  });
+
   test("create response only contains first secret; replay/F22/DTO/DB/log never contain plaintext", async () => {
     const data = input(),
       key: string = crypto.randomUUID(),

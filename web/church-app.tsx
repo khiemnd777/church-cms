@@ -1,13 +1,16 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import type { ChurchEntitlementView } from "../api/entitlements/contracts";
 import { churchPage, churchPagePath } from "../api/tenancy/church-routes";
 import type { Role, Scope } from "./accounts-api";
 import { ApiError, churchAuth, churchRequest, refreshChurchCsrf } from "./api";
+import { ChurchEntitlementSummary } from "./church-entitlement";
 import {
   churchPortalPath,
   churchWorkspaceRoute,
   type PortalSection,
   requestedChurchPage,
 } from "./church-workspace-route";
+import { canUseFeature } from "./entitlement-access";
 import { ExcelLikeBar } from "./excel-like-entry";
 import type { ExpenseContext } from "./expenses-api";
 import { PortalView } from "./member-portal";
@@ -63,10 +66,53 @@ export function ChurchApp({ code }: { code: string }) {
     [fields, setFields] = useState<Record<string, string>>({}),
     [busy, setBusy] = useState(false);
   const [portalSection, setPortalSection] = useState<PortalSection>("profile");
+  const [portalEntitlement, setPortalEntitlement] = useState<ChurchEntitlementView>();
+  const [portalEntitlementError, setPortalEntitlementError] = useState("");
+  const [showPortalEntitlement, setShowPortalEntitlement] = useState(false);
   const requested = useRef(requestedChurchPage());
   const [pendingIntent, setPendingIntent] = useState<TenantIntent | null>(null);
   usePendingNavigation(pendingIntent);
   const portalPrincipal = user && `church_user:${user.accountId}:${user.churchId}:${user.version}`;
+  useEffect(() => {
+    if (screen !== "home" || user?.role !== "member") return;
+    const controller = new AbortController();
+    let generation = 0;
+    setPortalEntitlement(undefined);
+    setPortalEntitlementError("");
+    setShowPortalEntitlement(false);
+
+    function load() {
+      const current = ++generation;
+      void churchRequest<{ entitlement: ChurchEntitlementView }>(
+        `churches/${user?.churchId}/context`,
+        {
+          signal: controller.signal,
+        },
+      )
+        .then(({ data }) => {
+          if (!controller.signal.aborted && current === generation) {
+            setPortalEntitlement(data.entitlement);
+            setPortalEntitlementError("");
+          }
+        })
+        .catch((issue: unknown) => {
+          if (!controller.signal.aborted && current === generation) {
+            setPortalEntitlement(undefined);
+            setPortalEntitlementError(
+              issue instanceof Error ? issue.message : "Không tải được quyền tính năng.",
+            );
+            fail(issue);
+          }
+        });
+    }
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", load);
+    };
+  }, [screen, user?.role, portalPrincipal]);
+
   useEffect(() => {
     const p = pendingIntent;
     if (!user || screen !== "home" || user.role === "member" || p?.resource?.kind !== "expense")
@@ -434,6 +480,20 @@ export function ChurchApp({ code }: { code: string }) {
       pendingIntent.principalKey === portalPrincipal
         ? pendingIntent
         : null;
+    const allowedTabs = portalEntitlement
+      ? portalTabs.filter(({ id }) =>
+          canUseFeature(
+            portalEntitlement,
+            id === "giving" ? "my-giving" : id === "prayers" ? "my-prayers" : "my-profile",
+          ),
+        )
+      : [];
+    const managed = portalEntitlement && portalEntitlement.mode !== "legacy";
+    const active = allowedTabs.some(({ id }) => id === portalSection)
+      ? portalSection
+      : allowedTabs[0]?.id;
+    const showPackage = managed && (showPortalEntitlement || !active);
+    const tab = showPackage ? "entitlement" : active;
     return withFeedback(
       <main className="excel-like-entry profile-workbook">
         <ExcelLikeBar
@@ -445,34 +505,49 @@ export function ChurchApp({ code }: { code: string }) {
         <Stack
           className="profile-workbook-body"
           role="tabpanel"
-          id={`portal-panel-${portalSection}`}
-          aria-labelledby={`portal-tab-${portalSection}`}
+          id={`portal-panel-${tab ?? "loading"}`}
+          aria-labelledby={tab ? `portal-tab-${tab}` : undefined}
         >
           {feedback}
-          <PortalView
-            key={`${user.accountId}:${user.churchId}:${user.version}:${portalSection}`}
-            churchId={user.churchId}
-            kind={portalSection}
-            onAuthError={fail}
-            onSupport={() => navigate("support")}
-            prayerAccess={
-              portalPrincipal
-                ? { principalKey: portalPrincipal, pending, onPending: setPendingIntent }
-                : undefined
-            }
-          />
+          {portalEntitlementError && <Feedback tone="error">{portalEntitlementError}</Feedback>}
+          {!portalEntitlement && !portalEntitlementError && <Loading />}
+          {showPackage && (
+            <ChurchEntitlementSummary entitlement={portalEntitlement} role={user.role} />
+          )}
+          {active && !showPackage && (
+            <PortalView
+              key={`${user.accountId}:${user.churchId}:${user.version}:${active}`}
+              churchId={user.churchId}
+              kind={active}
+              onAuthError={fail}
+              onSupport={() => navigate("support")}
+              prayerAccess={
+                portalPrincipal
+                  ? { principalKey: portalPrincipal, pending, onPending: setPendingIntent }
+                  : undefined
+              }
+            />
+          )}
         </Stack>
-        <nav className="profile-workbook-footer" aria-label="Cổng tín hữu">
-          <Tabs
-            id="portal"
-            value={portalSection}
-            items={portalTabs.map((tab) => ({ ...tab, disabled: !!pending }))}
-            onChange={(id) => {
-              const tab = portalTabs.find((item) => item.id === id);
-              if (tab) openPortalSection(tab.id);
-            }}
-          />
-        </nav>
+        {tab && (
+          <nav className="profile-workbook-footer" aria-label="Cổng tín hữu">
+            <Tabs
+              id="portal"
+              value={tab}
+              items={[
+                ...allowedTabs.map((item) => ({ ...item, disabled: !!pending })),
+                ...(managed
+                  ? [{ id: "entitlement", label: "Gói tính năng", disabled: !!pending }]
+                  : []),
+              ]}
+              onChange={(id) => {
+                setShowPortalEntitlement(id === "entitlement");
+                const section = allowedTabs.find((item) => item.id === id);
+                if (section) openPortalSection(section.id);
+              }}
+            />
+          </nav>
+        )}
       </main>,
     );
   }

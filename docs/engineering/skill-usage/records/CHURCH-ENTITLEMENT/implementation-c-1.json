@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "event_id": "CHURCH-ENTITLEMENT/C/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "CHURCH-ENTITLEMENT",
+  "scope_id": "C",
+  "recorded_at": "2027-01-01T08:28:03.664Z",
+  "reported_by": "delivery_owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": {
+    "size": "multi_layer",
+    "complexity": "church_entitlement_and_role_access",
+    "ui": true,
+    "delivery_type": "roadmap"
+  },
+  "authority": {
+    "source": "Khiêm nghiệm thu B và cho triển khai local C theo prototype đã duyệt.",
+    "scope": "Gán gói cho Hội Thánh, xem theo vai trò và kiểm quyền tính năng trên UI và API bằng dữ liệu tổng hợp.",
+    "limits": "Chờ Khiêm nghiệm thu C. Phát hành cần quyền riêng."
+  },
+  "skills": [
+    {
+      "skill_id": "api-and-interface-design",
+      "contribution_summary": "Cấu hình gán gói, giao dịch, lịch sử, bộ lọc và kiểm quyền tính năng cùng phạm vi và vai trò ở API.",
+      "contribution_percent_estimate": 60,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/api-and-interface-design/SKILL.md",
+        "version": null,
+        "sha256": "2550ac99404f1d52566cdd95fd809e0984eb29f1174132a864fb7beb9f688f79",
+        "fingerprint_basis": "SHA-256 của SKILL.md đã đọc trong phiên."
+      }
+    },
+    {
+      "skill_id": "frontend-ui-engineering",
+      "contribution_summary": "Màn Hội Thánh, hộp thoại gán và xem theo vai trò, tab theo quyền và kiểm chứng Firefox.",
+      "contribution_percent_estimate": 40,
+      "estimate_source": "agent_self_report",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/frontend-ui-engineering/SKILL.md",
+        "version": null,
+        "sha256": "b5c47fed383892428172bf0b9c1ed1aeab50066ff9421a87a6c344f746386495",
+        "fingerprint_basis": "SHA-256 của SKILL.md đã đọc trong phiên."
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "LOCAL_SYNTHETIC_VERIFIED",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": [
+      "Safari, trình đọc màn hình, thiết bị thật, UAT, CI từ xa và phát hành chưa chạy."
+    ]
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "client": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "model": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "Không có số đo gốc của pha."
+    }
+  },
+  "evidence_refs": [
+    "docs/tasks/CHURCH-ENTITLEMENT.md#gói-c--gán-gói-và-kiểm-quyền",
+    "tests/integration/accounts.test.ts",
+    "output/entitlement-c-standard/browser-results.json",
+    "output/entitlement-c-excel-like/browser-results.json",
+    "output/entitlement-c-guard.log"
+  ]
+}

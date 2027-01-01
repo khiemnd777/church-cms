@@ -1,5 +1,11 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import {
+  catalogueReviewPath,
+  entitlementPackagesCapability,
+  entitlementPath,
+  featureCatalogCapability,
+} from "../api/entitlements/contracts";
 import type { OverviewTarget } from "../api/overview/contracts";
 import { churchPage } from "../api/tenancy/church-routes";
 import { AccessContextView, type ChurchRef } from "./access-context";
@@ -11,6 +17,7 @@ import { CertificatesView } from "./certificates";
 import { ChurchApp } from "./church-app";
 import { ChurchManagement } from "./church-management";
 import { ChurchSettingsView } from "./church-settings";
+import { EntitlementWorkspace } from "./entitlement-workspace";
 import { ExcelLikeBar, excelLikeReview, OwnerChurchEntry } from "./excel-like-entry";
 import { FamiliesManagement } from "./families-management";
 import { MembersManagement } from "./members-management";
@@ -47,9 +54,20 @@ interface Owner {
   displayName: string;
   employeeId: string;
   sessionState: "password_change" | "full";
+  platformCapabilities?: readonly string[];
 }
 type Screen = "loading" | "login" | "change" | "support" | "home" | "reauth";
+function entitlementDestination() {
+  if (location.pathname !== entitlementPath) return null;
+  return new URLSearchParams(location.search).get("view") === "features"
+    ? catalogueReviewPath
+    : entitlementPath;
+}
+
 function ownerRoute() {
+  if (location.pathname === entitlementPath)
+    return { kind: "entitlements" as const, churchId: null };
+
   if (excelLikeReview && location.pathname === "/owner") {
     const choosing = new URLSearchParams(location.search).get("view") === "choose";
     return {
@@ -90,9 +108,20 @@ function App() {
   const [familyToOpen, setFamilyToOpen] = useState<string | null>(null),
     [memberToOpen, setMemberToOpen] = useState<string | null>(null);
   const [pendingIntent, setPendingIntent] = useState<TenantIntent | null>(null);
+  const [entitlementDirty, setEntitlementDirty] = useState(false);
   usePendingNavigation(pendingIntent);
+
+  function canLeaveEntitlement() {
+    return !entitlementDirty || window.confirm("Bỏ các thay đổi chưa lưu trong ma trận tính năng?");
+  }
+
   function navigateExcelLike(path: string, replace = false) {
-    if (pendingIntent) return;
+    if (
+      pendingIntent ||
+      (route.kind === "entitlements" &&
+        (path === location.pathname + location.search || !canLeaveEntitlement()))
+    )
+      return;
     if (replace) history.replaceState(null, "", path);
     else history.pushState(null, "", path);
     setCurrentChurch(null);
@@ -120,7 +149,7 @@ function App() {
     id?: string,
     query?: URLSearchParams,
   ) {
-    if (pendingIntent) return;
+    if (pendingIntent || !canLeaveEntitlement()) return;
     history.pushState(
       null,
       "",
@@ -133,10 +162,25 @@ function App() {
     setRoute(ownerRoute());
   }
   useEffect(() => {
-    const back = () => setRoute(ownerRoute());
+    const back = () => {
+      if (location.pathname !== entitlementPath && !canLeaveEntitlement()) {
+        history.pushState(null, "", entitlementPath);
+        return;
+      }
+      setRoute(ownerRoute());
+    };
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
-  }, []);
+  }, [entitlementDirty]);
+  useEffect(() => {
+    if (!entitlementDirty) return;
+    const leave = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", leave);
+    return () => window.removeEventListener("beforeunload", leave);
+  }, [entitlementDirty]);
   function overviewNavigate(target: OverviewTarget) {
     if (target.kind === "giving") return;
     if (pendingIntent || !route.churchId) return;
@@ -179,6 +223,8 @@ function App() {
   const heading = useRef<HTMLHeadingElement>(null),
     busyRef = useRef(false),
     lastActivity = useRef(0);
+  const returnToEntitlement = useRef(entitlementDestination());
+
   function navigate(next: Screen) {
     if (next === "home") setNotice("");
     setPasswordChanged(false);
@@ -189,21 +235,26 @@ function App() {
     setScreen(next);
     const preserveReviewPath =
       excelLikeReview && ["/owner", "/owner/churches"].includes(location.pathname);
+    const preserveEntitlementPath = entitlementDestination() ?? returnToEntitlement.current;
     const path =
       next === "change"
         ? "/owner/change-password"
         : next === "support"
           ? "/owner/support"
           : next === "home" || next === "reauth"
-            ? preserveReviewPath ||
+            ? preserveEntitlementPath ||
+              preserveReviewPath ||
               /^\/owner\/churches\/[a-f0-9]{24}(?:\/(?:accounts|manage|config|members|families|bans|roles|overview|attendance|rites|forms|worship|care|workbook))?$/i.test(
                 location.pathname,
               )
-              ? `${location.pathname}${location.search}`
+              ? (preserveEntitlementPath ?? `${location.pathname}${location.search}`)
               : "/owner"
             : "/owner/login";
     history.replaceState(null, "", path);
-    if (excelLikeReview && next === "home") setRoute(ownerRoute());
+    if (next === "home") {
+      returnToEntitlement.current = null;
+      if (excelLikeReview || preserveEntitlementPath) setRoute(ownerRoute());
+    }
   }
   async function load() {
     try {
@@ -329,7 +380,7 @@ function App() {
     }
   }
   async function logout() {
-    if (busyRef.current || pendingIntent) return;
+    if (busyRef.current || pendingIntent || !canLeaveEntitlement()) return;
     setActionError("");
     busyRef.current = true;
     setBusy(true);
@@ -521,11 +572,15 @@ function App() {
       />,
     );
   }
+  const canManageEntitlement =
+    owner?.platformCapabilities?.includes(featureCatalogCapability) &&
+    owner.platformCapabilities.includes(entitlementPackagesCapability);
   return withFeedback(
     <AppShell
       activeId={
         [
           "overview",
+          "entitlements",
           "bans",
           "roles",
           "attendance",
@@ -541,8 +596,8 @@ function App() {
           ? route.kind
           : "churches"
       }
-      title={pageTitle}
-      context={pageContext}
+      title={route.kind === "entitlements" ? "Entitlement" : pageTitle}
+      context={route.kind === "entitlements" ? "Quản trị hệ thống" : pageContext}
       identity={{ displayName: owner?.displayName ?? "", email: owner?.email ?? "" }}
       busy={busy || !!pendingIntent}
       onLogout={logout}
@@ -578,6 +633,17 @@ function App() {
             setListRequest((x) => x + 1);
           },
         },
+        ...(canManageEntitlement
+          ? [
+              {
+                id: "entitlements",
+                label: "Entitlement",
+                icon: "shield" as const,
+                disabled: !!pendingIntent,
+                onSelect: () => navigateExcelLike(entitlementPath),
+              },
+            ]
+          : []),
         {
           id: "accounts",
           label: "Tài khoản",
@@ -691,7 +757,17 @@ function App() {
       ]}
     >
       {feedback}
-      {route.kind === "overview" && route.churchId ? (
+      {route.kind === "entitlements" ? (
+        canManageEntitlement ? (
+          <EntitlementWorkspace
+            dirty={entitlementDirty}
+            onDirty={setEntitlementDirty}
+            onAuthError={handleError}
+          />
+        ) : (
+          <Feedback tone="error">Bạn chưa có quyền quản lý danh mục tính năng.</Feedback>
+        )
+      ) : route.kind === "overview" && route.churchId ? (
         <OverviewView
           key={`${owner?.employeeId}:${route.churchId}`}
           realm="owner"

@@ -176,6 +176,15 @@ export class Members {
   familyPort(key: string) {
     return new FamilyMembers(this.db, (...args) => this.record(...args), key, this.now);
   }
+  async entitlementType(churchId: ObjectId, id: string, session?: ClientSession) {
+    const row = await this.rows.findOne(
+      { churchId, _id: objectId(id) },
+      { session, projection: { type: 1 } },
+    );
+    requireCondition(row, 404, "NOT_FOUND");
+    return row.type;
+  }
+
   private get rows() {
     return this.db.db.collection<Member>("members");
   }
@@ -509,48 +518,51 @@ export class Members {
     });
   }
   async history(g: TenantGrant, id: string, q: URLSearchParams) {
-    await this.raw(g, id);
-    this.queries.allow(q, ["limit", "cursor"]);
-    const context = this.queries.context(g, "history", id.toLowerCase()),
-      filter: Document = { churchId: g.churchId, memberId: objectId(id) },
-      limit = this.queries.limit(q);
-    if (q.has("cursor")) {
-      const last = this.queries.decode(q.get("cursor") as string, context),
-        time = new Date(last.key);
-      requireCondition(Number.isFinite(time.getTime()), 400, "INVALID_CURSOR");
-      filter.$or = [
-        { occurredAt: { $lt: time } },
-        { occurredAt: time, _id: { $lt: objectId(last.id) } },
-      ];
-    }
-    const rows = await this.histories
-        .find(filter)
-        .sort({ occurredAt: -1, _id: -1 })
-        .limit(limit + 1)
-        .toArray(),
-      more = rows.length > limit;
-    if (more) rows.pop();
-    const last = rows.at(-1);
-    return {
-      items: rows.map((h) => ({
-        id: h._id.toHexString(),
-        event: h.event,
-        effectiveOn: h.effectiveOn,
-        eventDate: h.eventDate,
-        reason: h.reason,
-        actorKind: h.actorKind,
-        actorId: h.actorId.toHexString(),
-        occurredAt: h.occurredAt.toISOString(),
-        version: h.version,
-        changedFields: h.changedFields,
-        before: h.before,
-        after: h.after,
-      })),
-      nextCursor:
-        more && last
-          ? this.queries.encode(context, last.occurredAt.toISOString(), last._id.toHexString())
-          : null,
-    };
+    return this.db.readSnapshot(g.churchId.toHexString(), async (tx) => {
+      await g.fence(tx);
+      await this.raw(g, id, tx);
+      this.queries.allow(q, ["limit", "cursor"]);
+      const context = this.queries.context(g, "history", id.toLowerCase()),
+        filter: Document = { churchId: g.churchId, memberId: objectId(id) },
+        limit = this.queries.limit(q);
+      if (q.has("cursor")) {
+        const last = this.queries.decode(q.get("cursor") as string, context),
+          time = new Date(last.key);
+        requireCondition(Number.isFinite(time.getTime()), 400, "INVALID_CURSOR");
+        filter.$or = [
+          { occurredAt: { $lt: time } },
+          { occurredAt: time, _id: { $lt: objectId(last.id) } },
+        ];
+      }
+      const rows = await this.histories
+          .find(filter, { session: tx })
+          .sort({ occurredAt: -1, _id: -1 })
+          .limit(limit + 1)
+          .toArray(),
+        more = rows.length > limit;
+      if (more) rows.pop();
+      const last = rows.at(-1);
+      return {
+        items: rows.map((h) => ({
+          id: h._id.toHexString(),
+          event: h.event,
+          effectiveOn: h.effectiveOn,
+          eventDate: h.eventDate,
+          reason: h.reason,
+          actorKind: h.actorKind,
+          actorId: h.actorId.toHexString(),
+          occurredAt: h.occurredAt.toISOString(),
+          version: h.version,
+          changedFields: h.changedFields,
+          before: h.before,
+          after: h.after,
+        })),
+        nextCursor:
+          more && last
+            ? this.queries.encode(context, last.occurredAt.toISOString(), last._id.toHexString())
+            : null,
+      };
+    });
   }
   private async caregiver(g: TenantGrant, id: ObjectId | null, tx: ClientSession) {
     if (!id) return;

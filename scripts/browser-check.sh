@@ -3,7 +3,7 @@ set -euo pipefail
 project_root="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$project_root"
 browser_script="${1:-browser-check.ts}"
-case "$browser_script" in browser-check.ts|browser-churches.ts|browser-ui-standard.ts|browser-accounts.ts|browser-organization.ts|browser-members.ts|browser-member-avatars.ts|browser-families.ts|browser-organization-runtime.ts|browser-data-exchange.ts|browser-overview.ts|browser-attendance.ts|browser-qr.ts|browser-prep-classes.ts|browser-rites.ts|browser-certificates.ts|browser-p3-reporting.ts|browser-scheduling.ts|browser-programs.ts|browser-visitation.ts|browser-prayers.ts|browser-care.ts|browser-p4-integration.ts|browser-finance.ts|browser-income.ts|browser-expenses.ts|browser-payments.ts|browser-periods.ts|browser-reporting.ts|browser-excel-like-entry.ts) ;; *) exit 2 ;; esac
+case "$browser_script" in browser-check.ts|browser-churches.ts|browser-ui-standard.ts|browser-accounts.ts|browser-organization.ts|browser-members.ts|browser-member-avatars.ts|browser-families.ts|browser-organization-runtime.ts|browser-data-exchange.ts|browser-overview.ts|browser-attendance.ts|browser-qr.ts|browser-prep-classes.ts|browser-rites.ts|browser-certificates.ts|browser-p3-reporting.ts|browser-scheduling.ts|browser-programs.ts|browser-visitation.ts|browser-prayers.ts|browser-care.ts|browser-p4-integration.ts|browser-finance.ts|browser-income.ts|browser-expenses.ts|browser-payments.ts|browser-periods.ts|browser-reporting.ts|browser-excel-like-entry.ts|browser-entitlement-catalog.ts) ;; *) exit 2 ;; esac
 container_name="church-cms-p1-verify-$(date +%s)-$$"
 avatar_tools_dir=""
 cleanup() {
@@ -25,6 +25,16 @@ if [[ "$browser_script" == "browser-excel-like-entry.ts" ]]; then
   else
     build_dir="$project_root/output/excel-like-review-dist"
     bun run build --mode excel-like-review --outDir "$build_dir"
+  fi
+elif [[ "$browser_script" == "browser-entitlement-catalog.ts" ]]; then
+  if [[ "${CHURCH_ENTRY_BUILD:-standard}" == "review" ]]; then
+    build_dir="$project_root/output/entitlement-c-excel-like-dist"
+    default_evidence="output/entitlement-c-excel-like"
+    bun run build --mode excel-like-review --outDir "$build_dir"
+  else
+    build_dir="$project_root/output/entitlement-c-dist"
+    default_evidence="output/entitlement-c-standard"
+    bun run build --outDir "$build_dir"
   fi
 else
   bun run build

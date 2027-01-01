@@ -1,5 +1,9 @@
 # Bối cảnh Church CMS
 
+## Ranh giới Entitlement
+
+Entitlement sở hữu tên hiển thị, cấu hình và lịch sử gói, cấu hình và lịch sử gán gói. Mã nguồn khai báo 37 mục, gồm 32 mục nghiệp vụ và năm mục quản trị hệ thống. Ma trận gói lưu định danh tính năng nghiệp vụ và giữ lựa chọn khi tên thay đổi. Tài khoản Hội Thánh dùng được tính năng khi gói cho phép và quyền vai trò, phạm vi dữ liệu thỏa ràng buộc của module nghiệp vụ. Hội Thánh chưa từng lưu cấu hình gán gói tiếp tục dùng quyền hiện hành. [Roadmap](project-plan.md#roadmap-entitlement) · [Ranh giới và hợp đồng](tasks/CHURCH-ENTITLEMENT.md).
+
 ## Bảng tính Church CMS
 
 Bảng tính là góc nhìn một cột trên các module nghiệp vụ trong một Hội Thánh. Tìm kiếm đi qua quyền đọc của từng module. Gói 1 dùng chung hồ sơ Members, tách hai sheet theo loại Tín hữu và Thân hữu. Phiên bản, lịch sử, phân quyền và nhập/xuất của hồ sơ vẫn do module hiện hành xử lý. Users, Chăm sóc và Lễ nghi có điểm nghiệm thu riêng theo [kế hoạch](project-plan.md#roadmap-bảng-tính-church-cms).
