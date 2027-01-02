@@ -9,35 +9,39 @@ export async function localTls(directory: string) {
     key = join(directory, "localhost-key.pem"),
     csr = join(directory, "localhost.csr"),
     ext = join(directory, "localhost.ext");
+  const openssl = (args: string[]) =>
+    Bun.spawnSync(["openssl", ...args], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+  const reusableCa = openssl(["x509", "-in", ca, "-checkend", "60", "-noout"]);
   if (
-    (await Bun.file(ca).exists()) &&
-    (await Bun.file(cert).exists()) &&
-    (await Bun.file(key).exists())
+    reusableCa &&
+    (await Bun.file(key).exists()) &&
+    openssl(["x509", "-in", cert, "-checkend", "60", "-noout"]) &&
+    openssl(["verify", "-CAfile", ca, cert])
   )
     return { ca, cert, key };
   const run = (args: string[]) => {
-    if (Bun.spawnSync(["openssl", ...args], { stdout: "ignore", stderr: "ignore" }).exitCode !== 0)
-      throw new Error("Local TLS generation failed");
+    if (!openssl(args)) throw new Error("Local TLS generation failed");
   };
-  run([
-    "req",
-    "-x509",
-    "-newkey",
-    "rsa:3072",
-    "-nodes",
-    "-keyout",
-    caKey,
-    "-out",
-    ca,
-    "-days",
-    "365",
-    "-subj",
-    "/CN=Church CMS local CA",
-    "-addext",
-    "basicConstraints=critical,CA:TRUE",
-    "-addext",
-    "keyUsage=critical,keyCertSign,cRLSign",
-  ]);
+  if (!reusableCa || !(await Bun.file(caKey).exists()))
+    run([
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:3072",
+      "-nodes",
+      "-keyout",
+      caKey,
+      "-out",
+      ca,
+      "-days",
+      "365",
+      "-subj",
+      "/CN=Church CMS local CA",
+      "-addext",
+      "basicConstraints=critical,CA:TRUE",
+      "-addext",
+      "keyUsage=critical,keyCertSign,cRLSign",
+    ]);
   run([
     "req",
     "-new",
