@@ -2,6 +2,10 @@
 
 The [operating core](../AGENTS.md) is sufficient for routine work. Consult this policy for authority, coordination or safety questions; it adds no startup reading sequence.
 
+## Repository authoring language
+
+Use English as the source language for new and updated repository code, identifiers, comments, scripts, technical documentation, policies and agent instructions. Write workflow progress, errors, logs and recovery guidance in English. Follow the approved language for product copy and business terms. Communicate with Khiêm in Vietnamese unless he explicitly requests English.
+
 ## Approval and autonomy
 
 Every task follows planning → explicit user/Product Owner approval → implementation, including small fixes. A concise chat plan is sufficient for a small task. Investigate read-only to inform it; wait for approval before editing files. A direct fix/update request does not replace approval of the plan. A proposal is planning-only. Fresh projects and imported records carry no inherited approval.

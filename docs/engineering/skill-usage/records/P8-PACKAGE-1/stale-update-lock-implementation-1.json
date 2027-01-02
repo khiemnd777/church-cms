@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "event_id": "P8-PACKAGE-1/stale-update-lock/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "P8-PACKAGE-1",
+  "scope_id": "stale-update-lock",
+  "recorded_at": "2027-01-02T07:28:59.931291+00:00",
+  "reported_by": "Delivery owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": "Approved reliability fix within P8 Package 1. CLI concurrency and development database recovery.",
+  "authority": "Khiêm approved stale lock recovery for both update modes and isolated terminal shutdown, concurrency and migration interruption verification. Package 2 remains closed.",
+  "skills": [
+    {
+      "skill_id": "incremental-implementation",
+      "contribution_summary": "Integrated the shared inherited operating system lock and early maintenance guard. Verified terminal closure, concurrent execution, legacy recovery, real migration interruption, and the regression test on macOS and Linux.",
+      "contribution_percent_estimate": 90,
+      "estimate_source": "Delivery owner estimate",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/incremental-implementation/SKILL.md",
+        "version": null,
+        "sha256": "4663b276ac0d2f38be6f14a23d792783a255efe714710726af21c0f52c873359",
+        "fingerprint_basis": "Repository skill file used for this fix"
+      }
+    },
+    {
+      "skill_id": "documentation-and-adrs",
+      "contribution_summary": "Updated the English README, local recovery runbook, package acceptance plan and project-state evidence.",
+      "contribution_percent_estimate": 10,
+      "estimate_source": "Delivery owner estimate",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/documentation-and-adrs/SKILL.md",
+        "version": null,
+        "sha256": "f3199cfec5d6fdfa6533f180b1e6cbee584cd6175d8eb25c0d186c833120609c",
+        "fingerprint_basis": "Repository skill file used for this fix"
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "macOS pseudo-terminal integration checks with isolated Docker and real MongoDB writes, plus the inherited lock regression test on macOS and Linux.",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": "Full CI was not rerun. Sync mode was verified through stale lock recovery to its ordinary dirty-checkout gate. Existing dev checkout and database were outside runtime verification."
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "client": null,
+    "model": null,
+    "effort": null
+  },
+  "evidence_refs": [
+    "docs/project-state.md#p8-package-1--local-update-and-shared-ci",
+    "docs/engineering/P1.1-local-runbook.md#local-update-and-recovery",
+    "tests/local-update-lock.test.ts"
+  ]
+}

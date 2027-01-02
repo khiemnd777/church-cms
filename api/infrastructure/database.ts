@@ -1,4 +1,4 @@
-import { type ClientSession, type Db, Decimal128, MongoClient, MongoError } from "mongodb";
+import { BSON, type ClientSession, type Db, Decimal128, MongoClient, MongoError } from "mongodb";
 import { attendanceIndexes, attendanceSchemas } from "../attendance/schema";
 import { cardIndexes, cardSchemas } from "../cards/schema";
 import { careIndexes, careSchemas } from "../care/schema";
@@ -637,42 +637,43 @@ const indexes: Record<
     { key: { expiresAt: 1 }, name: "operation_expiry", expireAfterSeconds: 0 },
   ],
 };
-export async function initialize(
-  db: Db,
-  options: {
-    upgradeOperationsV2?: boolean;
-    upgradeFamiliesP23?: boolean;
-    upgradeWorkbookProfiles?: boolean;
-    upgradeWorkbookCare?: boolean;
-  } = {},
-) {
-  const exists = await db.listCollections({ name: "idempotency_operations" }).hasNext();
-  const legacy = exists
-    ? (await db.collection("idempotency_operations").listIndexes().toArray()).find(
-        (i) => i.name === "operation_unique",
-      )
-    : null;
-  if (legacy && !legacy.partialFilterExpression && !options.upgradeOperationsV2)
-    throw new Error(
-      "Stop local HTTP writers; rerun db:init --upgrade-operations-v2 after reviewing the local runbook",
-    );
-  const workbookLegacy = await workbookUpgradeNeeded(db);
-  if (workbookLegacy && !options.upgradeWorkbookProfiles)
-    throw new Error(
-      "Stop local writers; review the runbook and use db:init --upgrade-workbook-profiles",
-    );
-  const careLegacy = await workbookCareUpgradeNeeded(db);
-  if (careLegacy && !options.upgradeWorkbookCare)
-    throw new Error(
-      "Stop local writers; review the runbook and use db:init --upgrade-workbook-care",
-    );
-  const familyExists = await db.listCollections({ name: "families" }).hasNext();
-  const legacyFamilies =
-    familyExists &&
-    (await db.collection("families").countDocuments({ status: { $exists: false } }, { limit: 1 }));
-  if (legacyFamilies) {
-    if (!options.upgradeFamiliesP23)
-      throw new Error("Stop local writers; review runbook then db:init --upgrade-families-p23");
+export async function pendingLocalUpgrades(db: Db) {
+  const operationsExist = await db.listCollections({ name: "idempotency_operations" }).hasNext();
+  const operations = operationsExist
+    ? await db.collection("idempotency_operations").listIndexes().toArray()
+    : [];
+  const familiesExist = await db.listCollections({ name: "families" }).hasNext();
+
+  return {
+    upgradeOperationsV2: operations.some(
+      (index) => index.name === "operation_unique" && !index.partialFilterExpression,
+    ),
+    upgradeWorkbookProfiles: await workbookUpgradeNeeded(db),
+    upgradeWorkbookCare: await workbookCareUpgradeNeeded(db),
+    upgradeFamiliesP23:
+      familiesExist && !!(await db.collection("families").findOne({ status: { $exists: false } })),
+  };
+}
+
+type LocalUpgrades = Awaited<ReturnType<typeof pendingLocalUpgrades>>;
+const upgradeHints: Record<keyof LocalUpgrades, string> = {
+  upgradeOperationsV2:
+    "Stop local HTTP writers; rerun db:init --upgrade-operations-v2 after reviewing the local runbook",
+  upgradeWorkbookProfiles:
+    "Stop local writers; review the runbook and use db:init --upgrade-workbook-profiles",
+  upgradeWorkbookCare:
+    "Stop local writers; review the runbook and use db:init --upgrade-workbook-care",
+  upgradeFamiliesP23: "Stop local writers; review runbook then db:init --upgrade-families-p23",
+};
+
+export async function initialize(db: Db, options: Partial<LocalUpgrades> = {}) {
+  const upgrades = await pendingLocalUpgrades(db);
+  for (const key of Object.keys(upgradeHints) as (keyof LocalUpgrades)[]) {
+    if (upgrades[key] && !options[key]) {
+      throw new Error(upgradeHints[key]);
+    }
+  }
+  if (upgrades.upgradeFamiliesP23) {
     // Transitional validator permits old records only during explicit, resumable maintenance.
     await db.command({
       collMod: "families",
@@ -702,7 +703,44 @@ export async function initialize(
       },
     );
   }
-  for (const [name, schema] of Object.entries(definitions)) {
+  for (const [name, validator] of Object.entries(collectionValidators)) {
+    const collection = await db.listCollections({ name }, { nameOnly: false }).next();
+    if (!collection) {
+      await db.createCollection(name, {
+        validator,
+        validationLevel: "strict",
+        validationAction: "error",
+      });
+    } else if (!validCollectionOptions(collection.options, validator)) {
+      await db.command({
+        collMod: name,
+        validator,
+        validationLevel: "strict",
+        validationAction: "error",
+      });
+    }
+  }
+  if (upgrades.upgradeWorkbookProfiles) await upgradeWorkbookProfiles(db);
+  if (upgrades.upgradeWorkbookCare) await upgradeWorkbookCare(db);
+  if (upgrades.upgradeOperationsV2) {
+    // Retain all v1 rows and their TTL. This index changes only with writers stopped.
+    const v2 = indexes.idempotency_operations?.find((i) => i.name === "operation_v2_unique");
+    if (v2) await db.collection("idempotency_operations").createIndexes([v2]);
+    await db.collection("idempotency_operations").dropIndex("operation_unique");
+  }
+  for (const [name, specs] of Object.entries(indexes))
+    if (specs.length) await db.collection(name).createIndexes(specs);
+  await db
+    .collection("platform_guard")
+    .updateOne(
+      { _id: "owner-registry" as never },
+      { $setOnInsert: { activeOwnerCount: 0, version: 1 } },
+      { upsert: true },
+    );
+}
+
+const collectionValidators = Object.fromEntries(
+  Object.entries(definitions).map(([name, schema]) => {
     const validator = {
       $jsonSchema: { bsonType: "object", ...schema },
       ...(name === "finance_expense_proposals"
@@ -929,38 +967,40 @@ export async function initialize(
           }
         : {}),
     };
-    if (await db.listCollections({ name }).hasNext())
-      await db.command({
-        collMod: name,
-        validator,
-        validationLevel: "strict",
-        validationAction: "error",
-      });
-    else
-      await db.createCollection(name, {
-        validator,
-        validationLevel: "strict",
-        validationAction: "error",
-      });
-  }
-  if (workbookLegacy) await upgradeWorkbookProfiles(db);
-  if (careLegacy) await upgradeWorkbookCare(db);
-  if (legacy && !legacy.partialFilterExpression) {
-    // Explicit maintenance upgrade only: retain all v1 rows and TTL; writers must be stopped.
-    const v2 = indexes.idempotency_operations?.find((i) => i.name === "operation_v2_unique");
-    if (v2) await db.collection("idempotency_operations").createIndexes([v2]);
-    await db.collection("idempotency_operations").dropIndex("operation_unique");
-  }
-  for (const [name, specs] of Object.entries(indexes))
-    if (specs.length) await db.collection(name).createIndexes(specs);
-  await db
-    .collection("platform_guard")
-    .updateOne(
-      { _id: "owner-registry" as never },
-      { $setOnInsert: { activeOwnerCount: 0, version: 1 } },
-      { upsert: true },
-    );
+    return [name, validator];
+  }),
+);
+
+function validCollectionOptions(
+  options:
+    | { validator?: unknown; validationLevel?: unknown; validationAction?: unknown }
+    | undefined,
+  validator: object,
+) {
+  return (
+    options?.validationLevel === "strict" &&
+    options.validationAction === "error" &&
+    BSON.EJSON.stringify(options.validator) === BSON.EJSON.stringify(validator)
+  );
 }
+
+export async function verifyLocalSchema(db: Db) {
+  const entries = await db.listCollections({}, { nameOnly: false }).toArray();
+  const collections = new Map(entries.map((info) => [info.name, info]));
+  for (const [name, validator] of Object.entries(collectionValidators)) {
+    if (!validCollectionOptions(collections.get(name)?.options, validator)) {
+      throw new Error(`Missing or incompatible validator for ${name}.`);
+    }
+    if (await db.collection(name).findOne({ $nor: [validator] }, { projection: { _id: 1 } })) {
+      throw new Error(`Existing documents in ${name} require a supported migration.`);
+    }
+  }
+  const remaining = Object.entries(await pendingLocalUpgrades(db)).filter(([, pending]) => pending);
+  if (remaining.length)
+    throw new Error(`Unapplied migrations: ${remaining.map(([name]) => name).join(", ")}.`);
+  await checkIndexes(db);
+}
+
 async function checkIndexes(db: Db) {
   for (const [name, specs] of Object.entries(indexes)) {
     const actual = await db.collection(name).listIndexes().toArray();

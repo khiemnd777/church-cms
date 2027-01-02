@@ -398,18 +398,21 @@ describe("P1.1 real MongoDB replica set and Redis", () => {
     if (deadRate.client.isOpen) deadRate.client.destroy();
   });
   test("HTTPS listener verifies local CA, same-origin bundle/security headers/readiness", async () => {
+    let listenerApp: ReturnType<typeof createApp>;
     const server = Bun.serve({
       hostname: "127.0.0.1",
-      port: 3448,
+      port: 0,
       tls: { cert: Bun.file(conf.cert), key: Bun.file(conf.key) },
-      fetch: (req) => app(req, { ip: "tls" }),
+      fetch: (req) => listenerApp(req, { ip: "tls" }),
     });
     try {
+      const origin = `https://localhost:${server.port}`;
+      listenerApp = createApp(identity, { ...conf, origin });
       const get = (path: string) =>
         new Promise<{ status: number; headers: Record<string, unknown>; body: string }>(
           (resolve, reject) => {
             const req = request(
-              `${conf.origin}${path}`,
+              `${origin}${path}`,
               { ca: readFileSync(".local/root-ca.pem"), family: 4 },
               (res) => {
                 let body = "";

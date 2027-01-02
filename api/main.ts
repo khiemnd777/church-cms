@@ -32,6 +32,7 @@ try {
 const identity = new Identity(db, rate, conf);
 await identity.initialize();
 const app = createApp(identity, conf);
+const localRevision = process.env.CHURCH_LOCAL_REVISION;
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: conf.port,
@@ -49,12 +50,19 @@ const server = Bun.serve({
         throw error;
       }
     }
-    return app(req, { ip });
+    const response = await app(req, { ip });
+    if (localRevision && new URL(req.url).pathname === "/api/health/ready") {
+      response.headers.set("X-Church-Local-Revision", localRevision);
+    }
+    return response;
   },
 });
 console.info(`Church CMS listening at ${conf.origin}`);
+let stopping = false;
 async function stop() {
-  await server.stop(true);
+  if (stopping) return;
+  stopping = true;
+  await server.stop();
   await db.client.close();
   rate.client.destroy();
   process.exit(0);

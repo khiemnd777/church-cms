@@ -299,6 +299,99 @@ Các thông số chưa có giá trị cụ thể (quy mô, nơi lưu, liên hệ
 
 Đây là roadmap, không phải lệnh bắt đầu P1–P8 hoặc cam kết tất cả mục đề xuất có trong bản đầu. Chưa có lịch/chi phí cam kết; cần OPEN-04 và phạm vi đã chốt.
 
+### P8 Package 1 — One-command local update and shared CI
+
+**Delivery type** — Roadmap package under P8. The local workflow is accepted before deployment rehearsal or production release.
+
+**Acceptance** — Khiêm accepted Package 1 and its approved amendments after local verification with synthetic data. See the [acceptance record](engineering/skill-usage/records/P8-PACKAGE-1/human-acceptance-1.json) and [current package status](project-state.md#p8-package-2--deployment-rehearsal).
+
+#### Outcome and scope
+
+From a cloned repository on a prepared developer machine, the developer runs one command for first-time setup and routine updates:
+
+```sh
+bun run local:update
+```
+
+The command fetches and fast-forwards the current branch, prepares local configuration and dependencies, runs CI, builds the application, reconciles local containers, updates the dev database, and restarts the dev server. It reports success only when the server is serving the built revision and the database meets that revision's migration, validator, and index requirements.
+
+`bun run ci` is the shared check entry point for `local:update` and GitHub Actions on pull requests and updates to `main`. It runs against disposable test infrastructure. The update command operates on the developer's persistent local environment after those checks pass. Bun continues to run on the host, with MongoDB and Redis in Docker Compose. Deployment rehearsal and production CD belong to later packages. Real data, production secrets, VPS provisioning, Git publication, and operations on an existing dev database in use require their applicable authorization.
+
+Khiêm approved `bun run local:update --local` for applying code during development. This mode snapshots modified and new non-ignored files, runs typecheck and build, and reuses the dev database and managed restart steps. It leaves the Git branch, index and working files intact. The ready message distinguishes the working-tree build from its base commit. The standard sync command retains the clean checkout requirement and full CI.
+
+Khiêm approved `bun run local:status`, `bun run local:logs`, and `bun run local:stop` to manage the Bun server started by either update mode. Verify readiness and log following on an isolated checkout, graceful stop and repeat stop with MongoDB and Redis still running, and rejection of a stop while an update owns the lock. Document the commands in the README.
+
+#### First-day setup
+
+- Install Git, the Bun version pinned in `package.json` (currently `1.3.1`), Docker with Compose, and a compatible `openssl` for local TLS. Start Docker, ensure Git and image registries are reachable, clone the repository, and open its root directory.
+- Run `bun run local:update` directly from a fresh clone. The command must work before dependency installation and create the missing dev configuration, TLS material, containers, replica set, database schema and build. Existing dev configuration and data must survive subsequent runs.
+- After startup, print the local URL. When a fresh database has no synthetic Owner, show the existing interactive `bun run owner create` instructions for developers who need to sign in. Document how to trust the project CA in the developer browser or test profile where required. These are first-time sign-in considerations. Keep temporary credentials out of update logs and avoid changing global certificate trust.
+
+#### Update workflow
+
+| Step | Expected behavior | On failure |
+| --- | --- | --- |
+| 1. Preflight and synchronize | Acquire a local update lock. Check the checkout, upstream, tool versions, Docker connectivity, and local target. Fetch the configured upstream and fast-forward the current branch with `git merge --ff-only`. Record the resulting SHA and use that revision for the remaining steps. | Exit with the affected condition and recovery steps. Preserve local changes when the checkout is dirty, the upstream is missing, or histories have diverged. Keep the current branch and avoid automatic stash or reset. |
+| 2. Prepare dev configuration | Create the dev `.env` and TLS material on first use. On existing installs, retain developer settings and secrets, add safe defaults for new keys, and validate the effective config before use. Verify the database and Docker project are the intended local targets. | Identify missing or invalid keys by name. Ask the developer to supply required values that cannot be safely derived. Fail before database writes when the target is ambiguous. |
+| 3. Run CI and prepare the build | Install from the frozen lockfile. Run the shared CI checks and prepare the app build with the selected SHA and pinned dependencies. Use staging paths so the active dev server continues serving its current build during CI. | Leave the active build and dev database untouched. If Git has already advanced, report both the checkout SHA and the active runtime SHA. |
+| 4. Back up and reconcile Docker | Stop or drain writers managed by the workflow before copying or modifying a populated database. Verify the backup before maintenance. Reconcile Compose services using repository-pinned images and recreate only services that need an update. Retain persistent volumes. Initialize the replica set when needed and wait for a writable primary and Redis readiness. | Stop before database changes if a writer or target cannot be verified or the backup fails. Report the service and any stopped runtime. Unsupported database image upgrades require a supported upgrade plan. |
+| 5. Apply and verify migrations | Reuse existing initialization and upgrade handlers. Detect supported legacy states and run pending changes in order. Record completion after verifying required data transformations, collection validators, and indexes. Repeat runs must skip completed changes. | Unknown legacy state, absent migration code, a failed transformation, or a schema mismatch blocks startup. Retain the verified backup. Resume a partially applied change only through its verified recovery path. |
+| 6. Restart and verify | Start the managed Bun process with the prepared build and validated config. Verify trusted HTTPS, `/api/health/ready`, an application page, and the active revision. Report the SHA, URL, applied or skipped migrations, and final service state. | Return a nonzero exit status. If database changes have started, keep the app stopped whenever compatibility is uncertain. Restore a database or restart an older revision only through a verified compatible recovery path and within its authorization. |
+
+Use the current MongoDB initialization and legacy upgrade paths as the starting point. Inventory the existing `--upgrade-operations-v2`, `--upgrade-families-p23`, `--upgrade-workbook-profiles`, and `--upgrade-workbook-care` handlers and their maintenance requirements. Verify old data and required post-migration behavior with fixtures. A successful Vite build or green health endpoint alone cannot establish that data upgrades ran. [Database init entry point](../scripts/db-init.ts) · [Local maintenance runbook](engineering/P1.1-local-runbook.md)
+
+#### CI and configuration isolation
+
+The shared CI entry point retains the existing frozen install, lint, typecheck, app build, UI reference build, UI standard check, full test suite, P1.4 qualification, and benchmark. Dev and GitHub Actions use the same check entry point. Apply `RETRO-ENGINEERING-002` by reporting failures before publication and checking the GitHub CI result for the exact revision under review. The deferred dependency audit in `E55-01` remains a release requirement. [Current CI workflow](../.github/workflows/ci.yml) · [CI retrospective](retro/known-ci-failure-before-push.md) · [E55-01](project-state.md#e55-01--hoãn-dependency-audit-đến-trước-production)
+
+| Environment | Configuration and data ownership |
+| --- | --- |
+| Local dev | Keep the developer's persistent local `.env`, TLS files, credentials and volumes. Validate them before startup or migration. |
+| CI on a developer machine or GitHub Actions | Generate per-run settings, credentials and test TLS in a private workspace. Use a unique Compose project, loopback ports, test database, volumes and build output. Pass controlled settings explicitly and disregard inherited application or Compose settings that could redirect the run. Delete only the current run's temporary resources and retain its diagnostics. |
+| Rehearsal and production | Later packages supply configuration at runtime in the target environment. Their application settings and secrets are outside the local update workflow. |
+
+#### Diagnostics, README and authoring language
+
+- Use English for workflow-authored step names, progress, pass and fail messages, summaries, log messages, and suggested fixes. Report the failed operation, observed reason, resulting Git, server and database state, concrete next action, and log path. Indicate whether a retry is safe when that has been established.
+- Store one private log per run under `.local/logs/local-update/`. Include timestamps, the run ID, revision, step outcomes, durations and actionable diagnostics. Mask credentials, authenticated URLs and secret configuration values. Keep raw secrets and synthetic account passwords out of workflow logs.
+- Color workflow messages on interactive terminals and show `[RUN]` summaries before key subprocesses. Omit sensitive arguments from command summaries. Keep stored logs and redirected output free of terminal codes, and honor `NO_COLOR=1`.
+- Print one final `RUN SUMMARY` table per update or local CI invocation. Include the result and duration of each executed step, total time, and the log path. Show the verified app URL and build revision after a successful update. Use the latest confirmed development state after a failure. Keep status colors on interactive terminals and write a plain-text summary to the log.
+- Make `bun run local:update` the primary command in the English README onboarding section after it is implemented and verified. Cover machine prerequisites, clone-to-ready steps, the first sign-in, log locations and common recovery cases. Keep detailed maintenance guidance in the local runbook.
+- Record the English authoring standard in `docs/team-policy.md` and reference it from `AGENTS.md`. English is the source language for repository code, comments, scripts, technical documentation, policies and agent instructions. Product copy follows its approved language. Conversation with Khiêm remains in Vietnamese unless he requests English. A repository-wide translation of historical materials is outside this package.
+
+Example failure message for a dev machine with Docker stopped:
+
+```text
+[1/6] Preflight — FAILED
+Docker is not responding. No Git update, server stop, or database change was made.
+Start Docker, wait until it is ready, and run bun run local:update again.
+Log: .local/logs/local-update/<run-id>.log
+```
+
+#### Acceptance checks
+
+1. On a prepared macOS ARM developer machine, one command takes a clean clone with no installed dependencies, local config or volume to a ready app. The reported SHA and app build match the updated branch. The README provides everything needed to reach this state.
+2. Repeat the update on the same revision and verify that dev settings, data, secrets and volumes are preserved. Verify that an active dev instance does not conflict with disposable CI or have its build overwritten. The shared checks also pass on the GitHub Linux runner when publication is authorized.
+3. Rehearse upgrade and restore on synthetic copies representing the supported older database states. Verify the data, validators and indexes after migration. Exercise a failed migration, missing migration and interrupted run. No stale or partially migrated database is accepted as ready.
+4. Verify safeguards for a dirty checkout, diverged history, another update in progress, missing configuration, an unverified running process, a non-local database target, and failed CI. Verify the failed step, current state, next action and private log link in English with secrets masked.
+5. Review the English README, runbook changes, and the linked language rule in `AGENTS.md` and `docs/team-policy.md`. Hand off evidence of the exact revision and results for Khiêm's acceptance before opening deployment rehearsal.
+6. Run `local:update --local` with an edited tracked file and an uncommitted new file. Verify the running build contains both changes, Git state stays intact, and a failed typecheck or build leaves the prior dev server running.
+7. Verify success, a failing command and `NO_COLOR=1` on a terminal. Confirm `[RUN]` appears before execution and that both logs and redirected output remain plain text.
+8. Verify that success and failure each produce one summary across launcher and activation steps. Check that durations are present, failed steps are marked accurately, and the same rows reach a plain log and `NO_COLOR=1` output.
+9. Close a terminal during an update and verify that both modes can reclaim its stale owner directory. Verify that a second invocation is blocked while the first run or a surviving subprocess holds the guard. Interrupt a real migration on synthetic data and confirm that the backup and maintenance marker are preserved and that retries are blocked before touching Git or the database.
+
+### P8 Package 2 — Synthetic Linux deployment rehearsal
+
+Khiêm approved implementation, documentation, and rehearsal on isolated Linux with synthetic data. The deliverable is a Git SHA release artifact built by the shared CI entry point, a dedicated Linux deployment and recovery path, an operator runbook, and a manual GitHub Actions workflow for disposable runners. See the [rehearsal runbook](engineering/P8-deployment-rehearsal.md) and [current state](project-state.md#p8-package-2--deployment-rehearsal).
+
+**Acceptance** — Khiêm accepted the isolated Linux rehearsal and its verification with synthetic data. [Human acceptance record](engineering/skill-usage/records/P8-PACKAGE-2/human-acceptance-1.json).
+
+- Build from a committed snapshot. Test and package the same build. Bind it to a Git SHA and verify its checksum before deployment.
+- Use a dedicated systemd host, a loopback Nginx HTTPS proxy, a separate Compose project, and persistent synthetic MongoDB storage. Provision rehearsal credentials and certificates on that host and keep them outside the artifact.
+- Verify a clean start, trusted HTTPS, the correct active revision, refusal of the wrong database and concurrent deployment, supported legacy migrations, and a repeat deploy without repeated migrations.
+- Exercise migration and startup failures. Keep the backup and stop traffic during recovery. Verify restoration of the synthetic database and the previous release. The rehearsal may use a maintenance window.
+- Hand off local evidence for acceptance. Production design, VPS provisioning, Git publication and production deployment require their respective authorization.
+
 ## Trình tự thực hiện sau khi được phép
 
 Trước implementation của roadmap dài, xác định và duyệt danh mục gói nghiệm thu có ý nghĩa, kết quả, phụ thuộc và tiêu chí kiểm chứng. Bức tranh định hướng lưu tại [project-context](project-context.md); P0–P8 chưa là danh mục gói implementation đã chốt.

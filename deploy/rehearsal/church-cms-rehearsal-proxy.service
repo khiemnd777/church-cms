@@ -1,0 +1,14 @@
+[Unit]
+Description=Church CMS synthetic rehearsal HTTPS proxy
+After=church-cms-rehearsal.service
+
+[Service]
+User=church-cms-rehearsal
+Group=church-cms-rehearsal
+Type=exec
+RuntimeDirectory=church-cms-rehearsal-proxy
+ExecStart=/usr/sbin/nginx -c /etc/church-cms-rehearsal/nginx.conf -g "daemon off;"
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

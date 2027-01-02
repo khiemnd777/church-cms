@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "event_id": "P8-PACKAGE-1/human-acceptance/1",
+  "event_type": "evaluation",
+  "task_id": "P8-PACKAGE-1",
+  "scope_id": "local-update",
+  "recorded_at": "2027-01-02T11:18:35.619925+00:00",
+  "reported_by": "Delivery owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "P8-PACKAGE-1/local-update/implementation/1",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "accepted_scope": "Package 1 and its approved amendments, with local and synthetic verification.",
+  "accepted_evidence_events": [
+    "P8-PACKAGE-1/local-server-commands/implementation/1",
+    "P8-PACKAGE-1/local-update/implementation/1",
+    "P8-PACKAGE-1/run-summary/implementation/1",
+    "P8-PACKAGE-1/stale-update-lock/implementation/1",
+    "P8-PACKAGE-1/terminal-log/implementation/1",
+    "P8-PACKAGE-1/working-tree-mode/implementation/1"
+  ],
+  "findings": [],
+  "authority": {
+    "approval": "Nghiệm thu Gói 1. Mở gói 2.",
+    "next_package": "Package 2 deployment rehearsal is open for planning."
+  },
+  "limits": [
+    "This event records human acceptance. It adds no runtime result or release authorization.",
+    "GitHub-hosted verification of Package 1 remains NOT_RUN."
+  ],
+  "evidence_refs": [
+    "docs/engineering/skill-usage/records/P8-PACKAGE-1/local-server-commands-implementation-1.json",
+    "docs/engineering/skill-usage/records/P8-PACKAGE-1/local-update-implementation-1.json",
+    "docs/engineering/skill-usage/records/P8-PACKAGE-1/run-summary-implementation-1.json",
+    "docs/engineering/skill-usage/records/P8-PACKAGE-1/stale-update-lock-implementation-1.json",
+    "docs/engineering/skill-usage/records/P8-PACKAGE-1/terminal-log-implementation-1.json",
+    "docs/engineering/skill-usage/records/P8-PACKAGE-1/working-tree-mode-implementation-1.json"
+  ]
+}
