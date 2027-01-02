@@ -6,6 +6,7 @@
   "packageManager": "bun@1.3.1",
   "scripts": {
     "ci": "bun --no-env-file scripts/ci.ts",
+    "rehearsal:package": "bun --no-env-file scripts/rehearsal-package.ts",
     "local:update": "bun --no-env-file scripts/local-update.ts",
     "local:status": "bun --no-env-file scripts/local-server-cli.ts status",
     "local:logs": "bun --no-env-file scripts/local-server-cli.ts logs",

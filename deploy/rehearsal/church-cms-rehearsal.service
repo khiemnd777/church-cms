@@ -1,0 +1,17 @@
+[Unit]
+Description=Church CMS synthetic rehearsal application
+After=docker.service
+
+[Service]
+User=church-cms-rehearsal
+Group=church-cms-rehearsal
+Type=exec
+WorkingDirectory=/var/lib/church-cms-rehearsal/current
+EnvironmentFile=/etc/church-cms-rehearsal/runtime.env
+EnvironmentFile=/var/lib/church-cms-rehearsal/current/release.env
+ExecStart=/usr/local/bin/church-cms-rehearsal-bun --no-env-file api/main.ts
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+TimeoutStopSec=35
