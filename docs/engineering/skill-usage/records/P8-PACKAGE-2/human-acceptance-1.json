@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "event_id": "P8-PACKAGE-2/human-acceptance/1",
+  "event_type": "evaluation",
+  "task_id": "P8-PACKAGE-2",
+  "scope_id": "deployment-rehearsal",
+  "recorded_at": "2027-01-02T14:25:27.630332+00:00",
+  "reported_by": "Delivery owner",
+  "source_kind": "human_feedback",
+  "subject_event_id": "P8-PACKAGE-2/deployment-rehearsal/implementation/1",
+  "assessment_source": "human",
+  "review_attempt": 1,
+  "decision": "ACCEPTED",
+  "accepted_scope": "Package 2 deployment and recovery rehearsal on isolated Linux with synthetic data, including the full local update regression.",
+  "findings": [],
+  "authority": {
+    "approval": "Nghiệm thu gói 2. Giải thích gói 3, chưa mở gói 3.",
+    "next_package": "Package 3 remains closed. The user requested an explanation only."
+  },
+  "limits": [
+    "This event records human acceptance of isolated synthetic verification.",
+    "GitHub-hosted verification remains NOT_RUN and production release authority is separate."
+  ],
+  "evidence_refs": [
+    "docs/engineering/skill-usage/records/P8-PACKAGE-2/implementation-1.json",
+    "output/p8-package-2/two-revision-rehearsal.log",
+    "output/p8-package-2/linux-local-regression.log",
+    "output/p8-package-2/local-update-full-regression.log"
+  ]
+}

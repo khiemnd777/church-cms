@@ -4,6 +4,10 @@ Read the assigned task and relevant source first. Consult policy,
 workflow, the skill catalog and role details only when needed.
 Preserve the project's domain rules, stack, contracts and data.
 
+## Repository authoring language
+
+Use English as the source language for repository code, documentation, policies, agent instructions and workflow diagnostics. Follow the [repository authoring language policy](docs/team-policy.md#repository-authoring-language).
+
 ## Bài học triển khai — Retro
 
 - Trước khi lập kế hoạch cho mỗi task mới, đọc [mục lục retro](docs/retro/README.md). Với task chỉ đọc, tra mục lục trước khi khảo sát hoặc trả lời. Tra lại nếu phạm vi thay đổi đáng kể. Nạp nội dung các note khớp phạm vi.

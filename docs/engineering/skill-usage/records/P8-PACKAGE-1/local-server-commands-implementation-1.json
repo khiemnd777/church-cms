@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "event_id": "P8-PACKAGE-1/local-server-commands/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "P8-PACKAGE-1",
+  "scope_id": "local-server-commands",
+  "recorded_at": "2027-01-02T07:46:59.268508+00:00",
+  "reported_by": "Delivery owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": "Approved CLI amendment within P8 Package 1.",
+  "authority": "Khiêm approved the three local server commands, the README update, and isolated runtime verification. Package 2 remains closed.",
+  "skills": [
+    {
+      "skill_id": "incremental-implementation",
+      "contribution_summary": "Integrated three Bun entry points with the existing server lifecycle, HTTPS check, and update guard. Verified real invocations on an isolated Docker-backed checkout and extended the inherited-lock regression test.",
+      "contribution_percent_estimate": 100,
+      "estimate_source": "Delivery owner estimate",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/incremental-implementation/SKILL.md",
+        "version": null,
+        "sha256": "4663b276ac0d2f38be6f14a23d792783a255efe714710726af21c0f52c873359",
+        "fingerprint_basis": "Repository skill file used during the implementation phase"
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "macOS ARM, temporary clone at ba5fc26 with the working changes, real Bun, HTTPS, Docker MongoDB and Redis, and pseudo-terminal Ctrl+C. Typecheck, targeted lint, and the lock regression test passed.",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": "Full CI was not rerun for this addition. Runtime verification used two working-tree updates and synthetic Docker data."
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "effort": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    }
+  },
+  "evidence_refs": [
+    "docs/project-state.md#p8-package-1--local-update-and-shared-ci",
+    "README.md#manage-the-local-dev-server",
+    "tests/local-update-lock.test.ts"
+  ]
+}

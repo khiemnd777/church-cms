@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "event_id": "P8-PACKAGE-1/run-summary/implementation/1",
+  "event_type": "phase_handoff",
+  "task_id": "P8-PACKAGE-1",
+  "scope_id": "run-summary",
+  "recorded_at": "2027-01-02T07:14:30.888498+00:00",
+  "reported_by": "Delivery owner",
+  "source_kind": "agent_self_report",
+  "phase": "implementation",
+  "handoff_index": 1,
+  "classification": "Approved CLI reporting amendment to P8 Package 1. No product UI change.",
+  "authority": "Khiêm approved one final summary for all three entry points, with success and failure verification and plain log output. Package 2 remains closed.",
+  "skills": [
+    {
+      "skill_id": "incremental-implementation",
+      "contribution_summary": "Implemented shared result tracking and a single summary across launcher, activation and local CI. Verified genuine runtime success and build failure, early exit, incomplete activation reports, color and plain output.",
+      "contribution_percent_estimate": 85,
+      "estimate_source": "Delivery owner estimate",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/incremental-implementation/SKILL.md",
+        "version": null,
+        "sha256": "4663b276ac0d2f38be6f14a23d792783a255efe714710726af21c0f52c873359",
+        "fingerprint_basis": "Repository skill file used for this amendment"
+      }
+    },
+    {
+      "skill_id": "documentation-and-adrs",
+      "contribution_summary": "Updated the English README, approved package plan and project-state verification.",
+      "contribution_percent_estimate": 15,
+      "estimate_source": "Delivery owner estimate",
+      "source_identity": {
+        "kind": "repository",
+        "path": ".agents/skills/documentation-and-adrs/SKILL.md",
+        "version": null,
+        "sha256": "f3199cfec5d6fdfa6533f180b1e6cbee584cd6175d8eb25c0d186c833120609c",
+        "fingerprint_basis": "Repository skill file used for this amendment"
+      }
+    }
+  ],
+  "outcome": {
+    "delivery_status": "COMPLETED",
+    "verification_level": "Targeted lint, typecheck, diff check and macOS ARM pseudo-terminal verification on isolated Docker data. Final source reported 8 passing steps in 17.8 seconds.",
+    "human_acceptance": "PENDING_REVIEW",
+    "limitations": "The complete CI suite and GitHub-hosted checks were not rerun. Standalone CI was exercised through an intentional build failure. Existing dev data and runtime were outside the test scope."
+  },
+  "measurements": {
+    "elapsed_seconds": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "tool_calls": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "cached_input_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "reasoning_output_tokens": {
+      "value": null,
+      "source_ref": null,
+      "missing_reason": "No measured phase counter was recorded."
+    },
+    "client": null,
+    "model": null,
+    "effort": null
+  },
+  "evidence_refs": [
+    "docs/project-state.md#p8-package-1--local-update-and-shared-ci",
+    "README.md#start-or-update-local-development",
+    "scripts/local-workflow.ts"
+  ]
+}
